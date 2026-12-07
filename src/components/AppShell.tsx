@@ -455,10 +455,11 @@ export function AppShell({
             </button>
 
             {/* Prominent "View Store" Primary Action */}
-            <a
-              href="https://vexiso-store.netlify.app"
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = 'https://vexiso-store.netlify.app/?from=seller';
+              }}
               className="inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs hover:shadow-md hover:shadow-teal-700/20 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -468,7 +469,7 @@ export function AppShell({
               <span className="sm:hidden">
                 {lang === 'en' ? 'View Store' : 'আমার দোকান'}
               </span>
-            </a>
+            </button>
           </div>
         </header>
 

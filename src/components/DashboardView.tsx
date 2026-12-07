@@ -399,15 +399,16 @@ export function DashboardView({
             </span>
           </button>
 
-          <a
-            href={fullStoreUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = 'https://vexiso-store.netlify.app/?from=seller';
+            }}
             className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl shadow-xs hover:shadow-md hover:shadow-teal-700/20 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer flex-1 sm:flex-none"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>{lang === 'bn' ? 'দোকান দেখুন' : 'View Store'}</span>
-          </a>
+          </button>
         </div>
       </div>
 
