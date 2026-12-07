@@ -1,0 +1,957 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { AlertCircle, BellRing, RefreshCw, Store, X } from 'lucide-react';
+import { AppShell } from './components/AppShell';
+import { AuthScreen } from './components/AuthScreen';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { DashboardView } from './components/DashboardView';
+import { DesignView } from './components/DesignView';
+import { LiveStorefront } from './components/LiveStorefront';
+import {
+  BlockListView,
+  CouponsView,
+  CustomersView,
+  MarketingPoliciesView,
+} from './components/ManageShopViews';
+import { NotificationsView } from './components/NotificationsView';
+import { OnboardingWizard } from './components/OnboardingWizard';
+import { OrdersView } from './components/OrdersView';
+import { PaymentsView } from './components/PaymentsView';
+import { ProductsView } from './components/ProductsView';
+import { ReviewsView } from './components/ReviewsView';
+import {
+  clearStoreDemoData,
+  hasAnyDemoRecords,
+  seedStoreDemoData,
+} from './lib/demoData';
+import { formatTaka } from './lib/i18n';
+import {
+  BrowserNotificationState,
+  getBrowserNotificationState,
+  isCategoryEnabled,
+  loadNotificationPrefs,
+  requestBrowserNotificationPermission,
+  saveNotificationPrefs,
+  triggerOrderPushNotification,
+} from './lib/notifications';
+import {
+  deleteStoreNotifications,
+  deleteStoreOrder,
+  deleteStoreProduct,
+  fetchSellerStore,
+  fetchStoreNotifications,
+  fetchStoreOrders,
+  fetchStoreProducts,
+  fetchStoreReviews,
+  formatSupabaseError,
+  markNotificationRead,
+  normalizeOrderRow,
+  supabase,
+} from './lib/supabase';
+import {
+  AdminSection,
+  DEFAULT_NOTIFICATION_PREFS,
+  Language,
+  LiveToastAlert,
+  NotificationCategory,
+  NotificationPreferences,
+  NotificationRecord,
+  OrderRecord,
+  ProductRecord,
+  ReviewRecord,
+  StoreRecord,
+} from './types/vexiso';
+
+export default function App() {
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      const saved = localStorage.getItem('vexiso_lang');
+      return saved === 'bn' ? 'bn' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [store, setStore] = useState<StoreRecord | null>(null);
+  const [storeLoading, setStoreLoading] = useState(false);
+  const [storeError, setStoreError] = useState<string | null>(null);
+
+  const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
+  const [sectionHistory, setSectionHistory] = useState<AdminSection[]>([]);
+  const [notifInitialTab, setNotifInitialTab] = useState<'alerts' | 'settings'>('alerts');
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [clearDemoConfirmOpen, setClearDemoConfirmOpen] = useState(false);
+
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(
+    DEFAULT_NOTIFICATION_PREFS
+  );
+  const [pushPermission, setPushPermission] = useState<BrowserNotificationState>(() =>
+    getBrowserNotificationState()
+  );
+  const [activeToast, setActiveToast] = useState<LiveToastAlert | null>(null);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const knownReviewIdsRef = useRef<Set<string>>(new Set());
+  const notifPrefsRef = useRef<NotificationPreferences>(notifPrefs);
+
+  useEffect(() => {
+    notifPrefsRef.current = notifPrefs;
+  }, [notifPrefs]);
+
+  // Load saved notification preferences for the active store
+  useEffect(() => {
+    if (store?.id) {
+      setNotifPrefs(loadNotificationPrefs(store.id));
+    }
+  }, [store?.id]);
+
+  const handleToggleLang = () => {
+    setLang((prev) => {
+      const next = prev === 'en' ? 'bn' : 'en';
+      try {
+        localStorage.setItem('vexiso_lang', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleSelectSection = useCallback(
+    (next: AdminSection) => {
+      if (next === activeSection) return;
+      if (next === 'dashboard') {
+        setSectionHistory([]);
+      } else {
+        setSectionHistory((prev) => [...prev, activeSection].slice(-15));
+      }
+      setActiveSection(next);
+    },
+    [activeSection]
+  );
+
+  const handleOpenNotifications = useCallback(
+    (tab: 'alerts' | 'settings' = 'alerts') => {
+      setNotifInitialTab(tab);
+      handleSelectSection('notifications');
+    },
+    [handleSelectSection]
+  );
+
+  const handleGoBack = useCallback(() => {
+    setSectionHistory((prev) => {
+      if (prev.length === 0) {
+        setActiveSection('dashboard');
+        return [];
+      }
+      const previous = prev[prev.length - 1];
+      setActiveSection(previous);
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  // Emit a live notification (chime + floating top toast + bell unread entry + optional browser push)
+  const emitLiveAlert = useCallback(
+    (
+      category: NotificationCategory,
+      title: string,
+      message: string,
+      options?: { force?: boolean; id?: string; skipAddToList?: boolean }
+    ) => {
+      const prefs = notifPrefsRef.current;
+      if (!options?.force && !isCategoryEnabled(prefs, category)) {
+        return;
+      }
+
+      const alertId = options?.id || `live-${category}-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+
+      triggerOrderPushNotification(title, message, prefs.sound_enabled);
+
+      setActiveToast({
+        id: alertId,
+        category,
+        title,
+        message,
+        createdAt: nowIso,
+      });
+
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setActiveToast((curr) => (curr?.id === alertId ? null : curr));
+      }, 6000);
+
+      if (!options?.skipAddToList && store?.id) {
+        const entry: NotificationRecord = {
+          id: alertId,
+          store_id: store.id,
+          title,
+          message,
+          type: category,
+          is_read: false,
+          created_at: nowIso,
+        };
+        setNotifications((prev) =>
+          prev.some((n) => n.id === entry.id) ? prev : [entry, ...prev].slice(0, 40)
+        );
+      }
+    },
+    [store?.id]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Subscribe to Supabase Auth state
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        setSession(data.session ?? null);
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setAuthReady(true);
+      });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      if (!nextSession) {
+        setStore(null);
+        setProducts([]);
+        setOrders([]);
+        setReviews([]);
+        setNotifications([]);
+        knownOrderIdsRef.current.clear();
+        knownReviewIdsRef.current.clear();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Load the logged-in seller's store
+  const loadStoreForUser = useCallback(
+    async (userId: string) => {
+      setStoreLoading(true);
+      setStoreError(null);
+      try {
+        const found = await fetchSellerStore(userId);
+        setStore(found);
+      } catch (err) {
+        setStoreError(formatSupabaseError(err, lang));
+      } finally {
+        setStoreLoading(false);
+      }
+    },
+    [lang]
+  );
+
+  useEffect(() => {
+    if (session?.user?.id) {
+      loadStoreForUser(session.user.id);
+    }
+  }, [session?.user?.id, loadStoreForUser]);
+
+  // Load store-isolated tables once store.id is resolved
+  const loadStoreData = useCallback(async (storeId: string) => {
+    setDataLoading(true);
+    try {
+      const [prodsRes, ordersRes, reviewsRes, notifRes] = await Promise.allSettled([
+        fetchStoreProducts(storeId),
+        fetchStoreOrders(storeId),
+        fetchStoreReviews(storeId),
+        fetchStoreNotifications(storeId),
+      ]);
+
+      if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
+      if (ordersRes.status === 'fulfilled') {
+        setOrders(ordersRes.value);
+        knownOrderIdsRef.current = new Set(ordersRes.value.map((o) => o.id));
+      }
+      if (reviewsRes.status === 'fulfilled') {
+        setReviews(reviewsRes.value);
+        knownReviewIdsRef.current = new Set(reviewsRes.value.map((r) => r.id));
+      }
+      if (notifRes.status === 'fulfilled') setNotifications(notifRes.value);
+    } finally {
+      setDataLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!store?.id) return;
+    loadStoreData(store.id);
+  }, [store?.id, loadStoreData]);
+
+  // Realtime Supabase subscription + gentle 25s polling fallback for live notifications
+  useEffect(() => {
+    if (!store?.id) return;
+    const storeId = store.id;
+    const storeName = store.name;
+
+    const channel = supabase
+      .channel(`vexiso-store-${storeId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'orders',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const newOrder = normalizeOrderRow(payload.new as Record<string, unknown>);
+          const isNew = !knownOrderIdsRef.current.has(newOrder.id);
+          knownOrderIdsRef.current.add(newOrder.id);
+          setOrders((prev) =>
+            prev.some((o) => o.id === newOrder.id) ? prev : [newOrder, ...prev]
+          );
+
+          if (isNew) {
+            emitLiveAlert(
+              'new_orders',
+              lang === 'bn' ? `নতুন অর্ডার — ${storeName}` : `New Order — ${storeName}`,
+              `${newOrder.customer_name} · ${formatTaka(newOrder.total_amount, lang)}`,
+              { id: `order-in-${newOrder.id}` }
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'orders',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updated = normalizeOrderRow(payload.new as Record<string, unknown>);
+          setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+
+          if (updated.status === 'cancelled' || updated.status === 'returned') {
+            emitLiveAlert(
+              'cancellations_returns',
+              lang === 'bn'
+                ? updated.status === 'cancelled'
+                  ? 'অর্ডার বাতিল হয়েছে'
+                  : 'অর্ডার রিটার্ন হয়েছে'
+                : updated.status === 'cancelled'
+                  ? 'Order Cancelled'
+                  : 'Order Returned',
+              `#${updated.order_number || updated.id.slice(0, 8)} · ${updated.customer_name}`,
+              { id: `order-upd-${updated.id}-${updated.status}` }
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'reviews',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const newReview = payload.new as ReviewRecord;
+          const isNew = !knownReviewIdsRef.current.has(newReview.id);
+          knownReviewIdsRef.current.add(newReview.id);
+          setReviews((prev) =>
+            prev.some((r) => r.id === newReview.id) ? prev : [newReview, ...prev]
+          );
+
+          if (isNew) {
+            emitLiveAlert(
+              'new_reviews',
+              lang === 'bn' ? 'নতুন কাস্টমার রিভিউ' : 'New Customer Review',
+              `${newReview.customer_name} (${newReview.rating}★): ${newReview.comment.slice(0, 60)}`,
+              { id: `review-in-${newReview.id}` }
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const newNotif = payload.new as NotificationRecord;
+          setNotifications((prev) =>
+            prev.some((n) => n.id === newNotif.id) ? prev : [newNotif, ...prev]
+          );
+          emitLiveAlert('new_orders', newNotif.title, newNotif.message, {
+            id: newNotif.id,
+            skipAddToList: true,
+          });
+        }
+      )
+      .subscribe();
+
+    // Gentle polling fallback (25s) so live alerts work even if WebSockets are blocked
+    const pollInterval = window.setInterval(async () => {
+      try {
+        const latestOrders = await fetchStoreOrders(storeId);
+        const brandNewOrders = latestOrders.filter((o) => !knownOrderIdsRef.current.has(o.id));
+        if (brandNewOrders.length > 0) {
+          brandNewOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
+          setOrders(latestOrders);
+          const newest = brandNewOrders[0];
+          emitLiveAlert(
+            'new_orders',
+            lang === 'bn' ? `নতুন অর্ডার — ${storeName}` : `New Order — ${storeName}`,
+            `${newest.customer_name} · ${formatTaka(newest.total_amount, lang)}`,
+            { id: `order-poll-${newest.id}` }
+          );
+        }
+      } catch {
+        // Silent fallback
+      }
+    }, 25000);
+
+    return () => {
+      supabase.removeChannel(channel);
+      window.clearInterval(pollInterval);
+    };
+  }, [store?.id, store?.name, lang, emitLiveAlert]);
+
+  const handleUpdateNotifPrefs = (next: NotificationPreferences) => {
+    setNotifPrefs(next);
+    saveNotificationPrefs(next, store?.id);
+  };
+
+  const handleRequestBrowserPush = async () => {
+    const perm = await requestBrowserNotificationPermission();
+    setPushPermission(perm);
+  };
+
+  const handleSendTestNotification = () => {
+    emitLiveAlert(
+      'new_orders',
+      lang === 'bn'
+        ? `টেস্ট নোটিফিকেশন — ${store?.name || 'Vexiso'}`
+        : `Test Notification — ${store?.name || 'Vexiso'}`,
+      lang === 'bn'
+        ? 'সাউন্ড এবং লাইভ অ্যালার্ট একদম ঠিকভাবে কাজ করছে!'
+        : 'Chime sound and live alert banners are working smoothly!',
+      { force: true }
+    );
+  };
+
+  const handleMarkNotificationRead = async (id: string) => {
+    if (!store?.id) return;
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    if (!id.startsWith('live-') && !id.startsWith('order-') && !id.startsWith('review-')) {
+      try {
+        await markNotificationRead(store.id, id);
+      } catch {
+        // Keep UI responsive even if table policy denies update
+      }
+    }
+  };
+
+  const handleMarkAllNotificationsRead = () => {
+    const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.id);
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    if (store?.id) {
+      for (const id of unreadIds) {
+        if (!id.startsWith('live-') && !id.startsWith('order-') && !id.startsWith('review-')) {
+          markNotificationRead(store.id, id).catch(() => {});
+        }
+      }
+    }
+  };
+
+  const handleDeleteNotifications = async (ids: string[]) => {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    setNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
+    if (store?.id) {
+      try {
+        await deleteStoreNotifications(store.id, ids);
+      } catch {
+        // Keep UI responsive even if table policy restricts delete
+      }
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!store?.id) return;
+    await deleteStoreOrder(store.id, orderId);
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    if (!store?.id) return;
+    await deleteStoreProduct(store.id, productId);
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+  };
+
+  const handleProductsChange = (nextProducts: ProductRecord[]) => {
+    // Trigger Low Stock alert if a newly added/edited product has <= 5 units
+    const prevMap = new Map(products.map((p) => [p.id, p]));
+    for (const p of nextProducts) {
+      const old = prevMap.get(p.id);
+      if (Number(p.stock) <= 5 && (!old || Number(old.stock) > 5)) {
+        emitLiveAlert(
+          'low_stock',
+          lang === 'bn' ? 'কম স্টক সতর্কতা' : 'Low Stock Alert',
+          lang === 'bn'
+            ? `"${p.title}" এর স্টক মাত্র ${p.stock}টি বাকি আছে।`
+            : `"${p.title}" only has ${p.stock} unit(s) left in stock.`,
+          { id: `live-lowstock-${p.id}-${p.stock}` }
+        );
+        break;
+      }
+    }
+    setProducts(nextProducts);
+  };
+
+  const handleStorefrontOrderPlaced = (newOrder: OrderRecord) => {
+    const isNew = !knownOrderIdsRef.current.has(newOrder.id);
+    knownOrderIdsRef.current.add(newOrder.id);
+    setOrders((prev) => (prev.some((o) => o.id === newOrder.id) ? prev : [newOrder, ...prev]));
+    if (isNew && store) {
+      emitLiveAlert(
+        'new_orders',
+        lang === 'bn' ? `নতুন অর্ডার — ${store.name}` : `New Order — ${store.name}`,
+        `${newOrder.customer_name} · ${formatTaka(newOrder.total_amount, lang)}`,
+        { id: `order-in-${newOrder.id}` }
+      );
+    }
+  };
+
+  const handleStorefrontOrderUpdated = (updated: OrderRecord) => {
+    setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+    if (updated.status === 'cancelled' || updated.status === 'returned') {
+      emitLiveAlert(
+        'cancellations_returns',
+        lang === 'bn' ? 'অর্ডার বাতিল হয়েছে' : 'Order Cancelled',
+        `#${updated.order_number || updated.id.slice(0, 8)} · ${updated.customer_name}`,
+        { id: `order-upd-${updated.id}-${updated.status}` }
+      );
+    }
+  };
+
+  const handleStorefrontReviewCreated = (newReview: ReviewRecord) => {
+    const isNew = !knownReviewIdsRef.current.has(newReview.id);
+    knownReviewIdsRef.current.add(newReview.id);
+    setReviews((prev) =>
+      prev.some((r) => r.id === newReview.id) ? prev : [newReview, ...prev]
+    );
+    if (isNew) {
+      emitLiveAlert(
+        'new_reviews',
+        lang === 'bn' ? 'নতুন কাস্টমার রিভিউ' : 'New Customer Review',
+        `${newReview.customer_name} (${newReview.rating}★): ${newReview.comment.slice(0, 60)}`,
+        { id: `review-in-${newReview.id}` }
+      );
+    }
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+  };
+
+  const handleLoadDemoData = async () => {
+    if (!store?.id || demoBusy) return;
+    setDemoBusy(true);
+    try {
+      const seeded = await seedStoreDemoData(store.id);
+
+      seeded.orders.forEach((o) => knownOrderIdsRef.current.add(o.id));
+      seeded.reviews.forEach((r) => knownReviewIdsRef.current.add(r.id));
+
+      setProducts((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const fresh = seeded.products.filter((p) => !existingIds.has(p.id));
+        return [...fresh, ...prev];
+      });
+      setOrders((prev) => {
+        const existingIds = new Set(prev.map((o) => o.id));
+        const fresh = seeded.orders.filter((o) => !existingIds.has(o.id));
+        return [...fresh, ...prev].sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      });
+      setReviews((prev) => {
+        const existingIds = new Set(prev.map((r) => r.id));
+        const fresh = seeded.reviews.filter((r) => !existingIds.has(r.id));
+        return [...fresh, ...prev].sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      });
+
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'ডেমো ডেটা সফলভাবে লোড হয়েছে' : 'Demo Data Loaded',
+        lang === 'bn'
+          ? `${seeded.products.length}টি পণ্য, ${seeded.orders.length}টি অর্ডার এবং ${seeded.reviews.length}টি রিভিউ যোগ করা হয়েছে।`
+          : `Added ${seeded.products.length} products, ${seeded.orders.length} orders, and ${seeded.reviews.length} reviews.`,
+        { force: true }
+      );
+    } catch (err) {
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'ডেমো ডেটা লোড করা যায়নি' : 'Could not load demo data',
+        formatSupabaseError(err, lang),
+        { force: true, skipAddToList: true }
+      );
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const handleConfirmClearDemoData = async () => {
+    if (!store?.id || demoBusy) return;
+    setDemoBusy(true);
+    try {
+      const { deletedProductIds, deletedOrderIds, deletedReviewIds } = await clearStoreDemoData(
+        store.id,
+        products,
+        orders,
+        reviews
+      );
+
+      setProducts((prev) => prev.filter((p) => !deletedProductIds.has(p.id)));
+      setOrders((prev) => prev.filter((o) => !deletedOrderIds.has(o.id)));
+      setReviews((prev) => prev.filter((r) => !deletedReviewIds.has(r.id)));
+      setClearDemoConfirmOpen(false);
+      void loadStoreData(store.id);
+
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'ডেমো ডেটা মুছে ফেলা হয়েছে' : 'Demo Data Cleared',
+        lang === 'bn'
+          ? `${deletedProductIds.size}টি ডেমো পণ্য, ${deletedOrderIds.size}টি অর্ডার ও ${deletedReviewIds.size}টি রিভিউ মুছে ফেলা হয়েছে।`
+          : `Removed ${deletedProductIds.size} demo products, ${deletedOrderIds.size} orders, and ${deletedReviewIds.size} reviews.`,
+        { force: true, skipAddToList: true }
+      );
+    } catch (err) {
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'ডেমো ডেটা মুছা যায়নি' : 'Could not clear demo data',
+        formatSupabaseError(err, lang),
+        { force: true, skipAddToList: true }
+      );
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  // Floating Top Live Toast Alert (renders smoothly above both Admin Panel & Live Storefront)
+  const toastNode = activeToast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-[70] bg-slate-900 text-white rounded-xl shadow-2xl border border-slate-700/80 p-3.5 flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200"
+    >
+      <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
+        <BellRing className="w-4 h-4" />
+      </div>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="text-xs font-bold text-white leading-snug">{activeToast.title}</p>
+        <p className="text-xs text-slate-300 leading-relaxed">{activeToast.message}</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => setActiveToast(null)}
+        aria-label="Dismiss notification"
+        className="w-7 h-7 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  ) : null;
+
+  // Initial auth loading screen
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center">
+            <Store className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-medium text-slate-500">
+            {lang === 'bn' ? 'Vexiso লোড হচ্ছে...' : 'Loading Vexiso...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Unauthenticated -> Seller Sign Up / Login
+  if (!session) {
+    return <AuthScreen lang={lang} onToggleLang={handleToggleLang} />;
+  }
+
+  // Fetching seller's store row
+  if (storeLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center">
+            <Store className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-medium text-slate-500">
+            {lang === 'bn' ? 'আপনার দোকানের তথ্য লোড হচ্ছে...' : 'Loading your store workspace...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Store lookup error state with retry
+  if (storeError) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+          <div className="flex items-start gap-3 text-rose-700">
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h1 className="font-display font-bold text-base text-slate-900">
+                {lang === 'bn' ? 'দোকানের তথ্য লোড করা যায়নি' : 'Could not load store'}
+              </h1>
+              <p className="text-sm text-slate-600">{storeError}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => loadStoreForUser(session.user.id)}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+            >
+              {lang === 'bn' ? 'লগ আউট' : 'Sign Out'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // First login -> Onboarding Wizard
+  if (!store) {
+    return (
+      <OnboardingWizard
+        userId={session.user.id}
+        userEmail={session.user.email}
+        lang={lang}
+        onToggleLang={handleToggleLang}
+        onSignOut={handleSignOut}
+        onStoreCreated={(created) => setStore(created)}
+      />
+    );
+  }
+
+  const pendingOrdersCount = orders.filter((o) => o.status === 'pending_12h').length;
+  const hasDemoData = hasAnyDemoRecords(store.id, products, orders, reviews);
+
+  // Full Live Customer Storefront view
+  if (previewOpen) {
+    return (
+      <>
+        {toastNode}
+        <LiveStorefront
+          store={store}
+          products={products}
+          orders={orders}
+          reviews={reviews}
+          lang={lang}
+          onToggleLang={handleToggleLang}
+          onBackToAdmin={() => setPreviewOpen(false)}
+          onOrderPlaced={handleStorefrontOrderPlaced}
+          onOrderUpdated={handleStorefrontOrderUpdated}
+          onReviewCreated={handleStorefrontReviewCreated}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      {toastNode}
+      <AppShell
+        store={store}
+        lang={lang}
+        activeSection={activeSection}
+        canGoBack={sectionHistory.length > 0}
+        onGoBack={handleGoBack}
+        hasDemoData={hasDemoData}
+        demoBusy={demoBusy}
+        onLoadDemoData={handleLoadDemoData}
+        onRequestClearDemoData={() => setClearDemoConfirmOpen(true)}
+        pendingOrdersCount={pendingOrdersCount}
+        notifications={notifications}
+        onSelectSection={handleSelectSection}
+        onOpenNotifications={handleOpenNotifications}
+        onToggleLang={handleToggleLang}
+        onOpenStorePreview={() => setPreviewOpen(true)}
+        onSignOut={handleSignOut}
+      >
+        {activeSection === 'dashboard' && (
+          <DashboardView
+            store={store}
+            lang={lang}
+            products={products}
+            orders={orders}
+            loading={dataLoading}
+            onNavigate={handleSelectSection}
+            onOpenStorePreview={() => setPreviewOpen(true)}
+            onDeleteOrder={handleDeleteOrder}
+            onDeleteProduct={handleDeleteProduct}
+          />
+        )}
+
+        {activeSection === 'products' && (
+          <ProductsView
+            storeId={store.id}
+            storeCategory={store.category}
+            lang={lang}
+            products={products}
+            loading={dataLoading}
+            onProductsChange={handleProductsChange}
+            onManageStoreCategories={() => handleSelectSection('design')}
+          />
+        )}
+
+        {activeSection === 'orders' && (
+          <OrdersView
+            storeId={store.id}
+            store={store}
+            lang={lang}
+            orders={orders}
+            loading={dataLoading}
+            onOrdersChange={setOrders}
+          />
+        )}
+
+        {activeSection === 'reviews' && (
+          <ReviewsView
+            storeId={store.id}
+            lang={lang}
+            reviews={reviews}
+            loading={dataLoading}
+            onReviewsChange={setReviews}
+          />
+        )}
+
+        {activeSection === 'design' && (
+          <DesignView
+            store={store}
+            lang={lang}
+            onStoreUpdated={(updated) => setStore(updated)}
+          />
+        )}
+
+        {activeSection === 'payments' && (
+          <PaymentsView
+            store={store}
+            lang={lang}
+            onStoreUpdated={(updated) => setStore(updated)}
+          />
+        )}
+
+        {activeSection === 'notifications' && (
+          <NotificationsView
+            lang={lang}
+            initialTab={notifInitialTab}
+            notifications={notifications}
+            notifPrefs={notifPrefs}
+            browserPushPermission={pushPermission}
+            onMarkRead={handleMarkNotificationRead}
+            onMarkAllRead={handleMarkAllNotificationsRead}
+            onDeleteNotifications={handleDeleteNotifications}
+            onUpdatePrefs={handleUpdateNotifPrefs}
+            onSendTestNotification={handleSendTestNotification}
+            onRequestBrowserPush={handleRequestBrowserPush}
+          />
+        )}
+
+        {activeSection === 'coupons' && (
+          <CouponsView
+            store={store}
+            lang={lang}
+            onStoreUpdated={(updated) => setStore(updated)}
+          />
+        )}
+
+        {activeSection === 'customers' && (
+          <CustomersView
+            store={store}
+            lang={lang}
+            orders={orders}
+            onStoreUpdated={(updated) => setStore(updated)}
+          />
+        )}
+
+        {activeSection === 'blocklist' && (
+          <BlockListView
+            store={store}
+            lang={lang}
+            onStoreUpdated={(updated) => setStore(updated)}
+          />
+        )}
+
+        {activeSection === 'marketing' && (
+          <MarketingPoliciesView
+            store={store}
+            lang={lang}
+            onStoreUpdated={(updated) => setStore(updated)}
+          />
+        )}
+      </AppShell>
+
+      <ConfirmDialog
+        open={clearDemoConfirmOpen}
+        title={lang === 'bn' ? 'ডেমো ডেটা মুছে ফেলবেন?' : 'Clear Demo Data?'}
+        message={
+          lang === 'bn'
+            ? 'এতে টেস্ট মোডে তৈরি করা সব স্যাম্পল পণ্য, ডেমো অর্ডার এবং ডেমো রিভিউ আপনার Supabase ডেটাবেজ থেকে স্থায়ীভাবে মুছে যাবে। আপনার নিজস্ব আসল পণ্য বা অর্ডার অক্ষুণ্ণ থাকবে।'
+            : 'This will permanently delete all Test Mode sample products, demo orders, and demo reviews from your Supabase database. Your own real products and orders will remain untouched.'
+        }
+        confirmLabel={lang === 'bn' ? 'ডেমো মুছে ফেলুন' : 'Clear Demo Data'}
+        cancelLabel={lang === 'bn' ? 'বাতিল' : 'Cancel'}
+        loading={demoBusy}
+        onConfirm={handleConfirmClearDemoData}
+        onCancel={() => setClearDemoConfirmOpen(false)}
+      />
+    </>
+  );
+}

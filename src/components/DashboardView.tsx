@@ -1,0 +1,660 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  CreditCard,
+  DollarSign,
+  ExternalLink,
+  Package,
+  Palette,
+  Plus,
+  ShoppingBag,
+  Store,
+  Tag,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  COPY,
+  formatDateTime,
+  formatTaka,
+  getPending12hRemaining,
+  ORDER_STATUS_META,
+  PLAN_META,
+} from '../lib/i18n';
+import {
+  AdminSection,
+  KpiReportType,
+  Language,
+  OrderRecord,
+  ProductRecord,
+  StoreRecord,
+} from '../types/vexiso';
+import { AnalyticsReportModal, estimateOrderProfit } from './AnalyticsReportModal';
+import { ConfirmDialog } from './ConfirmDialog';
+
+interface DashboardViewProps {
+  store: StoreRecord;
+  lang: Language;
+  products: ProductRecord[];
+  orders: OrderRecord[];
+  loading: boolean;
+  onNavigate: (section: AdminSection) => void;
+  onOpenStorePreview?: () => void;
+  onDeleteOrder: (orderId: string) => Promise<void>;
+  onDeleteProduct: (productId: string) => Promise<void>;
+}
+
+/**
+ * Compact smooth SVG sparkline wave tailored to each KPI card's accent color.
+ */
+function MiniSparkline({
+  values,
+  color,
+  id,
+}: {
+  values: number[];
+  color: string;
+  id: string;
+}) {
+  const safeVals = values.length >= 2 ? values : [2, 3, 2, 4, 3, 5];
+  const max = Math.max(...safeVals, 1);
+  const min = Math.min(...safeVals, 0);
+  const span = Math.max(max - min, 1);
+  const w = 64;
+  const h = 24;
+
+  const pts = safeVals.map((v, i) => {
+    const x = (i / (safeVals.length - 1)) * w;
+    const y = h - 3 - ((v - min) / span) * (h - 6);
+    return { x, y };
+  });
+
+  const lineD = pts
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(' ');
+  const areaD = `${lineD} L ${w} ${h} L 0 ${h} Z`;
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      className="w-14 sm:w-16 h-6 shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`spark-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaD} fill={`url(#spark-${id})`} />
+      <path
+        d={lineD}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function DashboardView({
+  store,
+  lang,
+  products,
+  orders,
+  loading,
+  onNavigate,
+  onDeleteOrder,
+  onDeleteProduct,
+}: DashboardViewProps) {
+  const t = COPY[lang];
+  const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
+
+  const [activeReport, setActiveReport] = useState<KpiReportType | null>(null);
+  const [deleteOrderTarget, setDeleteOrderTarget] = useState<OrderRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const fullStoreUrl = 'https://vexiso-store.netlify.app';
+
+  const handleCopyStoreLink = async () => {
+    try {
+      await navigator.clipboard.writeText(fullStoreUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2200);
+    } catch {
+      // Fallback copy
+      const input = document.createElement('input');
+      input.value = fullStoreUrl;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2200);
+    }
+  };
+
+  const productMap = useMemo(() => {
+    const map = new Map<string, ProductRecord>();
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [products]);
+
+  const metrics = useMemo(() => {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const todaysOrders = orders.filter((o) => new Date(o.created_at) >= todayStart).length;
+    const pending12hOrders = orders.filter((o) => o.status === 'pending_12h').length;
+
+    const activeOrders = orders.filter(
+      (o) => o.status !== 'cancelled' && o.status !== 'returned'
+    );
+    const totalRevenue = activeOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+    const estimatedProfit = activeOrders.reduce(
+      (sum, o) => sum + estimateOrderProfit(o, productMap),
+      0
+    );
+
+    const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
+    const cancelledReturnedCount = orders.filter(
+      (o) => o.status === 'cancelled' || o.status === 'returned'
+    ).length;
+
+    const lowStockCount = products.filter((p) => Number(p.stock || 0) <= 5).length;
+
+    // 7-day buckets for sparklines
+    const revSeries = [0, 0, 0, 0, 0, 0, 0];
+    const orderSeries = [0, 0, 0, 0, 0, 0, 0];
+    const profitSeries = [0, 0, 0, 0, 0, 0, 0];
+    const pendingSeries = [0, 0, 0, 0, 0, 0, 0];
+    const failSeries = [0, 0, 0, 0, 0, 0, 0];
+
+    for (const o of orders) {
+      const diffDays = Math.floor(
+        (todayStart.getTime() - new Date(o.created_at).setHours(0, 0, 0, 0)) /
+          (24 * 60 * 60 * 1000)
+      );
+      if (diffDays >= 0 && diffDays < 7) {
+        const idx = 6 - diffDays;
+        orderSeries[idx] += 1;
+        if (o.status === 'pending_12h') pendingSeries[idx] += 1;
+        if (o.status === 'cancelled' || o.status === 'returned') {
+          failSeries[idx] += 1;
+        } else {
+          revSeries[idx] += Number(o.total_amount || 0);
+          profitSeries[idx] += estimateOrderProfit(o, productMap);
+        }
+      }
+    }
+
+    const stockSeries =
+      products.length > 0
+        ? products.slice(0, 7).map((p) => Math.max(1, Number(p.stock || 0)))
+        : [2, 4, 3, 5, 4, 6];
+
+    return {
+      todaysOrders,
+      pending12hOrders,
+      totalRevenue,
+      estimatedProfit,
+      deliveredCount,
+      cancelledReturnedCount,
+      totalProducts: products.length,
+      lowStockCount,
+      revSeries: revSeries.some((v) => v > 0) ? revSeries : [1, 2, 2, 3, 2, 4, 5],
+      orderSeries: orderSeries.some((v) => v > 0) ? orderSeries : [1, 1, 2, 2, 3, 2, 4],
+      profitSeries: profitSeries.some((v) => v > 0) ? profitSeries : [1, 2, 3, 2, 4, 4, 6],
+      pendingSeries: pendingSeries.some((v) => v > 0) ? pendingSeries : [1, 2, 1, 2, 1, 1, 2],
+      failSeries: failSeries.some((v) => v > 0) ? failSeries : [1, 1, 2, 1, 1, 0, 1],
+      stockSeries,
+    };
+  }, [orders, products, productMap]);
+
+  const trialDaysLeft = (() => {
+    if (store.plan !== 'starter' || !store.trial_ends_at) return null;
+    const diff = new Date(store.trial_ends_at).getTime() - Date.now();
+    return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+  })();
+
+  const recentOrders = orders.slice(0, 5);
+
+  const kpiCards: Array<{
+    id: KpiReportType;
+    label: string;
+    value: string;
+    subNote?: string;
+    icon: React.ComponentType<{ className?: string }>;
+    cardClass: string;
+    iconBg: string;
+    accentText: string;
+    sparkColor: string;
+    sparkValues: number[];
+  }> = [
+    {
+      id: 'revenue',
+      label: lang === 'bn' ? 'মোট আয়' : 'Total Revenue',
+      value: formatTaka(metrics.totalRevenue, lang),
+      icon: DollarSign,
+      cardClass:
+        'border-emerald-200/80 bg-gradient-to-br from-white via-white to-emerald-50/70 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-500/12',
+      iconBg: 'bg-emerald-100 text-emerald-700',
+      accentText: 'text-emerald-700',
+      sparkColor: '#059669',
+      sparkValues: metrics.revSeries,
+    },
+    {
+      id: 'todays_orders',
+      label: lang === 'bn' ? 'আজকের অর্ডার' : "Today's Orders",
+      value: String(metrics.todaysOrders),
+      subNote: `${orders.length} ${lang === 'bn' ? 'মোট' : 'total'}`,
+      icon: ShoppingBag,
+      cardClass:
+        'border-indigo-200/80 bg-gradient-to-br from-white via-white to-indigo-50/70 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-500/12',
+      iconBg: 'bg-indigo-100 text-indigo-700',
+      accentText: 'text-indigo-700',
+      sparkColor: '#4F46E5',
+      sparkValues: metrics.orderSeries,
+    },
+    {
+      id: 'pending_12h',
+      label: lang === 'bn' ? 'পেন্ডিং (১২ ঘন্টা)' : 'Pending (12h)',
+      value: String(metrics.pending12hOrders),
+      icon: Clock,
+      cardClass:
+        'border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/70 hover:border-amber-400 hover:shadow-md hover:shadow-amber-500/12',
+      iconBg: 'bg-amber-100 text-amber-700',
+      accentText: 'text-amber-700',
+      sparkColor: '#D97706',
+      sparkValues: metrics.pendingSeries,
+    },
+    {
+      id: 'profit',
+      label: lang === 'bn' ? 'আনুমানিক নিট লাভ' : 'Est. Net Profit',
+      value: formatTaka(metrics.estimatedProfit, lang),
+      subNote:
+        metrics.totalRevenue > 0
+          ? `${Math.round((metrics.estimatedProfit / metrics.totalRevenue) * 100)}% ${
+              lang === 'bn' ? 'মার্জিন' : 'margin'
+            }`
+          : undefined,
+      icon: TrendingUp,
+      cardClass:
+        'border-violet-200/80 bg-gradient-to-br from-white via-white to-violet-50/70 hover:border-violet-400 hover:shadow-md hover:shadow-violet-500/12',
+      iconBg: 'bg-violet-100 text-violet-700',
+      accentText: 'text-violet-700',
+      sparkColor: '#7C3AED',
+      sparkValues: metrics.profitSeries,
+    },
+    {
+      id: 'fulfillment',
+      label: lang === 'bn' ? 'ডেলিভারি / বাতিল' : 'Delivered / Cancel',
+      value: `${metrics.deliveredCount} / ${metrics.cancelledReturnedCount}`,
+      icon: CheckCircle2,
+      cardClass:
+        'border-rose-200/80 bg-gradient-to-br from-white via-white to-rose-50/70 hover:border-rose-400 hover:shadow-md hover:shadow-rose-500/12',
+      iconBg: 'bg-rose-100 text-rose-700',
+      accentText: 'text-rose-700',
+      sparkColor: '#E11D48',
+      sparkValues: metrics.failSeries,
+    },
+    {
+      id: 'inventory',
+      label: lang === 'bn' ? 'পণ্য ও স্টক' : 'Products',
+      value: String(metrics.totalProducts),
+      subNote:
+        metrics.lowStockCount > 0
+          ? lang === 'bn'
+            ? `${metrics.lowStockCount} কম`
+            : `${metrics.lowStockCount} low`
+          : undefined,
+      icon: metrics.lowStockCount > 0 ? AlertTriangle : Package,
+      cardClass:
+        'border-cyan-200/80 bg-gradient-to-br from-white via-white to-cyan-50/70 hover:border-cyan-400 hover:shadow-md hover:shadow-cyan-500/12',
+      iconBg: 'bg-cyan-100 text-cyan-700',
+      accentText: 'text-cyan-700',
+      sparkColor: '#0891B2',
+      sparkValues: metrics.stockSeries,
+    },
+  ];
+
+  const handleConfirmDeleteOrder = async () => {
+    if (!deleteOrderTarget) return;
+    setDeleting(true);
+    try {
+      await onDeleteOrder(deleteOrderTarget.id);
+      setDeleteOrderTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Sleek Store Quick-Card with Logo, Live Dot, 1-Click Copy Link & View Store */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs overflow-hidden"
+            style={{ backgroundColor: store.primary_color || '#0F766E' }}
+          >
+            {store.logo_url ? (
+              <img
+                src={store.logo_url}
+                alt={store.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Store className="w-5 h-5" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+                {store.name}
+              </h1>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" />
+                {lang === 'bn' ? 'লাইভ' : 'Live'}
+              </span>
+              <span className="text-[11px] font-medium text-slate-400">
+                · {lang === 'bn' ? planMeta.bn : planMeta.en}
+                {trialDaysLeft !== null
+                  ? ` (${trialDaysLeft}${lang === 'bn' ? ' দিন' : 'd'})`
+                  : ''}
+              </span>
+            </div>
+            <p className="text-xs font-mono text-slate-500 truncate mt-0.5">{fullStoreUrl}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopyStoreLink}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer flex-1 sm:flex-none ${
+              copiedLink
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 shadow-xs'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 hover:shadow-xs'
+            }`}
+          >
+            {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>
+              {copiedLink
+                ? lang === 'bn'
+                  ? 'কপি হয়েছে!'
+                  : 'Copied!'
+                : lang === 'bn'
+                  ? 'লিংক কপি'
+                  : 'Copy Link'}
+            </span>
+          </button>
+
+          <a
+            href={fullStoreUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl shadow-xs hover:shadow-md hover:shadow-teal-700/20 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer flex-1 sm:flex-none"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>{lang === 'bn' ? 'দোকান দেখুন' : 'View Store'}</span>
+          </a>
+        </div>
+      </div>
+
+      {/* Vibrant 2-Column Pastel KPI Cards with Mini-Sparklines */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => setActiveReport(card.id)}
+              className={`group text-left border rounded-2xl p-3 sm:p-4 shadow-xs hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer flex flex-col justify-between gap-2.5 min-h-[96px] ${card.cardClass}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${card.iconBg}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className="text-[11px] sm:text-xs font-semibold text-slate-600 truncate">
+                    {card.label}
+                  </span>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              </div>
+
+              <div className="flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  {loading ? (
+                    <div className="h-6 w-16 bg-slate-200/70 rounded animate-pulse" />
+                  ) : (
+                    <>
+                      <p className="font-display text-lg sm:text-2xl font-bold text-slate-900 tabular-nums leading-none truncate">
+                        {card.value}
+                      </p>
+                      {card.subNote && (
+                        <p className={`text-[10px] sm:text-[11px] font-semibold mt-1 ${card.accentText}`}>
+                          {card.subNote}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {!loading && (
+                  <MiniSparkline
+                    id={card.id}
+                    values={card.sparkValues}
+                    color={card.sparkColor}
+                  />
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Bottom 2-Column Section: Recent Orders + Clean Icon Quick Actions */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Recent Orders */}
+        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {t.dashboard.recentOrders}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('orders')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 whitespace-nowrap cursor-pointer"
+            >
+              <span>{t.dashboard.viewAllOrders}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="p-4 space-y-2.5">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-12 bg-slate-100 rounded-xl animate-pulse" />
+              ))}
+            </div>
+          ) : recentOrders.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <ShoppingBag className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-semibold text-slate-800">{t.dashboard.noOrdersYet}</p>
+              <p className="text-xs text-slate-500 max-w-xs mx-auto">{t.dashboard.noOrdersHint}</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {recentOrders.map((order) => {
+                const statusMeta =
+                  ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending_12h;
+                const pendingInfo =
+                  order.status === 'pending_12h'
+                    ? getPending12hRemaining(order.created_at, lang)
+                    : null;
+                return (
+                  <div
+                    key={order.id}
+                    className="px-4 sm:px-5 py-3 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('orders')}
+                      className="min-w-0 flex-1 text-left space-y-0.5 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 text-sm flex-wrap">
+                        <span className="font-semibold text-slate-900 truncate">
+                          {order.customer_name}
+                        </span>
+                        <span className="text-xs font-mono text-slate-400">
+                          #{order.order_number || order.id.slice(0, 8)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
+                        <span className="tabular-nums">{formatDateTime(order.created_at, lang)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-slate-700">
+                          {lang === 'bn' ? statusMeta.bn : statusMeta.en}
+                        </span>
+                        {pendingInfo && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-amber-700 font-medium">{pendingInfo.label}</span>
+                          </>
+                        )}
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <p className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                          {formatTaka(order.total_amount, lang)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 uppercase">
+                          {order.payment_method === 'cod' ? 'COD' : order.payment_method}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteOrderTarget(order)}
+                        aria-label={`Delete order ${order.id}`}
+                        className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Crisp 2x2 Quick Shortcuts */}
+        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+          <h2 className="font-display text-base font-bold text-slate-900">
+            {t.dashboard.quickActions}
+          </h2>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('products')}
+              className="p-3 rounded-xl border border-indigo-100 bg-indigo-50/40 hover:bg-indigo-50 hover:border-indigo-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-indigo-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                <Plus className="w-4 h-4" />
+              </div>
+              <p className="text-xs font-bold text-slate-800">
+                {lang === 'bn' ? 'পণ্য যোগ করুন' : 'Add Product'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('coupons')}
+              className="p-3 rounded-xl border border-emerald-100 bg-emerald-50/40 hover:bg-emerald-50 hover:border-emerald-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-emerald-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <Tag className="w-4 h-4" />
+              </div>
+              <p className="text-xs font-bold text-slate-800">
+                {lang === 'bn' ? 'প্রোমো কোড' : 'Promo Codes'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('payments')}
+              className="p-3 rounded-xl border border-amber-100 bg-amber-50/40 hover:bg-amber-50 hover:border-amber-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-amber-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                <CreditCard className="w-4 h-4" />
+              </div>
+              <p className="text-xs font-bold text-slate-800">
+                {lang === 'bn' ? 'পেমেন্ট সেটআপ' : 'Payments'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('design')}
+              className="p-3 rounded-xl border border-violet-100 bg-violet-50/40 hover:bg-violet-50 hover:border-violet-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-violet-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
+                <Palette className="w-4 h-4" />
+              </div>
+              <p className="text-xs font-bold text-slate-800">
+                {lang === 'bn' ? 'দোকান ডিজাইন' : 'Store Design'}
+              </p>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Vibrant AreaChart Analytics Modal */}
+      {activeReport && (
+        <AnalyticsReportModal
+          open={Boolean(activeReport)}
+          reportType={activeReport}
+          lang={lang}
+          orders={orders}
+          products={products}
+          onClose={() => setActiveReport(null)}
+          onDeleteOrder={onDeleteOrder}
+          onDeleteProduct={onDeleteProduct}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleteOrderTarget)}
+        title={lang === 'bn' ? 'অর্ডার মুছে ফেলবেন?' : 'Delete Order?'}
+        message={
+          lang === 'bn'
+            ? `আপনি কি নিশ্চিতভাবে অর্ডার #${deleteOrderTarget?.order_number || deleteOrderTarget?.id.slice(0, 8)} (${deleteOrderTarget?.customer_name}) স্থায়ীভাবে মুছে ফেলতে চান?`
+            : `Are you sure you want to permanently delete order #${deleteOrderTarget?.order_number || deleteOrderTarget?.id.slice(0, 8)} (${deleteOrderTarget?.customer_name})?`
+        }
+        confirmLabel={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete Order'}
+        cancelLabel={lang === 'bn' ? 'বাতিল' : 'Cancel'}
+        loading={deleting}
+        onConfirm={handleConfirmDeleteOrder}
+        onCancel={() => setDeleteOrderTarget(null)}
+      />
+    </div>
+  );
+}

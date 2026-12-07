@@ -1,0 +1,236 @@
+import React, { useState } from 'react';
+import { AlertCircle, CheckSquare, Globe, LogOut, ShieldCheck, Store } from 'lucide-react';
+import { COPY, serializeStoreCategories } from '../lib/i18n';
+import { createSellerStore, formatSupabaseError } from '../lib/supabase';
+import { Language, StoreRecord } from '../types/vexiso';
+import { CategoryMultiSelect } from './CategoryMultiSelect';
+
+interface OnboardingWizardProps {
+  userId: string;
+  userEmail?: string;
+  lang: Language;
+  onToggleLang: () => void;
+  onSignOut: () => void;
+  onStoreCreated: (store: StoreRecord) => void;
+}
+
+export function OnboardingWizard({
+  userId,
+  userEmail,
+  lang,
+  onToggleLang,
+  onSignOut,
+  onStoreCreated,
+}: OnboardingWizardProps) {
+  const t = COPY[lang];
+  const [storeName, setStoreName] = useState('');
+  const [subdomainSlug, setSubdomainSlug] = useState('');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([
+    'Electronics & Gadgets',
+  ]);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const sanitizeSubdomain = (val: string) =>
+    val
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32);
+
+  const handleStoreNameChange = (val: string) => {
+    setStoreName(val);
+    if (!subdomainSlug) {
+      setSubdomainSlug(sanitizeSubdomain(val.replace(/\s+/g, '-')));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    const cleanSub = sanitizeSubdomain(subdomainSlug);
+    if (!storeName.trim()) {
+      setErrorMsg(lang === 'bn' ? 'দোকানের নাম লিখুন।' : 'Please enter your store name.');
+      return;
+    }
+    if (cleanSub.length < 3) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'সাবডোমেইন কমপক্ষে ৩ অক্ষরের হতে হবে।'
+          : 'Subdomain must be at least 3 characters (letters, numbers, or hyphens).'
+      );
+      return;
+    }
+    if (selectedCategories.length === 0) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'কমপক্ষে ১টি ব্যবসার ক্যাটাগরি নির্বাচন করুন।'
+          : 'Please select at least 1 business category.'
+      );
+      return;
+    }
+    if (!termsAccepted) {
+      setErrorMsg(t.onboarding.termsRequired);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const fullSubdomain = `${cleanSub}.vexiso.com`;
+      const created = await createSellerStore({
+        userId,
+        name: storeName.trim(),
+        subdomain: fullSubdomain,
+        category: serializeStoreCategories(selectedCategories),
+        termsAccepted: true,
+      });
+      onStoreCreated(created);
+    } catch (err) {
+      setErrorMsg(formatSupabaseError(err, lang));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-teal-700 flex items-center justify-center">
+            <Store className="w-4 h-4 text-white" />
+          </div>
+          <span className="font-display text-lg font-bold text-slate-900">Vexiso</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleLang}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>{lang === 'en' ? 'বাংলা' : 'English'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{t.nav.signOut}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+        <div className="w-full max-w-xl bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="space-y-1.5">
+            <div className="text-xs text-slate-500">
+              {userEmail ? `${userEmail} · ` : ''}
+              {lang === 'bn' ? 'স্টার্টার প্ল্যান · ৭ দিন ফ্রি ট্রায়াল' : 'Starter Plan · 7-Day Free Trial'}
+            </div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
+              {t.onboarding.title}
+            </h1>
+            <p className="text-sm text-slate-500">{t.onboarding.subtitle}</p>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="space-y-1.5">
+              <label htmlFor="store-name" className="block text-sm font-medium text-slate-700">
+                {t.onboarding.storeName}
+              </label>
+              <input
+                id="store-name"
+                type="text"
+                required
+                value={storeName}
+                onChange={(e) => handleStoreNameChange(e.target.value)}
+                placeholder={t.onboarding.storeNamePlaceholder}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="store-subdomain" className="block text-sm font-medium text-slate-700">
+                {t.onboarding.subdomain}
+              </label>
+              <div className="flex items-stretch border border-slate-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-teal-600/20 focus-within:border-teal-600">
+                <input
+                  id="store-subdomain"
+                  type="text"
+                  required
+                  value={subdomainSlug}
+                  onChange={(e) => setSubdomainSlug(sanitizeSubdomain(e.target.value))}
+                  placeholder={t.onboarding.subdomainPlaceholder}
+                  className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2.5 text-sm font-mono focus:outline-none"
+                />
+                <span className="px-3.5 bg-slate-50 border-l border-slate-200 flex items-center text-xs font-mono text-slate-500 whitespace-nowrap">
+                  {t.onboarding.subdomainSuffix}
+                </span>
+              </div>
+              {subdomainSlug && (
+                <p className="text-xs text-slate-500 font-mono">
+                  https://{subdomainSlug}.vexiso.com
+                </p>
+              )}
+            </div>
+
+            <CategoryMultiSelect
+              id="onboarding-store-category"
+              selected={selectedCategories}
+              onChange={setSelectedCategories}
+              lang={lang}
+              label={t.onboarding.category}
+              hint={
+                lang === 'bn'
+                  ? 'আপনার দোকানে যেসব ধরনের পণ্য বিক্রি করবেন তার সবগুলোই বাছাই করতে পারেন (কোনো সীমা নেই)।'
+                  : 'Select as many categories as you plan to sell — no limit, and you can edit anytime.'
+              }
+            />
+
+            {/* Mandatory Seller Responsibility Agreement */}
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                <ShieldCheck className="w-4 h-4 text-teal-700" />
+                <span>
+                  {lang === 'bn'
+                    ? 'সেলার দায়বদ্ধতা চুক্তি (বাধ্যতামূলক)'
+                    : 'Seller Quality & Delivery Responsibility (Mandatory)'}
+                </span>
+              </div>
+              <label className="flex items-start gap-3 cursor-pointer select-none pt-1">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  className="mt-0.5 w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0 cursor-pointer"
+                />
+                <span className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  {t.onboarding.termsLabel}
+                </span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting || !termsAccepted || selectedCategories.length === 0}
+              className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <CheckSquare className="w-4 h-4" />
+              <span>{submitting ? t.onboarding.creating : t.onboarding.createBtn}</span>
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Vexiso Seller Admin Panel",
+  "description": "Mobile-first white-label e-commerce seller admin panel for Bangladeshi merchants on Vexiso, connected directly to Supabase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

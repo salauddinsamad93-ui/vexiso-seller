@@ -1,0 +1,442 @@
+export type Language = 'en' | 'bn';
+
+export type PlanTier = 'starter' | 'business' | 'pro' | 'vip_free';
+
+export type StoreThemeId = 'daraz_modern_v1' | 'minimal_fashion_v2' | 'dark_gadget_v3';
+
+export type OrderStatus =
+  | 'pending_12h'
+  | 'confirmed'
+  | 'packed'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled'
+  | 'returned';
+
+export type AdvancePaymentMode = 'manual_mfs' | 'personal_auto' | 'official_gateway';
+
+export type DiscountType = 'none' | 'fixed' | 'percentage';
+
+export interface StorefrontSettings {
+  announcement_enabled: boolean;
+  announcement_text: string;
+  whatsapp_number: string;
+  delivery_inside_dhaka: number;
+  delivery_outside_dhaka: number;
+}
+
+export type ProductStatus = 'active' | 'draft';
+
+export interface PromoCoupon {
+  id: string;
+  code: string;
+  discount_type: 'fixed' | 'percentage';
+  discount_value: number;
+  min_order?: number;
+  active: boolean;
+  created_at: string;
+}
+
+export interface BlockedPhoneEntry {
+  phone: string;
+  reason?: string;
+  blocked_at: string;
+}
+
+export interface StoreMarketingConfig {
+  fb_pixel_id: string;
+  google_tag_id: string;
+  facebook_url: string;
+  instagram_url: string;
+  youtube_url: string;
+  return_policy: string;
+}
+
+export const DEFAULT_MARKETING_CONFIG: StoreMarketingConfig = {
+  fb_pixel_id: '',
+  google_tag_id: '',
+  facebook_url: '',
+  instagram_url: '',
+  youtube_url: '',
+  return_policy: '',
+};
+
+export interface PaymentConfig {
+  cod_enabled: boolean;
+  advance_enabled: boolean;
+  advance_mode: AdvancePaymentMode;
+  manual_mfs: {
+    bkash_number: string;
+    nagad_number: string;
+    account_type: 'personal' | 'merchant' | 'agent';
+    instructions: string;
+  };
+  personal_auto: {
+    provider: 'uddoktapay' | 'sms_app';
+    api_key: string;
+    webhook_url: string;
+  };
+  official_gateway: {
+    provider: 'sslcommerz' | 'aamarpay' | 'bkash_api';
+    store_id: string;
+    api_key: string;
+  };
+  discount_type: DiscountType;
+  discount_value: number;
+  storefront?: Partial<StorefrontSettings>;
+  coupons?: PromoCoupon[];
+  blocked_phones?: BlockedPhoneEntry[];
+  marketing?: Partial<StoreMarketingConfig>;
+}
+
+export interface StoreRecord {
+  id: string;
+  owner_id?: string;
+  user_id?: string;
+  name: string;
+  subdomain: string;
+  category: string;
+  plan: PlanTier;
+  trial_ends_at?: string | null;
+  terms_accepted?: boolean;
+  logo_url?: string | null;
+  banner_url?: string | null;
+  primary_color?: string | null;
+  custom_domain?: string | null;
+  theme?: StoreThemeId | null;
+  announcement_bar?: string | null;
+  whatsapp_number?: string | null;
+  delivery_inside_dhaka?: number | null;
+  delivery_outside_dhaka?: number | null;
+  payment_config?: Partial<PaymentConfig> | null;
+  created_at?: string;
+}
+
+export interface ProductSpec {
+  key: string;
+  value: string;
+}
+
+export interface ProductVariants {
+  colors: string[];
+  sizes: string[];
+  _gallery?: string[];
+  _status?: ProductStatus;
+  _sku?: string;
+  _warranty?: string;
+  _sold_count?: number;
+}
+
+export interface ProductRecord {
+  id: string;
+  store_id: string;
+  title: string;
+  category: string;
+  price?: number | null;
+  selling_price: number;
+  original_price?: number | null;
+  stock: number;
+  status?: ProductStatus | null;
+  sku?: string | null;
+  warranty?: string | null;
+  sold_count?: number | null;
+  image_url?: string | null;
+  images?: string[] | null;
+  video_url?: string | null;
+  fb_video_url?: string | null;
+  is_flash_sale?: boolean;
+  variants?: ProductVariants | null;
+  specs?: ProductSpec[] | Record<string, string> | null;
+  buying_price?: number | null;
+  min_price?: number | null;
+  description?: string | null;
+  created_at?: string;
+}
+
+export interface OrderItem {
+  product_id?: string;
+  title: string;
+  thumbnail_url?: string | null;
+  quantity: number;
+  price: number;
+  variant?: string | null;
+}
+
+export interface OrderRecord {
+  id: string;
+  store_id: string;
+  order_number?: string | null;
+  order_code?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  division?: string | null;
+  district?: string | null;
+  upazila?: string | null;
+  address_detail?: string | null;
+  delivery_address?: string | Record<string, unknown> | null;
+  items?: OrderItem[] | null;
+  subtotal?: number | null;
+  total_amount: number;
+  grand_total?: number | null;
+  delivery_charge?: number | null;
+  discount_amount?: number | null;
+  payment_method: string;
+  trx_id?: string | null;
+  sender_phone?: string | null;
+  status: OrderStatus;
+  created_at: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  store_id: string;
+  product_id?: string | null;
+  product_title?: string | null;
+  customer_name: string;
+  rating: number;
+  comment: string;
+  seller_reply?: string | null;
+  seller_reply_date?: string | null;
+  created_at: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  store_id: string;
+  title: string;
+  message: string;
+  type?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export type NotificationCategory =
+  | 'new_orders'
+  | 'cancellations_returns'
+  | 'low_stock'
+  | 'new_reviews'
+  | 'daily_summary';
+
+export interface NotificationPreferences {
+  sound_enabled: boolean;
+  categories: Record<NotificationCategory, boolean>;
+}
+
+export interface LiveToastAlert {
+  id: string;
+  category: NotificationCategory;
+  title: string;
+  message: string;
+  createdAt: string;
+}
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  sound_enabled: true,
+  categories: {
+    new_orders: true,
+    cancellations_returns: true,
+    low_stock: true,
+    new_reviews: true,
+    daily_summary: true,
+  },
+};
+
+export type AdminSection =
+  | 'dashboard'
+  | 'products'
+  | 'orders'
+  | 'reviews'
+  | 'design'
+  | 'payments'
+  | 'notifications'
+  | 'coupons'
+  | 'customers'
+  | 'blocklist'
+  | 'marketing';
+
+export type KpiReportType =
+  | 'todays_orders'
+  | 'pending_12h'
+  | 'revenue'
+  | 'profit'
+  | 'fulfillment'
+  | 'inventory';
+
+export const DEFAULT_STOREFRONT_SETTINGS: StorefrontSettings = {
+  announcement_enabled: true,
+  announcement_text: 'Cash on Delivery available across Bangladesh — Fast Home Delivery',
+  whatsapp_number: '',
+  delivery_inside_dhaka: 60,
+  delivery_outside_dhaka: 120,
+};
+
+export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
+  cod_enabled: true,
+  advance_enabled: false,
+  advance_mode: 'manual_mfs',
+  manual_mfs: {
+    bkash_number: '',
+    nagad_number: '',
+    account_type: 'personal',
+    instructions: '',
+  },
+  personal_auto: {
+    provider: 'uddoktapay',
+    api_key: '',
+    webhook_url: '',
+  },
+  official_gateway: {
+    provider: 'sslcommerz',
+    store_id: '',
+    api_key: '',
+  },
+  discount_type: 'none',
+  discount_value: 0,
+  storefront: DEFAULT_STOREFRONT_SETTINGS,
+};
+
+export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {
+  return {
+    cod_enabled: raw?.cod_enabled ?? true,
+    advance_enabled: raw?.advance_enabled ?? false,
+    advance_mode: raw?.advance_mode ?? 'manual_mfs',
+    manual_mfs: {
+      bkash_number: raw?.manual_mfs?.bkash_number ?? '',
+      nagad_number: raw?.manual_mfs?.nagad_number ?? '',
+      account_type: raw?.manual_mfs?.account_type ?? 'personal',
+      instructions: raw?.manual_mfs?.instructions ?? '',
+    },
+    personal_auto: {
+      provider: raw?.personal_auto?.provider ?? 'uddoktapay',
+      api_key: raw?.personal_auto?.api_key ?? '',
+      webhook_url: raw?.personal_auto?.webhook_url ?? '',
+    },
+    official_gateway: {
+      provider: raw?.official_gateway?.provider ?? 'sslcommerz',
+      store_id: raw?.official_gateway?.store_id ?? '',
+      api_key: raw?.official_gateway?.api_key ?? '',
+    },
+    discount_type: raw?.discount_type ?? 'none',
+    discount_value: Number(raw?.discount_value ?? 0),
+    storefront: {
+      announcement_enabled:
+        raw?.storefront?.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
+      announcement_text:
+        raw?.storefront?.announcement_text ?? DEFAULT_STOREFRONT_SETTINGS.announcement_text,
+      whatsapp_number:
+        raw?.storefront?.whatsapp_number ?? DEFAULT_STOREFRONT_SETTINGS.whatsapp_number,
+      delivery_inside_dhaka: Number(
+        raw?.storefront?.delivery_inside_dhaka ?? DEFAULT_STOREFRONT_SETTINGS.delivery_inside_dhaka
+      ),
+      delivery_outside_dhaka: Number(
+        raw?.storefront?.delivery_outside_dhaka ??
+          DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
+      ),
+    },
+    coupons: Array.isArray(raw?.coupons) ? raw.coupons : [],
+    blocked_phones: Array.isArray(raw?.blocked_phones) ? raw.blocked_phones : [],
+    marketing: {
+      fb_pixel_id: raw?.marketing?.fb_pixel_id ?? '',
+      google_tag_id: raw?.marketing?.google_tag_id ?? '',
+      facebook_url: raw?.marketing?.facebook_url ?? '',
+      instagram_url: raw?.marketing?.instagram_url ?? '',
+      youtube_url: raw?.marketing?.youtube_url ?? '',
+      return_policy: raw?.marketing?.return_policy ?? '',
+    },
+  };
+}
+
+export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
+  const cfg = normalizePaymentConfig(store.payment_config);
+  const sf = cfg.storefront ?? DEFAULT_STOREFRONT_SETTINGS;
+  return {
+    announcement_enabled:
+      sf.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
+    announcement_text:
+      store.announcement_bar ??
+      sf.announcement_text ??
+      DEFAULT_STOREFRONT_SETTINGS.announcement_text,
+    whatsapp_number: store.whatsapp_number ?? sf.whatsapp_number ?? '',
+    delivery_inside_dhaka: Number(
+      store.delivery_inside_dhaka ??
+        sf.delivery_inside_dhaka ??
+        DEFAULT_STOREFRONT_SETTINGS.delivery_inside_dhaka
+    ),
+    delivery_outside_dhaka: Number(
+      store.delivery_outside_dhaka ??
+        sf.delivery_outside_dhaka ??
+        DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
+    ),
+  };
+}
+
+export function getProductImages(product: ProductRecord): string[] {
+  const collected: string[] = [];
+  if (Array.isArray(product.images)) {
+    for (const u of product.images) {
+      if (u && typeof u === 'string' && !collected.includes(u)) collected.push(u);
+    }
+  }
+  if (Array.isArray(product.variants?._gallery)) {
+    for (const u of product.variants._gallery) {
+      if (u && typeof u === 'string' && !collected.includes(u)) collected.push(u);
+    }
+  }
+  if (product.image_url && !collected.includes(product.image_url)) {
+    collected.unshift(product.image_url);
+  }
+  return collected;
+}
+
+export function getProductVideoUrl(product: ProductRecord): string {
+  return (product.video_url || product.fb_video_url || '').trim();
+}
+
+export function isValidBdPhone(phone: string): boolean {
+  const cleaned = phone.replace(/[\s-]/g, '');
+  return /^01[3-9]\d{8}$/.test(cleaned);
+}
+
+export function validateAdvancePaymentMode(config: PaymentConfig): {
+  valid: boolean;
+  reasonEn: string;
+  reasonBn: string;
+} {
+  if (config.advance_mode === 'manual_mfs') {
+    const bkashOk = isValidBdPhone(config.manual_mfs.bkash_number);
+    const nagadOk = isValidBdPhone(config.manual_mfs.nagad_number);
+    if (!bkashOk && !nagadOk) {
+      return {
+        valid: false,
+        reasonEn: 'Enter at least one valid 11-digit Bangladeshi bKash or Nagad number (01XXXXXXXXX).',
+        reasonBn: 'অন্তত একটি সঠিক ১১-সংখ্যার বাংলাদেশি বিকাশ বা নগদ নম্বর (01XXXXXXXXX) দিন।',
+      };
+    }
+    return { valid: true, reasonEn: '', reasonBn: '' };
+  }
+
+  if (config.advance_mode === 'personal_auto') {
+    const keyOk = config.personal_auto.api_key.trim().length >= 6;
+    const webhookRaw = config.personal_auto.webhook_url.trim();
+    const webhookOk = /^https?:\/\/.+/i.test(webhookRaw);
+    if (!keyOk || !webhookOk) {
+      return {
+        valid: false,
+        reasonEn: 'Both API Key (min 6 chars) and a valid Webhook URL (https://...) are required.',
+        reasonBn: 'সঠিক API Key (কমপক্ষে ৬ অক্ষর) এবং একটি বৈধ Webhook URL (https://...) আবশ্যক।',
+      };
+    }
+    return { valid: true, reasonEn: '', reasonBn: '' };
+  }
+
+  const storeOk = config.official_gateway.store_id.trim().length >= 3;
+  const apiKeyOk = config.official_gateway.api_key.trim().length >= 6;
+  if (!storeOk || !apiKeyOk) {
+    return {
+      valid: false,
+      reasonEn: 'Both Gateway Store ID and API Key are required for Official Gateway mode.',
+      reasonBn: 'অফিশিয়াল গেটওয়ে চালুর জন্য Store ID এবং API Key উভয়ই আবশ্যক।',
+    };
+  }
+  return { valid: true, reasonEn: '', reasonBn: '' };
+}
