@@ -19,6 +19,12 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  getContrastTextColor,
+  getReadableAccentText,
+  hexToRgba,
+  isLightHexColor,
+} from '../lib/colorUtils';
+import {
   COPY,
   formatDateTime,
   formatTaka,
@@ -123,6 +129,13 @@ export function DashboardView({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const fullStoreUrl = 'https://vexiso-store.netlify.app';
+  const sellerStorefrontUrl = `https://vexiso-store.netlify.app/?store_id=${encodeURIComponent(
+    store.id
+  )}&from=seller`;
+  const brandColor = store.primary_color || '#0F766E';
+  const brandContrastText = getContrastTextColor(brandColor);
+  const brandIsLight = isLightHexColor(brandColor);
+  const brandAccentText = getReadableAccentText(brandColor);
 
   const handleCopyStoreLink = async () => {
     try {
@@ -343,8 +356,13 @@ export function DashboardView({
       <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <div
-            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs overflow-hidden"
-            style={{ backgroundColor: store.primary_color || '#0F766E' }}
+            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs overflow-hidden ${
+              store.logo_url || brandIsLight ? 'border border-slate-200/90' : ''
+            }`}
+            style={{
+              backgroundColor: store.logo_url ? '#FFFFFF' : brandColor,
+              color: brandContrastText,
+            }}
           >
             {store.logo_url ? (
               <img
@@ -402,9 +420,17 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => {
-              window.location.href = 'https://vexiso-store.netlify.app/?from=seller';
+              window.location.href = sellerStorefrontUrl;
             }}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl shadow-xs hover:shadow-md hover:shadow-teal-700/20 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer flex-1 sm:flex-none"
+            style={{
+              backgroundColor: brandColor,
+              color: brandContrastText,
+              boxShadow: `0 2px 10px ${hexToRgba(brandColor, 0.28)}`,
+              border: brandIsLight
+                ? `1px solid ${hexToRgba(brandColor, 0.65)}`
+                : '1px solid transparent',
+            }}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl hover:brightness-95 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer flex-1 sm:flex-none"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>{lang === 'bn' ? 'দোকান দেখুন' : 'View Store'}</span>
@@ -479,7 +505,8 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('orders')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 whitespace-nowrap cursor-pointer"
+              style={{ color: brandAccentText }}
+              className="inline-flex items-center gap-1 text-xs font-semibold hover:opacity-80 whitespace-nowrap cursor-pointer"
             >
               <span>{t.dashboard.viewAllOrders}</span>
               <ArrowRight className="w-3.5 h-3.5" />

@@ -24,7 +24,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getContrastTextColor } from '../lib/colorUtils';
+import {
+  getContrastTextColor,
+  getReadableAccentText,
+  hexToRgba,
+  isLightHexColor,
+} from '../lib/colorUtils';
 import { COPY, PLAN_META } from '../lib/i18n';
 import {
   AdminSection,
@@ -78,7 +83,23 @@ export function AppShell({
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
   const brandColor = store.primary_color || '#0F766E';
-  const brandIconColor = getContrastTextColor(brandColor);
+  const brandContrastText = getContrastTextColor(brandColor);
+  const brandIsLight = isLightHexColor(brandColor);
+  const brandAccentText = getReadableAccentText(brandColor);
+  const activeTabStyle: React.CSSProperties = {
+    backgroundColor: hexToRgba(brandColor, brandIsLight ? 0.22 : 0.11),
+    color: brandAccentText,
+    boxShadow: `inset 0 0 0 1px ${hexToRgba(brandColor, brandIsLight ? 0.48 : 0.25)}`,
+  };
+  const brandButtonStyle: React.CSSProperties = {
+    backgroundColor: brandColor,
+    color: brandContrastText,
+    boxShadow: `0 2px 10px ${hexToRgba(brandColor, 0.28)}`,
+    border: brandIsLight ? `1px solid ${hexToRgba(brandColor, 0.65)}` : '1px solid transparent',
+  };
+  const sellerStorefrontUrl = `https://vexiso-store.netlify.app/?store_id=${encodeURIComponent(
+    store.id
+  )}&from=seller`;
 
   const navItems: Array<{
     id: AdminSection;
@@ -175,15 +196,20 @@ export function AppShell({
         <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden"
-              style={{ backgroundColor: brandColor, color: brandIconColor }}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden ${
+                store.logo_url || brandIsLight ? 'border border-slate-200/90' : ''
+              }`}
+              style={{
+                backgroundColor: store.logo_url ? '#FFFFFF' : brandColor,
+                color: brandContrastText,
+              }}
             >
               {store.logo_url ? (
                 <img
                   src={store.logo_url}
                   alt={store.name}
                   referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-lg object-cover"
+                  className="w-full h-full object-cover"
                 />
               ) : (
                 <Store className="w-4 h-4" />
@@ -236,13 +262,16 @@ export function AppShell({
                 type="button"
                 onClick={() => onSelectSection(item.id)}
                 title={sidebarCollapsed ? item.label : undefined}
+                style={active ? activeTabStyle : undefined}
                 className={`w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-teal-50 text-teal-800 font-semibold shadow-2xs ring-1 ring-teal-200/80'
+                    ? 'font-semibold'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-teal-700' : 'text-slate-500'}`} />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${active ? '' : 'text-slate-500'}`}
+                />
                 {!sidebarCollapsed && <span className="flex-1 text-left truncate">{item.label}</span>}
                 {!sidebarCollapsed && item.badge !== undefined && (
                   <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums font-bold bg-amber-100 text-amber-800">
@@ -269,14 +298,15 @@ export function AppShell({
                   type="button"
                   onClick={() => onSelectSection(item.id)}
                   title={sidebarCollapsed ? item.label : undefined}
+                  style={active ? activeTabStyle : undefined}
                   className={`w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-teal-50 text-teal-800 font-semibold shadow-2xs ring-1 ring-teal-200/80'
+                      ? 'font-semibold'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
                   <Icon
-                    className={`w-4 h-4 shrink-0 ${active ? 'text-teal-700' : 'text-slate-500'}`}
+                    className={`w-4 h-4 shrink-0 ${active ? '' : 'text-slate-500'}`}
                   />
                   {!sidebarCollapsed && (
                     <span className="flex-1 text-left truncate">{item.label}</span>
@@ -354,9 +384,10 @@ export function AppShell({
                   : 'Notification Settings'
                 : undefined
             }
+            style={activeSection === 'notifications' ? activeTabStyle : undefined}
             className={`w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
               activeSection === 'notifications'
-                ? 'bg-teal-50 text-teal-800 font-semibold'
+                ? 'font-semibold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
@@ -395,15 +426,20 @@ export function AppShell({
               </button>
             ) : (
               <div
-                className="lg:hidden w-7 h-7 rounded-md flex items-center justify-center shrink-0 overflow-hidden"
-                style={{ backgroundColor: brandColor, color: brandIconColor }}
+                className={`lg:hidden w-7 h-7 rounded-md flex items-center justify-center shrink-0 overflow-hidden ${
+                  store.logo_url || brandIsLight ? 'border border-slate-200/90' : ''
+                }`}
+                style={{
+                  backgroundColor: store.logo_url ? '#FFFFFF' : brandColor,
+                  color: brandContrastText,
+                }}
               >
                 {store.logo_url ? (
                   <img
                     src={store.logo_url}
                     alt={store.name}
                     referrerPolicy="no-referrer"
-                    className="w-7 h-7 rounded-md object-cover"
+                    className="w-full h-full object-cover"
                   />
                 ) : (
                   <Store className="w-3.5 h-3.5" />
@@ -440,9 +476,10 @@ export function AppShell({
               type="button"
               onClick={() => onOpenNotifications('alerts')}
               aria-label={t.header.notifications}
+              style={activeSection === 'notifications' ? activeTabStyle : undefined}
               className={`relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer ${
                 activeSection === 'notifications'
-                  ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200'
+                  ? ''
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
@@ -458,9 +495,10 @@ export function AppShell({
             <button
               type="button"
               onClick={() => {
-                window.location.href = 'https://vexiso-store.netlify.app/?from=seller';
+                window.location.href = sellerStorefrontUrl;
               }}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs hover:shadow-md hover:shadow-teal-700/20 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
+              style={brandButtonStyle}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 sm:px-4 py-1.5 text-xs font-semibold rounded-lg hover:brightness-95 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">
@@ -503,10 +541,18 @@ export function AppShell({
                   onSelectSection(item.id);
                   setMobileMoreOpen(false);
                 }}
+                style={active ? { color: brandAccentText } : undefined}
                 className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
-                  active ? 'text-teal-700 font-semibold' : 'text-slate-500'
+                  active ? 'font-semibold' : 'text-slate-500'
                 }`}
               >
+                {active && (
+                  <span
+                    className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                    style={{ backgroundColor: brandColor }}
+                    aria-hidden="true"
+                  />
+                )}
                 <div className="relative">
                   <Icon className="w-5 h-5" />
                   {item.badge !== undefined && (
@@ -523,10 +569,18 @@ export function AppShell({
           <button
             type="button"
             onClick={() => setMobileMoreOpen(true)}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
-              isMoreSectionActive ? 'text-teal-700 font-semibold' : 'text-slate-500'
+            style={isMoreSectionActive ? { color: brandAccentText } : undefined}
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
+              isMoreSectionActive ? 'font-semibold' : 'text-slate-500'
             }`}
           >
+            {isMoreSectionActive && (
+              <span
+                className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                style={{ backgroundColor: brandColor }}
+                aria-hidden="true"
+              />
+            )}
             <Menu className="w-5 h-5" />
             <span>{t.nav.more}</span>
           </button>
@@ -585,13 +639,20 @@ export function AppShell({
                   onSelectSection('design');
                   setMobileMoreOpen(false);
                 }}
+                style={activeSection === 'design' ? activeTabStyle : undefined}
                 className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
                   activeSection === 'design'
-                    ? 'bg-teal-50 text-teal-800 font-semibold'
+                    ? 'font-semibold'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                <span
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: hexToRgba(brandColor, brandIsLight ? 0.24 : 0.12),
+                    color: brandAccentText,
+                  }}
+                >
                   <Palette className="w-4 h-4" />
                 </span>
                 <span>{lang === 'bn' ? 'দোকান ডিজাইন ও সেটিংস' : 'Store Design & Settings'}</span>
@@ -602,9 +663,10 @@ export function AppShell({
                   onSelectSection('payments');
                   setMobileMoreOpen(false);
                 }}
+                style={activeSection === 'payments' ? activeTabStyle : undefined}
                 className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
                   activeSection === 'payments'
-                    ? 'bg-teal-50 text-teal-800 font-semibold'
+                    ? 'font-semibold'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
@@ -644,9 +706,10 @@ export function AppShell({
                       onSelectSection(item.id);
                       setMobileMoreOpen(false);
                     }}
+                    style={active ? activeTabStyle : undefined}
                     className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
                       active
-                        ? 'bg-teal-50 text-teal-800 font-semibold'
+                        ? 'font-semibold'
                         : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
