@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,9 +7,14 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Grid2X2,
+  Home,
+  Mail,
+  MapPin,
   MessageCircle,
   Minus,
   Package,
+  Phone,
   PlayCircle,
   Plus,
   Search,
@@ -25,31 +30,39 @@ import {
   Zap,
 } from 'lucide-react';
 import { BD_LOCATIONS, isInsideDhaka } from '../lib/bdLocations';
-import { getContrastTextColor, isLightHexColor } from '../lib/colorUtils';
 import {
-  buildStoreUrl,
+  getContrastTextColor,
+  getReadableAccentText,
+  hexToRgba,
+  isLightHexColor,
+} from '../lib/colorUtils';
+import {
   formatDateTime,
   formatTaka,
-  getCategoryLabel,
   getPending12hRemaining,
   ORDER_STATUS_META,
-  parseStoreCategories,
 } from '../lib/i18n';
+import {
+  formatStoreDisplayName,
+  formatStoreSubdomain,
+  getPublicStorefrontUrl,
+} from '../lib/storeUrl';
 import {
   createStoreOrder,
   createStoreReview,
   formatSupabaseError,
+  lookupPublicStoreOrders,
   updateOrderStatus,
 } from '../lib/supabase';
 import {
   DEFAULT_MARKETING_CONFIG,
   getProductImages,
   getProductVideoUrl,
-  getStorefrontSettings,
   isValidBdPhone,
   Language,
   normalizePaymentConfig,
   OrderRecord,
+  parseCustomCategoriesField,
   ProductRecord,
   ProductSpec,
   PromoCoupon,
@@ -73,7 +86,9 @@ interface LiveStorefrontProps {
   reviews: ReviewRecord[];
   lang: Language;
   onToggleLang: () => void;
-  onBackToAdmin: () => void;
+  onBackToAdmin?: () => void;
+  showSellerBackBar?: boolean;
+  isPublicMode?: boolean;
   onOrderPlaced: (order: OrderRecord) => void;
   onOrderUpdated: (order: OrderRecord) => void;
   onReviewCreated: (review: ReviewRecord) => void;
@@ -102,6 +117,8 @@ export function LiveStorefront({
   lang,
   onToggleLang,
   onBackToAdmin,
+  showSellerBackBar = true,
+  isPublicMode = false,
   onOrderPlaced,
   onOrderUpdated,
   onReviewCreated,
@@ -110,26 +127,56 @@ export function LiveStorefront({
     () => normalizePaymentConfig(store.payment_config),
     [store.payment_config]
   );
-  const sf = useMemo(() => getStorefrontSettings(store), [store]);
 
   const isDarkTheme = store.theme === 'dark_gadget_v3';
   const brandColor = store.primary_color || '#0F766E';
   const brandTextColor = getContrastTextColor(brandColor);
-  const priceTextColor = isDarkTheme
-    ? '#5EEAD4'
-    : isLightHexColor(brandColor)
-      ? '#0F172A'
-      : brandColor;
+  const brandIsLight = isLightHexColor(brandColor);
+  const brandAccentText = getReadableAccentText(brandColor);
+  const priceTextColor = isDarkTheme ? '#5EEAD4' : brandAccentText;
+
+  // Store display name: Title Case prefix of store.subdomain before '.'
+  const storeDisplayName = useMemo(
+    () => formatStoreDisplayName(store),
+    [store.subdomain, store.name]
+  );
+  const subdomainLabel = useMemo(
+    () => formatStoreSubdomain(store.subdomain, store.name),
+    [store.subdomain, store.name]
+  );
+  const publicStoreUrl = useMemo(
+    () => getPublicStorefrontUrl(store),
+    [store.subdomain, store.name]
+  );
+
+  // Strictly seller-set fields (ZERO hardcoded defaults)
+  const storeTagline = (store.tagline || '').trim();
+  const storeBannerUrl = (store.banner_url || '').trim();
+  const storeLogoUrl = (store.logo_url || '').trim();
+  const storeWhatsapp = (store.whatsapp_number || '').trim();
+  const storeSupportEmail = (store.support_email || '').trim();
+  const storeAddress = (store.address || '').trim();
+  const rawAnnouncement = (store.announcement_text ?? store.announcement_bar ?? '').trim();
+  const showAnnouncement =
+    Boolean(rawAnnouncement) && paymentConfig.storefront?.announcement_enabled !== false;
+
+  const hasInsideDhaka =
+    store.delivery_inside_dhaka !== null &&
+    store.delivery_inside_dhaka !== undefined &&
+    Number.isFinite(Number(store.delivery_inside_dhaka));
+  const hasOutsideDhaka =
+    store.delivery_outside_dhaka !== null &&
+    store.delivery_outside_dhaka !== undefined &&
+    Number.isFinite(Number(store.delivery_outside_dhaka));
+  const deliveryInsideDhaka = hasInsideDhaka ? Number(store.delivery_inside_dhaka) : 0;
+  const deliveryOutsideDhaka = hasOutsideDhaka ? Number(store.delivery_outside_dhaka) : 0;
+
   const marketing = useMemo(
     () => ({ ...DEFAULT_MARKETING_CONFIG, ...(paymentConfig.marketing || {}) }),
     [paymentConfig.marketing]
   );
-  const bannerSrc =
-    store.banner_url || '/src/assets/images/default_store_banner_1796274738958.jpg';
-  const liveUrl = buildStoreUrl(
-    store.subdomain.replace(/\.myshopbd\.com$/i, '.vexiso.com'),
-    store.custom_domain
-  );
+
+  const categoryBarRef = useRef<HTMLDivElement>(null);
 
   // Catalog filter states
   const [searchQuery, setSearchQuery] = useState('');
@@ -174,8 +221,35 @@ export function LiveStorefront({
   // Order Tracking & Return Policy Modal states
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackQuery, setTrackQuery] = useState('');
+  const [remoteTrackedOrders, setRemoteTrackedOrders] = useState<OrderRecord[]>([]);
+  const [trackingLoading, setTrackingLoading] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
+
+  // In public multi-tenant mode, look up tracked orders scoped to store.id
+  useEffect(() => {
+    if (!trackingOpen || !isPublicMode) return;
+    const q = trackQuery.trim();
+    if (q.length < 3) {
+      setRemoteTrackedOrders([]);
+      return;
+    }
+    let cancelled = false;
+    setTrackingLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const found = await lookupPublicStoreOrders(store.id, q);
+        if (!cancelled) setRemoteTrackedOrders(found);
+      } finally {
+        if (!cancelled) setTrackingLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [trackingOpen, isPublicMode, trackQuery, store.id]);
 
   // Only show Active (non-draft) products on Live Storefront
   const visibleProducts = useMemo(
@@ -183,15 +257,35 @@ export function LiveStorefront({
     [products]
   );
 
-  // Categories derived from store + published products
-  const categoryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of parseStoreCategories(store.category)) set.add(c);
-    for (const p of visibleProducts) {
-      if (p.category) set.add(p.category);
+  // Dynamic categories ONLY from store.custom_categories (or split store.category) + products
+  const storeDefinedCategories = useMemo(() => {
+    const fromCustom = parseCustomCategoriesField(store.custom_categories);
+    if (fromCustom.length > 0) return fromCustom;
+    if (store.category && store.category.trim()) {
+      return store.category
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
     }
-    return Array.from(set);
-  }, [store.category, visibleProducts]);
+    return [];
+  }, [store.custom_categories, store.category]);
+
+  const categoryOptions = useMemo(() => {
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    const addUnique = (raw?: string | null) => {
+      const clean = (raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        unique.push(clean);
+      }
+    };
+    for (const c of storeDefinedCategories) addUnique(c);
+    for (const p of visibleProducts) addUnique(p.category);
+    return unique;
+  }, [storeDefinedCategories, visibleProducts]);
 
   const flashSaleProducts = useMemo(
     () => visibleProducts.filter((p) => p.is_flash_sale),
@@ -200,8 +294,14 @@ export function LiveStorefront({
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const selLower = selectedCategory.toLowerCase();
     return visibleProducts.filter((p) => {
-      if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+      if (
+        selectedCategory !== 'all' &&
+        (p.category || '').trim().toLowerCase() !== selLower
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.title.toLowerCase().includes(q) ||
@@ -231,8 +331,8 @@ export function LiveStorefront({
     0
   );
   const deliveryCharge = isInsideDhaka(division, district)
-    ? sf.delivery_inside_dhaka
-    : sf.delivery_outside_dhaka;
+    ? deliveryInsideDhaka
+    : deliveryOutsideDhaka;
 
   const advanceDiscount = useMemo(() => {
     if (payChoice !== 'advance' || !paymentConfig.advance_enabled) return 0;
@@ -465,20 +565,27 @@ export function LiveStorefront({
 
   const trackedOrders = useMemo(() => {
     const q = trackQuery.trim().toLowerCase();
-    if (!q) return orders.slice(0, 5);
-    return orders.filter(
+    const combined = new Map<string, OrderRecord>();
+    for (const o of orders) combined.set(o.id, o);
+    for (const o of remoteTrackedOrders) combined.set(o.id, o);
+    const all = Array.from(combined.values());
+
+    if (!q) return isPublicMode ? orders.slice(0, 5) : all.slice(0, 5);
+    return all.filter(
       (o) =>
+        (o.order_code || '').toLowerCase().includes(q) ||
         (o.order_number || '').toLowerCase().includes(q) ||
         o.id.toLowerCase().includes(q) ||
         (o.customer_phone || '').toLowerCase().includes(q) ||
         o.customer_name.toLowerCase().includes(q)
     );
-  }, [orders, trackQuery]);
+  }, [orders, remoteTrackedOrders, trackQuery, isPublicMode]);
 
   const handleCancelOrderWithin12h = async (order: OrderRecord) => {
     setCancellingId(order.id);
     try {
       const updated = await updateOrderStatus(store.id, order.id, 'cancelled');
+      setRemoteTrackedOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
       onOrderUpdated(updated);
     } finally {
       setCancellingId(null);
@@ -486,11 +593,11 @@ export function LiveStorefront({
   };
 
   const whatsappHref = useMemo(() => {
-    const digits = sf.whatsapp_number.replace(/\D/g, '');
+    const digits = storeWhatsapp.replace(/\D/g, '');
     if (!digits) return null;
     const intl = digits.startsWith('88') ? digits : `88${digits}`;
     return `https://wa.me/${intl}`;
-  }, [sf.whatsapp_number]);
+  }, [storeWhatsapp]);
 
   const activeProductReviews = useMemo(() => {
     if (!activeProduct) return [];
@@ -502,83 +609,102 @@ export function LiveStorefront({
     );
   }, [activeProduct, reviews]);
 
+  const hasFooterContactOrDelivery = Boolean(
+    storeWhatsapp || storeSupportEmail || storeAddress || hasInsideDhaka || hasOutsideDhaka
+  );
+  const mobileActiveNav: 'home' | 'categories' | 'track' | 'cart' = cartOpen
+    ? 'cart'
+    : trackingOpen
+      ? 'track'
+      : selectedCategory !== 'all'
+        ? 'categories'
+        : 'home';
+
   return (
     <div
-      className={`min-h-screen flex flex-col ${
+      className={`min-h-screen flex flex-col pb-16 md:pb-0 ${
         isDarkTheme ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
       }`}
     >
-      {/* Subtle Seller Switcher Top Bar */}
-      <div className="sticky top-0 z-40 h-11 bg-slate-900 text-white px-3 sm:px-6 flex items-center justify-between gap-3 text-xs border-b border-slate-800">
-        <button
-          type="button"
-          onClick={onBackToAdmin}
-          className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 font-semibold text-white bg-white/10 hover:bg-white/20 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{lang === 'bn' ? 'সেলার প্যানেলে ফিরুন' : 'Back to Seller Panel'}</span>
-        </button>
-
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="hidden md:inline font-mono text-slate-400 truncate max-w-[240px]">
-            {liveUrl}
-          </span>
+      {/* Subtle Seller Switcher Top Bar (only when opened from Seller Panel or ?from=seller) */}
+      {showSellerBackBar && onBackToAdmin && (
+        <div className="sticky top-0 z-40 h-11 bg-slate-900 text-white px-3 sm:px-6 flex items-center justify-between gap-3 text-xs border-b border-slate-800">
           <button
             type="button"
-            onClick={onToggleLang}
-            className="inline-flex items-center gap-1 min-h-[30px] px-2 py-1 text-[11px] font-medium text-slate-200 bg-white/10 hover:bg-white/20 rounded-md cursor-pointer whitespace-nowrap"
+            onClick={onBackToAdmin}
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 font-semibold text-white bg-white/10 hover:bg-white/20 rounded-md transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Globe className="w-3 h-3" />
-            <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{lang === 'bn' ? 'সেলার প্যানেলে ফিরুন' : 'Back to Seller Panel'}</span>
           </button>
-          <a
-            href={liveUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden sm:inline-flex items-center gap-1 text-[11px] text-teal-300 hover:text-teal-200 whitespace-nowrap"
-          >
-            <span>{lang === 'bn' ? 'ডোমেইন লিংক' : 'Store URL'}</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
-      </div>
 
-      {/* Store Announcement Bar */}
-      {sf.announcement_enabled && sf.announcement_text.trim() && (
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <span className="hidden md:inline font-mono text-slate-400 truncate max-w-[240px]">
+              {subdomainLabel}
+            </span>
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="inline-flex items-center gap-1 min-h-[30px] px-2 py-1 text-[11px] font-medium text-slate-200 bg-white/10 hover:bg-white/20 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <Globe className="w-3 h-3" />
+              <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
+            </button>
+            <a
+              href={publicStoreUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-200 hover:text-white whitespace-nowrap"
+            >
+              <span>{lang === 'bn' ? 'স্টোর লিংক' : 'Store URL'}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Store Announcement Bar (ONLY when set by the seller) */}
+      {showAnnouncement && (
         <div
           className="px-4 py-2 text-xs font-semibold text-center"
           style={{ backgroundColor: brandColor, color: brandTextColor }}
         >
-          {sf.announcement_text}
+          {rawAnnouncement}
         </div>
       )}
 
       {/* Storefront Main Header */}
       <header
-        className={`sticky top-11 z-30 border-b backdrop-blur-md ${
+        className={`sticky ${showSellerBackBar && onBackToAdmin ? 'top-11' : 'top-0'} z-30 border-b backdrop-blur-md ${
           isDarkTheme
             ? 'bg-slate-900/95 border-slate-800'
             : 'bg-white/95 border-slate-200'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Store Logo & Name */}
+          {/* Store Logo & Formatted Subdomain Title Case Name */}
           <button
             type="button"
             onClick={() => {
               setSelectedCategory('all');
               setSearchQuery('');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2.5 min-w-0 cursor-pointer"
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
           >
             <div
-              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 overflow-hidden"
-              style={{ backgroundColor: brandColor, color: brandTextColor }}
+              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 overflow-hidden ${
+                storeLogoUrl || brandIsLight ? 'border border-slate-200/80' : ''
+              }`}
+              style={{
+                backgroundColor: storeLogoUrl ? '#FFFFFF' : brandColor,
+                color: brandTextColor,
+              }}
             >
-              {store.logo_url ? (
+              {storeLogoUrl ? (
                 <img
-                  src={store.logo_url}
-                  alt={store.name}
+                  src={storeLogoUrl}
+                  alt={storeDisplayName}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -586,15 +712,32 @@ export function LiveStorefront({
                 <Store className="w-5 h-5" />
               )}
             </div>
-            <span className="font-display font-bold text-base sm:text-lg truncate">
-              {store.name}
-            </span>
+            <div className="min-w-0">
+              <span className="block font-display font-bold text-base sm:text-lg leading-tight truncate">
+                {storeDisplayName}
+              </span>
+              {storeTagline && (
+                <span
+                  className={`hidden sm:block text-[11px] truncate max-w-[200px] ${
+                    isDarkTheme ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  {storeTagline}
+                </span>
+              )}
+            </div>
           </button>
 
-          {/* Desktop Search Bar */}
+          {/* Desktop Search Bar (Dynamic Theme Color Accent) */}
           <div className="hidden md:block flex-1 max-w-md">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div
+              className={`flex items-center rounded-lg border overflow-hidden transition-shadow ${
+                isDarkTheme ? 'bg-slate-800' : 'bg-slate-50 focus-within:bg-white'
+              }`}
+              style={{
+                borderColor: hexToRgba(brandColor, isDarkTheme ? 0.5 : brandIsLight ? 0.6 : 0.35),
+              }}
+            >
               <input
                 type="search"
                 value={searchQuery}
@@ -602,17 +745,40 @@ export function LiveStorefront({
                 placeholder={
                   lang === 'bn' ? 'দোকানে পণ্য খুঁজুন...' : 'Search products in store...'
                 }
-                className={`w-full min-h-[40px] pl-10 pr-4 py-2 text-sm rounded-lg border focus:outline-none ${
+                className={`flex-1 min-w-0 min-h-[40px] pl-3.5 pr-2 py-2 text-sm bg-transparent focus:outline-none ${
                   isDarkTheme
-                    ? 'bg-slate-800 border-slate-700 text-white placeholder:text-slate-400'
-                    : 'bg-slate-50 border-slate-200 text-slate-900 focus:bg-white focus:border-teal-600'
+                    ? 'text-white placeholder:text-slate-400'
+                    : 'text-slate-900 placeholder:text-slate-400'
                 }`}
               />
+              <span
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
+                style={{ backgroundColor: brandColor, color: brandTextColor }}
+                aria-hidden="true"
+              >
+                <Search className="w-4 h-4" />
+              </span>
             </div>
           </div>
 
-          {/* Track Order + Cart Button */}
+          {/* Language (in public mode) + Track Order + Cart Button */}
           <div className="flex items-center gap-2 shrink-0">
+            {(!showSellerBackBar || !onBackToAdmin) && (
+              <button
+                type="button"
+                onClick={onToggleLang}
+                aria-label="Toggle language"
+                className={`inline-flex items-center gap-1 min-h-[40px] px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  isDarkTheme
+                    ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setTrackingOpen(true)}
@@ -621,6 +787,14 @@ export function LiveStorefront({
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
+              style={
+                trackingOpen
+                  ? {
+                      borderColor: brandColor,
+                      color: isDarkTheme ? brandColor : brandAccentText,
+                    }
+                  : undefined
+              }
             >
               <Truck className="w-4 h-4" />
               <span className="hidden sm:inline">
@@ -635,7 +809,13 @@ export function LiveStorefront({
                 setCheckoutStep('cart');
               }}
               className="relative inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg transition-opacity hover:opacity-95 whitespace-nowrap cursor-pointer"
-              style={{ backgroundColor: brandColor, color: brandTextColor }}
+              style={{
+                backgroundColor: brandColor,
+                color: brandTextColor,
+                border: brandIsLight
+                  ? `1px solid ${hexToRgba(brandColor, 0.7)}`
+                  : '1px solid transparent',
+              }}
             >
               <ShoppingCart className="w-4 h-4" />
               <span className="hidden sm:inline">{lang === 'bn' ? 'কার্ট' : 'Cart'}</span>
@@ -644,10 +824,16 @@ export function LiveStorefront({
           </div>
         </div>
 
-        {/* Mobile Search Bar */}
+        {/* Mobile Search Bar (Dynamic Theme Color Accent) */}
         <div className="md:hidden px-4 pb-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div
+            className={`flex items-center rounded-lg border overflow-hidden ${
+              isDarkTheme ? 'bg-slate-800' : 'bg-slate-50 focus-within:bg-white'
+            }`}
+            style={{
+              borderColor: hexToRgba(brandColor, isDarkTheme ? 0.5 : brandIsLight ? 0.6 : 0.35),
+            }}
+          >
             <input
               type="search"
               value={searchQuery}
@@ -655,66 +841,75 @@ export function LiveStorefront({
               placeholder={
                 lang === 'bn' ? 'দোকানে পণ্য খুঁজুন...' : 'Search products in store...'
               }
-              className={`w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-lg border focus:outline-none ${
+              className={`flex-1 min-w-0 min-h-[40px] pl-3.5 pr-2 py-1.5 text-sm bg-transparent focus:outline-none ${
                 isDarkTheme
-                  ? 'bg-slate-800 border-slate-700 text-white'
-                  : 'bg-slate-50 border-slate-200 text-slate-900'
+                  ? 'text-white placeholder:text-slate-400'
+                  : 'text-slate-900 placeholder:text-slate-400'
               }`}
             />
+            <span
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
+              style={{ backgroundColor: brandColor, color: brandTextColor }}
+              aria-hidden="true"
+            >
+              <Search className="w-4 h-4" />
+            </span>
           </div>
         </div>
       </header>
 
       {/* Main Storefront Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-8">
-        {/* Hero Campaign Banner */}
-        <section className="relative h-56 sm:h-72 lg:h-80 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200/20">
-          <img
-            src={bannerSrc}
-            alt={store.name}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/50 to-transparent flex items-center p-6 sm:p-10">
-            <div className="max-w-lg space-y-3 text-white">
-              <p className="text-xs font-medium text-slate-200">
-                {parseStoreCategories(store.category)
-                  .map((c) => getCategoryLabel(c, lang))
-                  .join(' · ')}
-              </p>
-              <h1 className="font-display text-2xl sm:text-4xl font-bold leading-tight tracking-tight">
-                {store.name}
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-200">
-                {lang === 'bn'
-                  ? `ঢাকার ভেতরে ডেলিভারি ${formatTaka(sf.delivery_inside_dhaka, lang)} · ঢাকার বাইরে ${formatTaka(sf.delivery_outside_dhaka, lang)}`
-                  : `Inside Dhaka ${formatTaka(sf.delivery_inside_dhaka, lang)} · Outside Dhaka ${formatTaka(sf.delivery_outside_dhaka, lang)}`}
-                {paymentConfig.advance_enabled &&
-                  paymentConfig.discount_type !== 'none' &&
-                  paymentConfig.discount_value > 0 && (
-                    <span>
-                      {' · '}
-                      {lang === 'bn'
-                        ? `অ্যাডভান্স পেমেন্টে ${
-                            paymentConfig.discount_type === 'fixed'
-                              ? formatTaka(paymentConfig.discount_value, lang)
-                              : `${paymentConfig.discount_value}%`
-                          } ছাড়`
-                        : `${
-                            paymentConfig.discount_type === 'fixed'
-                              ? formatTaka(paymentConfig.discount_value, lang)
-                              : `${paymentConfig.discount_value}%`
-                          } off on Advance Payment`}
-                    </span>
-                  )}
-              </p>
+        {/* Hero Campaign Banner (ONLY shown if store.banner_url is set by the seller) */}
+        {storeBannerUrl && (
+          <section className="relative h-56 sm:h-72 lg:h-80 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200/20">
+            <img
+              src={storeBannerUrl}
+              alt={storeDisplayName}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-slate-950/45 to-transparent flex items-center p-6 sm:p-10">
+              <div className="max-w-lg space-y-2.5 text-white">
+                {storeDefinedCategories.length > 0 && (
+                  <p className="text-xs font-medium text-slate-200">
+                    {storeDefinedCategories.join(' · ')}
+                  </p>
+                )}
+                <h1 className="font-display text-2xl sm:text-4xl font-bold leading-tight tracking-tight">
+                  {storeDisplayName}
+                </h1>
+                {storeTagline && (
+                  <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
+                    {storeTagline}
+                  </p>
+                )}
+                {(hasInsideDhaka || hasOutsideDhaka) && (
+                  <p className="text-xs text-slate-200">
+                    {[
+                      hasInsideDhaka
+                        ? lang === 'bn'
+                          ? `ঢাকার ভেতরে ${formatTaka(deliveryInsideDhaka, lang)}`
+                          : `Inside Dhaka ${formatTaka(deliveryInsideDhaka, lang)}`
+                        : null,
+                      hasOutsideDhaka
+                        ? lang === 'bn'
+                          ? `ঢাকার বাইরে ${formatTaka(deliveryOutsideDhaka, lang)}`
+                          : `Outside Dhaka ${formatTaka(deliveryOutsideDhaka, lang)}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
-        {/* Category Filter Buttons */}
+        {/* Category Filter Bar (ONLY rendered if store or products have real categories) */}
         {categoryOptions.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div ref={categoryBarRef} className="flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
@@ -727,7 +922,13 @@ export function LiveStorefront({
               }`}
               style={
                 selectedCategory === 'all'
-                  ? { backgroundColor: brandColor, color: brandTextColor }
+                  ? {
+                      backgroundColor: brandColor,
+                      color: brandTextColor,
+                      borderColor: brandIsLight
+                        ? hexToRgba(brandColor, 0.7)
+                        : 'transparent',
+                    }
                   : undefined
               }
             >
@@ -735,7 +936,7 @@ export function LiveStorefront({
             </button>
 
             {categoryOptions.map((cat) => {
-              const active = selectedCategory === cat;
+              const active = selectedCategory.toLowerCase() === cat.toLowerCase();
               return (
                 <button
                   key={cat}
@@ -749,10 +950,18 @@ export function LiveStorefront({
                         : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
                   style={
-                    active ? { backgroundColor: brandColor, color: brandTextColor } : undefined
+                    active
+                      ? {
+                          backgroundColor: brandColor,
+                          color: brandTextColor,
+                          borderColor: brandIsLight
+                            ? hexToRgba(brandColor, 0.7)
+                            : 'transparent',
+                        }
+                      : undefined
                   }
                 >
-                  {getCategoryLabel(cat, lang)}
+                  {cat}
                 </button>
               );
             })}
@@ -823,9 +1032,9 @@ export function LiveStorefront({
                         onClick={() => openProductDetail(product)}
                         className="text-left space-y-1 cursor-pointer"
                       >
-                        <p className="text-xs text-slate-400 truncate">
-                          {getCategoryLabel(product.category, lang)}
-                        </p>
+                        {product.category && (
+                          <p className="text-xs text-slate-400 truncate">{product.category}</p>
+                        )}
                         <h3 className="text-sm font-semibold line-clamp-2 leading-snug">
                           {product.title}
                         </h3>
@@ -885,8 +1094,8 @@ export function LiveStorefront({
               {selectedCategory === 'all'
                 ? lang === 'bn'
                   ? 'সকল পণ্য'
-                  : 'Featured Collection'
-                : getCategoryLabel(selectedCategory, lang)}
+                  : 'Products'
+                : selectedCategory}
             </h2>
             <span className="text-xs text-slate-500 tabular-nums">
               {filteredProducts.length} {lang === 'bn' ? 'টি পণ্য' : 'products'}
@@ -963,9 +1172,9 @@ export function LiveStorefront({
                         onClick={() => openProductDetail(product)}
                         className="text-left space-y-1 cursor-pointer"
                       >
-                        <p className="text-xs text-slate-400 truncate">
-                          {getCategoryLabel(product.category, lang)}
-                        </p>
+                        {product.category && (
+                          <p className="text-xs text-slate-400 truncate">{product.category}</p>
+                        )}
                         <h3 className="text-sm font-semibold line-clamp-2 leading-snug">
                           {product.title}
                         </h3>
@@ -1043,100 +1252,385 @@ export function LiveStorefront({
         </section>
       </main>
 
-      {/* Store Footer with Social Links & Return Policy */}
+      {/* 100% Dynamic Multi-Tenant Store Footer (ZERO fake hotlines, emails, or hardcoded categories) */}
       <footer
-        className={`mt-12 border-t py-7 px-4 text-center text-xs space-y-3 ${
+        className={`mt-12 border-t py-8 px-4 sm:px-6 text-xs ${
           isDarkTheme
-            ? 'border-slate-800 text-slate-400 bg-slate-900/50'
-            : 'border-slate-200 text-slate-500 bg-white'
+            ? 'border-slate-800 text-slate-400 bg-slate-900/60'
+            : 'border-slate-200 text-slate-600 bg-white'
         }`}
       >
-        <div>
-          <p className="font-semibold text-sm">{store.name}</p>
-          <p className="mt-1">
-            {liveUrl.replace(/^https?:\/\//, '')} ·{' '}
-            {lang === 'bn'
-              ? 'সারা বাংলাদেশে নিরাপদ হোম ডেলিভারি'
-              : 'Trusted Home Delivery Across Bangladesh'}
-          </p>
-        </div>
+        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Column 1: Brand, Tagline & Optional Seller Links */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden ${
+                  storeLogoUrl || brandIsLight ? 'border border-slate-200/80' : ''
+                }`}
+                style={{
+                  backgroundColor: storeLogoUrl ? '#FFFFFF' : brandColor,
+                  color: brandTextColor,
+                }}
+              >
+                {storeLogoUrl ? (
+                  <img
+                    src={storeLogoUrl}
+                    alt={storeDisplayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Store className="w-4 h-4" />
+                )}
+              </div>
+              <p
+                className={`font-display font-bold text-base ${
+                  isDarkTheme ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                {storeDisplayName}
+              </p>
+            </div>
 
-        {(marketing.facebook_url ||
-          marketing.instagram_url ||
-          marketing.youtube_url ||
-          marketing.return_policy) && (
-          <div className="flex items-center justify-center flex-wrap gap-2 pt-1">
-            {marketing.facebook_url && (
-              <a
-                href={marketing.facebook_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                  isDarkTheme
-                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>Facebook</span>
-              </a>
-            )}
-            {marketing.instagram_url && (
-              <a
-                href={marketing.instagram_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                  isDarkTheme
-                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>Instagram</span>
-              </a>
-            )}
-            {marketing.youtube_url && (
-              <a
-                href={marketing.youtube_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                  isDarkTheme
-                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>YouTube</span>
-              </a>
-            )}
-            {marketing.return_policy && (
-              <button
-                type="button"
-                onClick={() => setPolicyModalOpen(true)}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                  isDarkTheme
-                    ? 'border-slate-700 text-teal-300 hover:bg-slate-800'
-                    : 'border-teal-200 bg-teal-50/70 text-teal-800 hover:bg-teal-100'
-                }`}
-              >
-                <FileText className="w-3 h-3" />
-                <span>{lang === 'bn' ? 'রিটার্ন ও রিফান্ড পলিসি' : 'Return & Refund Policy'}</span>
-              </button>
+            {storeTagline && <p className="leading-relaxed">{storeTagline}</p>}
+
+            {(marketing.facebook_url ||
+              marketing.instagram_url ||
+              marketing.youtube_url ||
+              marketing.return_policy) && (
+              <div className="flex items-center flex-wrap gap-2 pt-1">
+                {marketing.facebook_url && (
+                  <a
+                    href={marketing.facebook_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                      isDarkTheme
+                        ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Facebook</span>
+                  </a>
+                )}
+                {marketing.instagram_url && (
+                  <a
+                    href={marketing.instagram_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                      isDarkTheme
+                        ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Instagram</span>
+                  </a>
+                )}
+                {marketing.youtube_url && (
+                  <a
+                    href={marketing.youtube_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                      isDarkTheme
+                        ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>YouTube</span>
+                  </a>
+                )}
+                {marketing.return_policy && (
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalOpen(true)}
+                    style={{
+                      color: isDarkTheme ? brandColor : brandAccentText,
+                      borderColor: hexToRgba(brandColor, 0.35),
+                      backgroundColor: hexToRgba(brandColor, 0.08),
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+                  >
+                    <FileText className="w-3 h-3" />
+                    <span>
+                      {lang === 'bn' ? 'রিটার্ন ও রিফান্ড পলিসি' : 'Return & Refund Policy'}
+                    </span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
-        )}
+
+          {/* Column 2: Dynamic Store Categories (hidden cleanly if none exist) */}
+          {categoryOptions.length > 0 && (
+            <div className="space-y-2.5">
+              <p
+                className={`font-display font-semibold text-sm ${
+                  isDarkTheme ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                {lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {categoryOptions.map((cat) => (
+                  <button
+                    key={`footer-cat-${cat}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`px-2.5 py-1 rounded-md border text-xs transition-colors cursor-pointer ${
+                      isDarkTheme
+                        ? 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Column 3: Customer Care & Delivery (ONLY real fields from stores) */}
+          {hasFooterContactOrDelivery && (
+            <div className="space-y-2.5">
+              <p
+                className={`font-display font-semibold text-sm ${
+                  isDarkTheme ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                {lang === 'bn' ? 'যোগাযোগ ও ডেলিভারি' : 'Contact & Delivery'}
+              </p>
+              <div className="space-y-2">
+                {storeWhatsapp && (
+                  <a
+                    href={whatsappHref || `tel:${storeWhatsapp}`}
+                    target={whatsappHref ? '_blank' : undefined}
+                    rel={whatsappHref ? 'noopener noreferrer' : undefined}
+                    className="flex items-center gap-2 hover:underline"
+                  >
+                    <Phone
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: isDarkTheme ? brandColor : brandAccentText }}
+                    />
+                    <span className="font-mono tabular-nums">{storeWhatsapp}</span>
+                  </a>
+                )}
+                {storeSupportEmail && (
+                  <a
+                    href={`mailto:${storeSupportEmail}`}
+                    className="flex items-center gap-2 hover:underline break-all"
+                  >
+                    <Mail
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: isDarkTheme ? brandColor : brandAccentText }}
+                    />
+                    <span>{storeSupportEmail}</span>
+                  </a>
+                )}
+                {storeAddress && (
+                  <p className="flex items-start gap-2">
+                    <MapPin
+                      className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                      style={{ color: isDarkTheme ? brandColor : brandAccentText }}
+                    />
+                    <span>{storeAddress}</span>
+                  </p>
+                )}
+                {(hasInsideDhaka || hasOutsideDhaka) && (
+                  <p className="flex items-start gap-2">
+                    <Truck
+                      className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                      style={{ color: isDarkTheme ? brandColor : brandAccentText }}
+                    />
+                    <span>
+                      {[
+                        hasInsideDhaka
+                          ? lang === 'bn'
+                            ? `ঢাকার ভেতরে: ${formatTaka(deliveryInsideDhaka, lang)}`
+                            : `Inside Dhaka: ${formatTaka(deliveryInsideDhaka, lang)}`
+                          : null,
+                        hasOutsideDhaka
+                          ? lang === 'bn'
+                            ? `ঢাকার বাইরে: ${formatTaka(deliveryOutsideDhaka, lang)}`
+                            : `Outside Dhaka: ${formatTaka(deliveryOutsideDhaka, lang)}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </footer>
 
-      {/* Floating WhatsApp Contact Button */}
+      {/* Mobile Bottom Navigation Bar (Dynamic Theme Color Active Nav Icons) */}
+      <nav
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md ${
+          isDarkTheme
+            ? 'bg-slate-900/95 border-slate-800'
+            : 'bg-white/95 border-slate-200'
+        }`}
+      >
+        <div
+          className={`grid ${categoryOptions.length > 0 ? 'grid-cols-4' : 'grid-cols-3'} h-14 items-center`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory('all');
+              setCartOpen(false);
+              setTrackingOpen(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            style={
+              mobileActiveNav === 'home'
+                ? { color: isDarkTheme ? brandColor : brandAccentText }
+                : undefined
+            }
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+              mobileActiveNav === 'home'
+                ? ''
+                : isDarkTheme
+                  ? 'text-slate-400'
+                  : 'text-slate-500'
+            }`}
+          >
+            {mobileActiveNav === 'home' && (
+              <span
+                className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                style={{ backgroundColor: brandColor }}
+                aria-hidden="true"
+              />
+            )}
+            <Home className="w-5 h-5" />
+            <span>{lang === 'bn' ? 'হোম' : 'Home'}</span>
+          </button>
+
+          {categoryOptions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCartOpen(false);
+                setTrackingOpen(false);
+                categoryBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              style={
+                mobileActiveNav === 'categories'
+                  ? { color: isDarkTheme ? brandColor : brandAccentText }
+                  : undefined
+              }
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+                mobileActiveNav === 'categories'
+                  ? ''
+                  : isDarkTheme
+                    ? 'text-slate-400'
+                    : 'text-slate-500'
+              }`}
+            >
+              {mobileActiveNav === 'categories' && (
+                <span
+                  className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                  style={{ backgroundColor: brandColor }}
+                  aria-hidden="true"
+                />
+              )}
+              <Grid2X2 className="w-5 h-5" />
+              <span>{lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setCartOpen(false);
+              setTrackingOpen(true);
+            }}
+            style={
+              mobileActiveNav === 'track'
+                ? { color: isDarkTheme ? brandColor : brandAccentText }
+                : undefined
+            }
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+              mobileActiveNav === 'track'
+                ? ''
+                : isDarkTheme
+                  ? 'text-slate-400'
+                  : 'text-slate-500'
+            }`}
+          >
+            {mobileActiveNav === 'track' && (
+              <span
+                className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                style={{ backgroundColor: brandColor }}
+                aria-hidden="true"
+              />
+            )}
+            <Truck className="w-5 h-5" />
+            <span>{lang === 'bn' ? 'ট্র্যাক' : 'Track'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTrackingOpen(false);
+              setCartOpen(true);
+              setCheckoutStep('cart');
+            }}
+            style={
+              mobileActiveNav === 'cart'
+                ? { color: isDarkTheme ? brandColor : brandAccentText }
+                : undefined
+            }
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+              mobileActiveNav === 'cart'
+                ? ''
+                : isDarkTheme
+                  ? 'text-slate-400'
+                  : 'text-slate-500'
+            }`}
+          >
+            {mobileActiveNav === 'cart' && (
+              <span
+                className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                style={{ backgroundColor: brandColor }}
+                aria-hidden="true"
+              />
+            )}
+            <div className="relative">
+              <ShoppingCart className="w-5 h-5" />
+              {cartCount > 0 && (
+                <span
+                  className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center"
+                  style={{ backgroundColor: brandColor, color: brandTextColor }}
+                >
+                  {cartCount > 9 ? '9+' : cartCount}
+                </span>
+              )}
+            </div>
+            <span>{lang === 'bn' ? 'কার্ট' : 'Cart'}</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Floating WhatsApp Contact Button (ONLY if store.whatsapp_number is set) */}
       {whatsappHref && (
         <a
           href={whatsappHref}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Chat on WhatsApp"
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 min-h-[48px] px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-lg transition-transform hover:scale-105"
+          className="fixed bottom-18 md:bottom-5 right-4 md:right-5 z-40 inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-lg transition-transform hover:scale-105"
         >
           <MessageCircle className="w-5 h-5" />
           <span className="hidden sm:inline">WhatsApp</span>
@@ -1164,7 +1658,7 @@ export function LiveStorefront({
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <span className="text-xs font-medium text-slate-600 truncate">
-                  {getCategoryLabel(activeProduct.category, lang)}
+                  {activeProduct.category || storeDisplayName}
                 </span>
               </div>
               <button
@@ -1208,9 +1702,17 @@ export function LiveStorefront({
                                 onClick={() => setActiveImgIdx(idx)}
                                 className={`aspect-square rounded-lg border overflow-hidden cursor-pointer ${
                                   idx === activeImgIdx
-                                    ? 'border-teal-600 ring-2 ring-teal-600/30'
+                                    ? 'ring-2'
                                     : 'border-slate-200 opacity-75 hover:opacity-100'
                                 }`}
+                                style={
+                                  idx === activeImgIdx
+                                    ? {
+                                        borderColor: brandColor,
+                                        boxShadow: `0 0 0 2px ${hexToRgba(brandColor, 0.3)}`,
+                                      }
+                                    : undefined
+                                }
                               >
                                 <img
                                   src={url}
@@ -1393,18 +1895,31 @@ export function LiveStorefront({
                     </div>
                   </div>
 
-                  {/* Delivery Info Note */}
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
-                    <p className="font-semibold text-slate-800 flex items-center gap-1.5">
-                      <Truck className="w-4 h-4 text-teal-700" />
-                      {lang === 'bn' ? 'ডেলিভারি তথ্য' : 'Delivery & Payment'}
-                    </p>
-                    <p>
-                      {lang === 'bn'
-                        ? `ঢাকার ভেতরে: ${formatTaka(sf.delivery_inside_dhaka, lang)} · ঢাকার বাইরে: ${formatTaka(sf.delivery_outside_dhaka, lang)}`
-                        : `Inside Dhaka: ${formatTaka(sf.delivery_inside_dhaka, lang)} · Outside Dhaka: ${formatTaka(sf.delivery_outside_dhaka, lang)}`}
-                    </p>
-                  </div>
+                  {/* Delivery Info Note (ONLY when seller set delivery charges) */}
+                  {(hasInsideDhaka || hasOutsideDhaka) && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                      <p className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <Truck className="w-4 h-4" style={{ color: brandAccentText }} />
+                        {lang === 'bn' ? 'ডেলিভারি তথ্য' : 'Delivery Charges'}
+                      </p>
+                      <p>
+                        {[
+                          hasInsideDhaka
+                            ? lang === 'bn'
+                              ? `ঢাকার ভেতরে: ${formatTaka(deliveryInsideDhaka, lang)}`
+                              : `Inside Dhaka: ${formatTaka(deliveryInsideDhaka, lang)}`
+                            : null,
+                          hasOutsideDhaka
+                            ? lang === 'bn'
+                              ? `ঢাকার বাইরে: ${formatTaka(deliveryOutsideDhaka, lang)}`
+                              : `Outside Dhaka: ${formatTaka(deliveryOutsideDhaka, lang)}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1428,7 +1943,7 @@ export function LiveStorefront({
                 return (
                   <div className="pt-4 border-t border-slate-100 space-y-2.5">
                     <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
-                      <PlayCircle className="w-4 h-4 text-teal-700" />
+                      <PlayCircle className="w-4 h-4" style={{ color: brandAccentText }} />
                       <span>{lang === 'bn' ? 'প্রোডাক্ট ভিডিও' : 'Product Video'}</span>
                     </h3>
                     {ytEmbed ? (
@@ -1516,9 +2031,16 @@ export function LiveStorefront({
                         </div>
                         <p className="text-sm text-slate-700">{rev.comment}</p>
                         {rev.seller_reply && (
-                          <p className="text-xs text-teal-800 bg-teal-50 border border-teal-100 rounded-lg p-2.5">
+                          <p
+                            className="text-xs rounded-lg p-2.5 border"
+                            style={{
+                              color: brandAccentText,
+                              backgroundColor: hexToRgba(brandColor, 0.08),
+                              borderColor: hexToRgba(brandColor, 0.22),
+                            }}
+                          >
                             <span className="font-semibold">
-                              {store.name}:{' '}
+                              {storeDisplayName}:{' '}
                             </span>
                             {rev.seller_reply}
                           </p>
@@ -1761,7 +2283,8 @@ export function LiveStorefront({
                   <button
                     type="button"
                     onClick={() => setCheckoutStep('cart')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                    style={{ color: brandAccentText }}
+                    className="inline-flex items-center gap-1 text-xs font-semibold hover:underline cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>{lang === 'bn' ? 'কার্টে ফিরে যান' : 'Back to Cart'}</span>
@@ -1876,10 +2399,16 @@ export function LiveStorefront({
                         <button
                           type="button"
                           onClick={() => setPayChoice('cod')}
-                          className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                          style={
                             payChoice === 'cod'
-                              ? 'border-teal-600 bg-teal-50/50'
-                              : 'border-slate-200 bg-white'
+                              ? {
+                                  borderColor: brandColor,
+                                  backgroundColor: hexToRgba(brandColor, 0.08),
+                                }
+                              : undefined
+                          }
+                          className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                            payChoice === 'cod' ? '' : 'border-slate-200 bg-white'
                           }`}
                         >
                           <p className="font-semibold text-slate-900">
@@ -1897,10 +2426,16 @@ export function LiveStorefront({
                         <button
                           type="button"
                           onClick={() => setPayChoice('advance')}
-                          className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                          style={
                             payChoice === 'advance'
-                              ? 'border-teal-600 bg-teal-50/50'
-                              : 'border-slate-200 bg-white'
+                              ? {
+                                  borderColor: brandColor,
+                                  backgroundColor: hexToRgba(brandColor, 0.08),
+                                }
+                              : undefined
+                          }
+                          className={`p-3 rounded-xl border text-left text-xs transition-colors cursor-pointer ${
+                            payChoice === 'advance' ? '' : 'border-slate-200 bg-white'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -2205,7 +2740,11 @@ export function LiveStorefront({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {trackedOrders.length === 0 ? (
+              {trackingLoading ? (
+                <p className="py-10 text-center text-sm text-slate-500">
+                  {lang === 'bn' ? 'অর্ডার খোঁজা হচ্ছে...' : 'Searching orders...'}
+                </p>
+              ) : trackedOrders.length === 0 ? (
                 <p className="py-10 text-center text-sm text-slate-500">
                   {lang === 'bn' ? 'কোনো অর্ডার পাওয়া যায়নি' : 'No matching orders found'}
                 </p>

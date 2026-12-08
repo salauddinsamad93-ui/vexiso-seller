@@ -73,6 +73,111 @@ export async function fetchSellerStore(userId: string): Promise<StoreRecord | nu
   throw byOwner.error;
 }
 
+/**
+ * Resolves an individual seller store for the multi-tenant public storefront:
+ * 1. Matches `id = store_id` if provided.
+ * 2. Matches `subdomain` equal to `<slug>.vexiso.com`, starting with `<slug>.`, or equal to `<slug>` (case-insensitive).
+ * 3. If visited directly without parameters, loads `deshbajar.vexiso.com` or falls back to the latest store.
+ */
+export async function resolvePublicStore(options: {
+  storeId?: string | null;
+  storeSlug?: string | null;
+}): Promise<StoreRecord | null> {
+  const cleanId = options.storeId?.trim() || '';
+  const cleanSlug = (options.storeSlug || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.(vexiso|myshopbd)\.com$/i, '')
+    .replace(/[^a-z0-9-]/g, '');
+
+  if (cleanId) {
+    const { data, error } = await supabase
+      .from('stores')
+      .select('*')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (!error && data) {
+      return data as StoreRecord;
+    }
+
+    if (!cleanSlug) {
+      return null;
+    }
+  }
+
+  if (cleanSlug) {
+    const { data, error } = await supabase
+      .from('stores')
+      .select('*')
+      .or(
+        `subdomain.ilike.${cleanSlug}.vexiso.com,subdomain.ilike.${cleanSlug}.%,subdomain.ilike.${cleanSlug}`
+      )
+      .limit(1)
+      .maybeSingle();
+
+    if (!error && data) {
+      return data as StoreRecord;
+    }
+
+    // Explicit slug or store_id was requested but did not match any store
+    return null;
+  }
+
+  // Visited directly without parameters -> prefer `deshbajar.vexiso.com`
+  const defaultStore = await supabase
+    .from('stores')
+    .select('*')
+    .or('subdomain.ilike.deshbajar.vexiso.com,subdomain.ilike.deshbajar.%')
+    .limit(1)
+    .maybeSingle();
+
+  if (!defaultStore.error && defaultStore.data) {
+    return defaultStore.data as StoreRecord;
+  }
+
+  // Fallback to the latest active store in `stores`
+  const latestStore = await supabase
+    .from('stores')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (latestStore.error) throw latestStore.error;
+  return (latestStore.data as StoreRecord) ?? null;
+}
+
+/**
+ * Looks up customer orders strictly isolated to the resolved `store_id`
+ * by order code or phone number.
+ */
+export async function lookupPublicStoreOrders(
+  storeId: string,
+  query: string
+): Promise<OrderRecord[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) return [];
+  const normalized = ((data as Record<string, unknown>[]) ?? []).map(normalizeOrderRow);
+  const q = clean.toLowerCase();
+  return normalized.filter(
+    (o) =>
+      (o.order_code || '').toLowerCase().includes(q) ||
+      (o.order_number || '').toLowerCase().includes(q) ||
+      o.id.toLowerCase().includes(q) ||
+      (o.customer_phone || '').toLowerCase().includes(q)
+  );
+}
+
 export interface CreateStoreInput {
   userId: string;
   name: string;

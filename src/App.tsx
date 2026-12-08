@@ -18,6 +18,7 @@ import { OnboardingWizard } from './components/OnboardingWizard';
 import { OrdersView } from './components/OrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { ProductsView } from './components/ProductsView';
+import { PublicStorefrontShell } from './components/PublicStorefrontShell';
 import { ReviewsView } from './components/ReviewsView';
 import {
   clearStoreDemoData,
@@ -25,6 +26,7 @@ import {
   seedStoreDemoData,
 } from './lib/demoData';
 import { formatTaka, serializeStoreCategories } from './lib/i18n';
+import { detectPublicStorefrontRoute } from './lib/storeUrl';
 import {
   BrowserNotificationState,
   getBrowserNotificationState,
@@ -73,6 +75,40 @@ export default function App() {
     }
   });
 
+  const handleToggleLang = () => {
+    setLang((prev) => {
+      const next = prev === 'en' ? 'bn' : 'en';
+      try {
+        localStorage.setItem('vexiso_lang', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const publicRoute = detectPublicStorefrontRoute();
+  if (publicRoute.isPublicStorefront) {
+    return (
+      <PublicStorefrontShell
+        route={publicRoute}
+        lang={lang}
+        onToggleLang={handleToggleLang}
+      />
+    );
+  }
+
+  return <SellerAdminApp lang={lang} onToggleLang={handleToggleLang} />;
+}
+
+function SellerAdminApp({
+  lang,
+  onToggleLang: handleToggleLang,
+}: {
+  lang: Language;
+  onToggleLang: () => void;
+}) {
+
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -117,17 +153,7 @@ export default function App() {
     }
   }, [store?.id]);
 
-  const handleToggleLang = () => {
-    setLang((prev) => {
-      const next = prev === 'en' ? 'bn' : 'en';
-      try {
-        localStorage.setItem('vexiso_lang', next);
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  };
+  // Language toggle is provided via props from App wrapper
 
   const handleSelectSection = useCallback(
     (next: AdminSection) => {
