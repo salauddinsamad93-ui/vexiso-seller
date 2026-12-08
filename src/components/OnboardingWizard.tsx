@@ -84,6 +84,7 @@ export function OnboardingWizard({
         name: storeName.trim(),
         subdomain: fullSubdomain,
         category: serializeStoreCategories(selectedCategories),
+        customCategories: selectedCategories,
         termsAccepted: true,
       });
       onStoreCreated(created);

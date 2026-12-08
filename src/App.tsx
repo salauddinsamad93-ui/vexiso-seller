@@ -24,7 +24,7 @@ import {
   hasAnyDemoRecords,
   seedStoreDemoData,
 } from './lib/demoData';
-import { formatTaka } from './lib/i18n';
+import { formatTaka, serializeStoreCategories } from './lib/i18n';
 import {
   BrowserNotificationState,
   getBrowserNotificationState,
@@ -57,6 +57,7 @@ import {
   NotificationPreferences,
   NotificationRecord,
   OrderRecord,
+  parseCustomCategoriesField,
   ProductRecord,
   ReviewRecord,
   StoreRecord,
@@ -842,7 +843,11 @@ export default function App() {
         {activeSection === 'products' && (
           <ProductsView
             storeId={store.id}
-            storeCategory={store.category}
+            storeCategory={
+              parseCustomCategoriesField(store.custom_categories).length > 0
+                ? serializeStoreCategories(parseCustomCategoriesField(store.custom_categories))
+                : store.category
+            }
             lang={lang}
             products={products}
             loading={dataLoading}

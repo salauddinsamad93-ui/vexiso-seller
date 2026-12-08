@@ -33,6 +33,11 @@ import {
   PLAN_META,
 } from '../lib/i18n';
 import {
+  formatStoreSubdomain,
+  getPublicStorefrontUrl,
+  getSellerStorefrontUrl,
+} from '../lib/storeUrl';
+import {
   AdminSection,
   KpiReportType,
   Language,
@@ -128,10 +133,9 @@ export function DashboardView({
   const [deleting, setDeleting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const fullStoreUrl = 'https://vexiso-store.netlify.app';
-  const sellerStorefrontUrl = `https://vexiso-store.netlify.app/?store_id=${encodeURIComponent(
-    store.id
-  )}&from=seller`;
+  const subdomainPreview = formatStoreSubdomain(store.subdomain, store.name);
+  const fullStoreUrl = getPublicStorefrontUrl(store);
+  const sellerStorefrontUrl = getSellerStorefrontUrl(store);
   const brandColor = store.primary_color || '#0F766E';
   const brandContrastText = getContrastTextColor(brandColor);
   const brandIsLight = isLightHexColor(brandColor);
@@ -391,7 +395,13 @@ export function DashboardView({
                   : ''}
               </span>
             </div>
-            <p className="text-xs font-mono text-slate-500 truncate mt-0.5">{fullStoreUrl}</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono">
+              <span className="font-semibold text-slate-700 truncate">{subdomainPreview}</span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-slate-500 truncate">{fullStoreUrl}</span>
+            </div>
           </div>
         </div>
 

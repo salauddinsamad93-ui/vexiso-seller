@@ -31,6 +31,7 @@ import {
   isLightHexColor,
 } from '../lib/colorUtils';
 import { COPY, PLAN_META } from '../lib/i18n';
+import { formatStoreSubdomain, getSellerStorefrontUrl } from '../lib/storeUrl';
 import {
   AdminSection,
   Language,
@@ -97,9 +98,8 @@ export function AppShell({
     boxShadow: `0 2px 10px ${hexToRgba(brandColor, 0.28)}`,
     border: brandIsLight ? `1px solid ${hexToRgba(brandColor, 0.65)}` : '1px solid transparent',
   };
-  const sellerStorefrontUrl = `https://vexiso-store.netlify.app/?store_id=${encodeURIComponent(
-    store.id
-  )}&from=seller`;
+  const subdomainPreview = formatStoreSubdomain(store.subdomain, store.name);
+  const sellerStorefrontUrl = getSellerStorefrontUrl(store);
 
   const navItems: Array<{
     id: AdminSection;
@@ -240,9 +240,7 @@ export function AppShell({
           <div className="px-4 py-3.5 border-b border-slate-100">
             <p className="text-sm font-semibold text-slate-900 truncate">{store.name}</p>
             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-              <span className="truncate">
-                {store.subdomain.replace(/\.myshopbd\.com$/i, '.vexiso.com')}
-              </span>
+              <span className="truncate">{subdomainPreview}</span>
               <span aria-hidden="true">·</span>
               <span className="shrink-0 font-medium text-slate-700">
                 {lang === 'bn' ? planMeta.bn : planMeta.en}
@@ -613,8 +611,7 @@ export function AppShell({
                     {store.name}
                   </p>
                   <p className="text-xs text-slate-500 truncate">
-                    {store.subdomain.replace(/\.myshopbd\.com$/i, '.vexiso.com')} ·{' '}
-                    {lang === 'bn' ? planMeta.bn : planMeta.en}
+                    {subdomainPreview} · {lang === 'bn' ? planMeta.bn : planMeta.en}
                   </p>
                 </div>
               </div>

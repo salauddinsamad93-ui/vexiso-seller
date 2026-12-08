@@ -95,7 +95,9 @@ export interface StoreRecord {
   user_id?: string;
   name: string;
   subdomain: string;
+  tagline?: string | null;
   category: string;
+  custom_categories?: string[] | string | null;
   plan: PlanTier;
   trial_ends_at?: string | null;
   terms_accepted?: boolean;
@@ -104,8 +106,11 @@ export interface StoreRecord {
   primary_color?: string | null;
   custom_domain?: string | null;
   theme?: StoreThemeId | null;
+  announcement_text?: string | null;
   announcement_bar?: string | null;
   whatsapp_number?: string | null;
+  support_email?: string | null;
+  address?: string | null;
   delivery_inside_dhaka?: number | null;
   delivery_outside_dhaka?: number | null;
   payment_config?: Partial<PaymentConfig> | null;
@@ -349,13 +354,15 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
 export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
   const cfg = normalizePaymentConfig(store.payment_config);
   const sf = cfg.storefront ?? DEFAULT_STOREFRONT_SETTINGS;
+  const resolvedAnnouncement =
+    store.announcement_text ??
+    store.announcement_bar ??
+    sf.announcement_text ??
+    DEFAULT_STOREFRONT_SETTINGS.announcement_text;
   return {
     announcement_enabled:
       sf.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
-    announcement_text:
-      store.announcement_bar ??
-      sf.announcement_text ??
-      DEFAULT_STOREFRONT_SETTINGS.announcement_text,
+    announcement_text: resolvedAnnouncement,
     whatsapp_number: store.whatsapp_number ?? sf.whatsapp_number ?? '',
     delivery_inside_dhaka: Number(
       store.delivery_inside_dhaka ??
@@ -368,6 +375,42 @@ export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
         DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
     ),
   };
+}
+
+/**
+ * Safely reads `store.custom_categories` whether stored as a JSONB array,
+ * text array, or JSON-encoded string.
+ */
+export function parseCustomCategoriesField(
+  raw: StoreRecord['custom_categories']
+): string[] {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = trimmed.split(',');
+      }
+    } else if (trimmed) {
+      list = trimmed.split(',');
+    }
+  }
+
+  const unique: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (clean && !unique.some((u) => u.toLowerCase() === clean.toLowerCase())) {
+      unique.push(clean);
+    }
+  }
+  return unique;
 }
 
 export function getProductImages(product: ProductRecord): string[] {

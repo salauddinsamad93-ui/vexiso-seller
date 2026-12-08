@@ -78,6 +78,7 @@ export interface CreateStoreInput {
   name: string;
   subdomain: string;
   category: string;
+  customCategories?: string[];
   termsAccepted: boolean;
 }
 
@@ -87,16 +88,19 @@ export async function createSellerStore(input: CreateStoreInput): Promise<StoreR
     name: input.name.trim(),
     subdomain: input.subdomain.trim().toLowerCase(),
     category: input.category,
+    ...(input.customCategories ? { custom_categories: input.customCategories } : {}),
     plan: 'starter',
     trial_ends_at: trialEndsAt,
     terms_accepted: input.termsAccepted,
     primary_color: '#0F766E',
     theme: 'daraz_modern_v1',
+    delivery_inside_dhaka: 60,
+    delivery_outside_dhaka: 120,
     payment_config: DEFAULT_PAYMENT_CONFIG,
   };
 
   let payload: Record<string, unknown> = { ...basePayload, owner_id: input.userId };
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     const { data, error } = await supabase
       .from('stores')
       .insert(payload)
@@ -129,7 +133,7 @@ export async function updateSellerStore(
 ): Promise<StoreRecord> {
   let payload: Record<string, unknown> = { ...patch };
 
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 22; attempt++) {
     const { data, error } = await supabase
       .from('stores')
       .update(payload)

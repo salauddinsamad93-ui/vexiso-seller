@@ -3,28 +3,49 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Copy,
   Globe,
   ImagePlus,
   Layers,
+  Link2,
   Lock,
+  Mail,
+  MapPin,
   Megaphone,
   MessageCircle,
   Palette,
+  Plus,
   Save,
+  Sparkles,
+  Store,
+  Truck,
+  X,
 } from 'lucide-react';
 import {
+  getContrastTextColor,
+  hexToRgba,
+  isLightHexColor,
+} from '../lib/colorUtils';
+import {
   COPY,
+  getCategoryLabel,
   getSubCategoriesForMainCategories,
   parseStoreCategories,
   serializeStoreCategories,
 } from '../lib/i18n';
-import { getContrastTextColor } from '../lib/colorUtils';
 import { compressImageToWebP, uploadOrEncodeWebP } from '../lib/imageCompressor';
+import {
+  extractStoreSlug,
+  sanitizeStoreSlug,
+  STORE_SUBDOMAIN_SUFFIX,
+  STOREFRONT_BASE_URL,
+} from '../lib/storeUrl';
 import { formatSupabaseError, updateSellerStore } from '../lib/supabase';
 import {
   getStorefrontSettings,
   Language,
   normalizePaymentConfig,
+  parseCustomCategoriesField,
   StoreRecord,
   StoreThemeId,
 } from '../types/vexiso';
@@ -83,34 +104,113 @@ const THEMES: Array<{
   },
 ];
 
+function getInitialStoreCategories(store: StoreRecord): string[] {
+  const fromCustom = parseCustomCategoriesField(store.custom_categories);
+  if (fromCustom.length > 0) return fromCustom;
+  const fromCategory = parseStoreCategories(store.category);
+  return fromCategory.length > 0 ? fromCategory : ['Electronics & Gadgets'];
+}
+
 export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
   const t = COPY[lang];
   const isStarter = (store.plan || 'starter') === 'starter';
   const initialSf = getStorefrontSettings(store);
 
   const [name, setName] = useState(store.name || '');
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(() => {
-    const parsed = parseStoreCategories(store.category);
-    return parsed.length > 0 ? parsed : ['Electronics & Gadgets'];
-  });
+  const [slugInput, setSlugInput] = useState(() =>
+    extractStoreSlug(store.subdomain, store.name)
+  );
+  const [tagline, setTagline] = useState(store.tagline || '');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
+    getInitialStoreCategories(store)
+  );
+  const [customCategoryDraft, setCustomCategoryDraft] = useState('');
+
   const [logoUrl, setLogoUrl] = useState(store.logo_url || '');
   const [bannerUrl, setBannerUrl] = useState(store.banner_url || '');
   const [primaryColor, setPrimaryColor] = useState(store.primary_color || '#0F766E');
   const [customDomain, setCustomDomain] = useState(store.custom_domain || '');
   const [theme, setTheme] = useState<StoreThemeId>(store.theme || 'daraz_modern_v1');
 
-  const [announcementEnabled, setAnnouncementEnabled] = useState(initialSf.announcement_enabled);
+  const [announcementEnabled, setAnnouncementEnabled] = useState(
+    initialSf.announcement_enabled && Boolean(initialSf.announcement_text.trim())
+  );
   const [announcementText, setAnnouncementText] = useState(initialSf.announcement_text);
+
   const [whatsappNumber, setWhatsappNumber] = useState(initialSf.whatsapp_number);
+  const [supportEmail, setSupportEmail] = useState(store.support_email || '');
+  const [address, setAddress] = useState(store.address || '');
+
+  const [deliveryInsideDhaka, setDeliveryInsideDhaka] = useState(
+    String(initialSf.delivery_inside_dhaka)
+  );
+  const [deliveryOutsideDhaka, setDeliveryOutsideDhaka] = useState(
+    String(initialSf.delivery_outside_dhaka)
+  );
 
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+
+  const previewSlug = sanitizeStoreSlug(slugInput) || 'your-store';
+  const previewSubdomain = `${previewSlug}${STORE_SUBDOMAIN_SUFFIX}`;
+  const previewStoreUrl = `${STOREFRONT_BASE_URL}/?store=${encodeURIComponent(previewSlug)}`;
+
+  const saveBtnContrast = getContrastTextColor(primaryColor);
+  const saveBtnIsLight = isLightHexColor(primaryColor);
+
+  const handleSlugChange = (raw: string) => {
+    const cleaned = raw
+      .toLowerCase()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\.(vexiso|myshopbd)\.com$/i, '')
+      .replace(/[\s_]+/g, '-')
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/-{2,}/g, '-')
+      .slice(0, 40);
+    setSlugInput(cleaned);
+    setSavedNotice(false);
+  };
+
+  const handleAddCustomCategory = () => {
+    const clean = customCategoryDraft.trim();
+    if (!clean) return;
+    if (selectedCategories.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      setCustomCategoryDraft('');
+      return;
+    }
+    setSelectedCategories((prev) => [...prev, clean]);
+    setCustomCategoryDraft('');
+    setSavedNotice(false);
+  };
+
+  const handleRemoveCategory = (cat: string) => {
+    setSelectedCategories((prev) => prev.filter((item) => item !== cat));
+    setSavedNotice(false);
+  };
+
+  const handleCopyPreviewUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(previewStoreUrl);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      const input = document.createElement('input');
+      input.value = previewStoreUrl;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    }
+  };
 
   const handleImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -132,6 +232,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
       const uploaded = await uploadOrEncodeWebP(compressed, store.id, 'branding');
       if (kind === 'logo') setLogoUrl(uploaded.url);
       else setBannerUrl(uploaded.url);
+      setSavedNotice(false);
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
@@ -150,17 +251,52 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
     setErrorMsg(null);
     setSavedNotice(false);
 
-    if (!name.trim()) {
+    const cleanName = name.trim();
+    const cleanSlug = sanitizeStoreSlug(slugInput);
+
+    if (!cleanName) {
       setErrorMsg(lang === 'bn' ? 'দোকানের নাম ফাঁকা রাখা যাবে না।' : 'Store name is required.');
+      return;
+    }
+    if (cleanSlug.length < 3) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'সাবডোমেইন প্রিফিক্স কমপক্ষে ৩ অক্ষরের হতে হবে (ইংরেজি অক্ষর, সংখ্যা বা হাইফেন)।'
+          : 'Subdomain prefix must be at least 3 characters (letters, numbers, or hyphens).'
+      );
       return;
     }
     if (selectedCategories.length === 0) {
       setErrorMsg(
         lang === 'bn'
-          ? 'কমপক্ষে ১টি ব্যবসার ক্যাটাগরি নির্বাচন করুন।'
-          : 'Please select at least 1 business category.'
+          ? 'কমপক্ষে ১টি দোকানের ক্যাটাগরি যোগ বা নির্বাচন করুন।'
+          : 'Please add or select at least 1 store category.'
       );
       return;
+    }
+
+    const cleanEmail = supportEmail.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'সঠিক কাস্টমার কেয়ার ইমেইল ঠিকানা দিন।'
+          : 'Please enter a valid customer care email address.'
+      );
+      return;
+    }
+
+    const insideVal = Math.max(0, Math.round(Number(deliveryInsideDhaka || 0)));
+    const outsideVal = Math.max(0, Math.round(Number(deliveryOutsideDhaka || 0)));
+    const cleanAnnouncement = announcementEnabled ? announcementText.trim() : '';
+    const cleanWhatsapp = whatsappNumber.replace(/[^\d+]/g, '');
+
+    // Deduplicate categories preserving order
+    const cleanCategories: string[] = [];
+    for (const raw of selectedCategories) {
+      const c = raw.trim();
+      if (c && !cleanCategories.some((x) => x.toLowerCase() === c.toLowerCase())) {
+        cleanCategories.push(c);
+      }
     }
 
     const existingPayCfg = normalizePaymentConfig(store.payment_config);
@@ -170,33 +306,56 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         ...existingPayCfg.storefront,
         announcement_enabled: announcementEnabled,
         announcement_text: announcementText.trim(),
-        whatsapp_number: whatsappNumber.replace(/[^\d+]/g, ''),
+        whatsapp_number: cleanWhatsapp,
+        delivery_inside_dhaka: insideVal,
+        delivery_outside_dhaka: outsideVal,
       },
     };
+
+    const fullSubdomain = `${cleanSlug}${STORE_SUBDOMAIN_SUFFIX}`;
 
     setSaving(true);
     try {
       const patch: Partial<StoreRecord> = {
-        name: name.trim(),
-        category: serializeStoreCategories(selectedCategories),
-        logo_url: logoUrl || null,
-        banner_url: bannerUrl || null,
+        name: cleanName,
+        subdomain: fullSubdomain,
+        tagline: tagline.trim() || null,
+        logo_url: logoUrl.trim() || null,
+        banner_url: bannerUrl.trim() || null,
         primary_color: primaryColor,
+        category: serializeStoreCategories(cleanCategories),
+        custom_categories: cleanCategories,
+        whatsapp_number: cleanWhatsapp || null,
+        support_email: cleanEmail || null,
+        address: address.trim() || null,
+        announcement_text: cleanAnnouncement || null,
+        announcement_bar: cleanAnnouncement,
+        delivery_inside_dhaka: insideVal,
+        delivery_outside_dhaka: outsideVal,
         theme: isStarter ? 'daraz_modern_v1' : theme,
-        announcement_bar: announcementEnabled ? announcementText.trim() : '',
-        whatsapp_number: whatsappNumber.replace(/[^\d+]/g, '') || null,
         payment_config: updatedPayCfg,
       };
+
       if (!isStarter) {
         patch.custom_domain = customDomain.trim() || null;
       }
 
       const updated = await updateSellerStore(store.id, patch);
+      setSlugInput(extractStoreSlug(updated.subdomain, updated.name));
       onStoreUpdated(updated);
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3500);
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      const rawErr = formatSupabaseError(err, lang);
+      if (/duplicate key|unique constraint|subdomain/i.test(rawErr)) {
+        setErrorMsg(
+          lang === 'bn'
+            ? `"${fullSubdomain}" সাবডোমেইনটি ইতিমধ্যে অন্য একটি দোকানে ব্যবহৃত হচ্ছে। অন্য একটি নাম চেষ্টা করুন।`
+            : `The subdomain "${fullSubdomain}" is already taken by another store. Please choose a different slug.`
+        );
+      } else {
+        setErrorMsg(rawErr);
+      }
     } finally {
       setSaving(false);
     }
@@ -204,22 +363,31 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
 
   return (
     <form onSubmit={handleSave} className="space-y-6">
+      {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
-            {lang === 'bn' ? 'দোকান ডিজাইন ও সেটিংস' : 'Store Design & Settings'}
+            {lang === 'bn' ? 'দোকান সেটিংস ও ডিজাইন' : 'Store Settings & Design'}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {lang === 'bn'
-              ? 'এখানে যেকোনো পরিবর্তন সেভ করলেই সাথে সাথে আপনার লাইভ দোকানে আপডেট হবে'
-              : 'Every change saved here instantly updates your live customer storefront'}
+              ? 'আপনার দোকানের লিংক, ব্র্যান্ডিং, ক্যাটাগরি, কন্টাক্ট ও ডেলিভারি চার্জ এখান থেকেই কন্ট্রোল করুন'
+              : 'Control your individual storefront link, branding, categories, customer care, and delivery charges'}
           </p>
         </div>
 
         <button
           type="submit"
           disabled={saving || uploadingLogo || uploadingBanner}
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          style={{
+            backgroundColor: primaryColor,
+            color: saveBtnContrast,
+            boxShadow: `0 2px 10px ${hexToRgba(primaryColor, 0.28)}`,
+            border: saveBtnIsLight
+              ? `1px solid ${hexToRgba(primaryColor, 0.65)}`
+              : '1px solid transparent',
+          }}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold hover:brightness-95 active:scale-[0.96] disabled:opacity-60 rounded-xl transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Save className="w-4 h-4" />
           <span>
@@ -227,30 +395,166 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
               ? lang === 'bn'
                 ? 'সেভ হচ্ছে...'
                 : 'Saving...'
-              : t.design.saveDesign}
+              : lang === 'bn'
+                ? 'সব সেটিংস সেভ করুন'
+                : 'Save Store Settings'}
           </span>
         </button>
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {savedNotice && (
-        <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{t.design.savedSuccess}</span>
         </div>
       )}
 
-      {/* Dedicated Manage Store Categories Card (Unlimited) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+      {/* 1. Store Identity, Subdomain & Tagline */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+            <Store className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {lang === 'bn' ? 'দোকানের পরিচয় ও নিজস্ব লিংক' : 'Store Identity & Storefront Link'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'bn'
+                ? 'দোকানের নাম, ইউনিক সাবডোমেইন ও ট্যাগলাইন সেট করুন'
+                : 'Customize your store name, unique subdomain slug, and short tagline'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Store Name */}
+          <div className="space-y-1.5">
+            <label htmlFor="design-name" className="block text-sm font-medium text-slate-700">
+              {t.design.storeName} <span className="text-rose-500">*</span>
+            </label>
+            <input
+              id="design-name"
+              type="text"
+              required
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder={lang === 'bn' ? 'যেমন: দেশবাজার' : 'e.g., Desh Bajar'}
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          {/* Subdomain Prefix */}
+          <div className="space-y-1.5">
+            <label htmlFor="design-subdomain" className="block text-sm font-medium text-slate-700">
+              {lang === 'bn' ? 'দোকানের সাবডোমেইন প্রিফিক্স' : 'Store Subdomain Prefix'}{' '}
+              <span className="text-rose-500">*</span>
+            </label>
+            <div className="flex items-stretch border border-slate-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-teal-600/20 focus-within:border-teal-600">
+              <input
+                id="design-subdomain"
+                type="text"
+                required
+                value={slugInput}
+                onChange={(e) => handleSlugChange(e.target.value)}
+                placeholder="deshbajar"
+                className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 text-sm font-mono focus:outline-none"
+              />
+              <span className="px-3 bg-slate-50 border-l border-slate-200 flex items-center text-xs font-mono text-slate-500 whitespace-nowrap">
+                {STORE_SUBDOMAIN_SUFFIX}
+              </span>
+            </div>
+          </div>
+
+          {/* Tagline */}
+          <div className="lg:col-span-2 space-y-1.5">
+            <label
+              htmlFor="design-tagline"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>{lang === 'bn' ? 'দোকানের ট্যাগলাইন' : 'Store Tagline'}</span>
+            </label>
+            <input
+              id="design-tagline"
+              type="text"
+              maxLength={140}
+              value={tagline}
+              onChange={(e) => {
+                setTagline(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder={
+                lang === 'bn'
+                  ? 'যেমন: শতভাগ অরিজিনাল পণ্য ও সারা বাংলাদেশে দ্রুত হোম ডেলিভারি'
+                  : 'e.g., Authentic products with fast nationwide Cash on Delivery'
+              }
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+            <p className="text-xs text-slate-500">
+              {lang === 'bn'
+                ? 'আপনার কাস্টমার স্টোরফ্রন্টের হেডার ও ফুটারে দোকানের নামের নিচে দেখানো হবে।'
+                : 'Displayed in your customer storefront header and footer.'}
+            </p>
+          </div>
+        </div>
+
+        {/* Live Storefront URL & Subdomain Preview Strip */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                <Globe className="w-3.5 h-3.5 text-teal-600" />
+                {previewSubdomain}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[11px] font-medium text-emerald-700">
+                {lang === 'bn' ? 'লাইভ স্টোর লিংক' : 'Live Customer URL'}
+              </span>
+            </div>
+            <p className="text-xs font-mono text-slate-800 truncate">{previewStoreUrl}</p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopyPreviewUrl}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg border active:scale-[0.96] transition-all duration-150 shrink-0 cursor-pointer ${
+              copiedUrl
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>
+              {copiedUrl
+                ? lang === 'bn'
+                  ? 'কপি হয়েছে'
+                  : 'Copied!'
+                : lang === 'bn'
+                  ? 'লিংক কপি'
+                  : 'Copy Link'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Store Categories (Custom + Preset, synced to custom_categories & category) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
               <Layers className="w-4 h-4" />
             </div>
             <div>
@@ -259,75 +563,117 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {lang === 'bn'
-                  ? 'যতগুলো ইচ্ছা মেইন ক্যাটাগরি যোগ বা বাদ দিন — পণ্য যোগ করার সময় সাব-ক্যাটাগরি অটো আপডেট হবে।'
-                  : 'Add or remove as many main categories as you want — product sub-categories update automatically.'}
+                  ? 'নিজের পছন্দমতো কাস্টম ক্যাটাগরি যোগ করুন অথবা তালিকা থেকে বাছাই করুন — স্টোরফ্রন্টে সরাসরি দেখাবে।'
+                  : 'Add your own custom categories or pick presets — synced directly to your storefront navigation.'}
               </p>
             </div>
           </div>
           <span className="text-xs font-mono tabular-nums text-teal-700 font-semibold">
+            {selectedCategories.length} {lang === 'bn' ? 'টি ক্যাটাগরি' : 'categories'} ·{' '}
             {getSubCategoriesForMainCategories(selectedCategories).reduce(
               (sum, g) => sum + g.subCategories.length,
               0
             )}{' '}
-            {lang === 'bn' ? 'টি সাব-ক্যাটাগরি চালু আছে' : 'sub-categories unlocked'}
+            {lang === 'bn' ? 'সাব-ক্যাটাগরি' : 'sub-categories'}
           </span>
         </div>
 
+        {/* Add Custom Category Inline Input */}
+        <div className="space-y-1.5">
+          <label htmlFor="custom-category-input" className="block text-sm font-medium text-slate-700">
+            {lang === 'bn' ? 'নিজস্ব কাস্টম ক্যাটাগরি যোগ করুন' : 'Add Custom Category'}
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="custom-category-input"
+              type="text"
+              value={customCategoryDraft}
+              onChange={(e) => setCustomCategoryDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustomCategory();
+                }
+              }}
+              placeholder={
+                lang === 'bn'
+                  ? 'যেমন: উইন্টার কালেকশন, কম্বো অফার, গিফট বক্স...'
+                  : 'e.g., Winter Collection, Combo Offers, Gift Box...'
+              }
+              className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+            <button
+              type="button"
+              onClick={handleAddCustomCategory}
+              disabled={!customCategoryDraft.trim()}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:scale-[0.96] disabled:opacity-40 rounded-lg transition-all duration-150 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{lang === 'bn' ? 'যোগ করুন' : 'Add'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Active Category Chips (Editable & Removable) */}
+        {selectedCategories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {selectedCategories.map((cat) => (
+              <span
+                key={cat}
+                className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 text-xs font-semibold text-teal-900 bg-teal-50 border border-teal-200 rounded-lg"
+              >
+                <span>{getCategoryLabel(cat, lang)}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveCategory(cat)}
+                  aria-label={`Remove ${cat}`}
+                  className="w-5 h-5 rounded-md flex items-center justify-center text-teal-700 hover:bg-teal-100 hover:text-teal-950 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Preset Category Multi-Select Picker */}
         <CategoryMultiSelect
           id="design-store-category"
           selected={selectedCategories}
-          onChange={setSelectedCategories}
+          onChange={(next) => {
+            setSelectedCategories(next);
+            setSavedNotice(false);
+          }}
           lang={lang}
-          label={lang === 'bn' ? 'সক্রিয় মেইন ক্যাটাগরিসমূহ' : 'Enabled Main Categories'}
+          label={
+            lang === 'bn'
+              ? 'অথবা প্রিসেট ক্যাটাগরি তালিকা থেকে বাছাই করুন'
+              : 'Or pick from preset categories'
+          }
         />
       </div>
 
-      {/* Brand Identity & Media */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-6">
+      {/* 3. Branding, Media (URL or Upload), Announcement Bar & Color */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-6">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
+            <Palette className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {lang === 'bn' ? 'ব্র্যান্ড কালার, লোগো, ব্যানার ও অ্যানাউন্সমেন্ট' : 'Brand Color, Logo, Banner & Announcement'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'bn'
+                ? 'ছবি আপলোড করুন অথবা সরাসরি ইমেজ লিংক (URL) পেস্ট করুন'
+                : 'Upload optimized WebP images or paste direct image URLs for your storefront'}
+            </p>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Store Info, WhatsApp, Brand Color, Domain */}
+          {/* Left Column: Primary Color, Announcement Bar, Custom Domain */}
           <div className="lg:col-span-6 space-y-5">
-            <div className="space-y-1.5">
-              <label htmlFor="design-name" className="block text-sm font-medium text-slate-700">
-                {t.design.storeName}
-              </label>
-              <input
-                id="design-name"
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-              />
-            </div>
-
-            {/* WhatsApp Support Number */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="design-whatsapp"
-                className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
-              >
-                <MessageCircle className="w-4 h-4 text-emerald-600" />
-                <span>
-                  {lang === 'bn' ? 'হোয়াটসঅ্যাপ সাপোর্ট নম্বর' : 'WhatsApp Contact Number'}
-                </span>
-              </label>
-              <input
-                id="design-whatsapp"
-                type="tel"
-                inputMode="numeric"
-                value={whatsappNumber}
-                onChange={(e) => setWhatsappNumber(e.target.value)}
-                placeholder="017XXXXXXXX"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-              />
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'আপনার লাইভ দোকানে ফ্লোটিং WhatsApp বাটন দেখাবে যাতে কাস্টমার সরাসরি মেসেজ করতে পারে।'
-                  : 'Enables the floating WhatsApp chat button on your live storefront so buyers can message you directly.'}
-              </p>
-            </div>
-
             {/* Primary Brand Color Picker */}
             <div className="space-y-2">
               <label className="text-sm font-medium text-slate-700 flex items-center gap-1.5">
@@ -339,7 +685,10 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                   <button
                     key={hex}
                     type="button"
-                    onClick={() => setPrimaryColor(hex)}
+                    onClick={() => {
+                      setPrimaryColor(hex);
+                      setSavedNotice(false);
+                    }}
                     aria-label={`Select color ${hex}`}
                     className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-transform cursor-pointer ${
                       primaryColor.toLowerCase() === hex.toLowerCase()
@@ -360,7 +709,10 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                   <input
                     type="color"
                     value={primaryColor}
-                    onChange={(e) => setPrimaryColor(e.target.value)}
+                    onChange={(e) => {
+                      setPrimaryColor(e.target.value);
+                      setSavedNotice(false);
+                    }}
                     className="w-5 h-5 border-0 bg-transparent cursor-pointer"
                   />
                   <span className="text-xs font-mono text-slate-700 uppercase">
@@ -368,6 +720,73 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                   </span>
                 </label>
               </div>
+            </div>
+
+            {/* Announcement Bar Control (`announcement_text`) */}
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Megaphone className="w-4 h-4 text-teal-700" />
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {lang === 'bn' ? 'টপ অ্যানাউন্সমেন্ট বার' : 'Top Bar Announcement'}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {lang === 'bn'
+                        ? 'দোকানের একদম উপরে অফার বা ডেলিভারি বার্তা দেখান'
+                        : 'Show a slim offer or delivery notice at the top of your storefront'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={announcementEnabled}
+                  onClick={() => {
+                    setAnnouncementEnabled((v) => !v);
+                    setSavedNotice(false);
+                  }}
+                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+                    announcementEnabled ? 'bg-teal-700' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                      announcementEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {announcementEnabled && (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={announcementText}
+                    onChange={(e) => {
+                      setAnnouncementText(e.target.value);
+                      setSavedNotice(false);
+                    }}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'যেমন: সারা বাংলাদেশে ক্যাশ অন ডেলিভারি · ৩ দিনের মধ্যে হোম ডেলিভারি'
+                        : 'e.g., Cash on Delivery across Bangladesh — Fast Home Delivery'
+                    }
+                    className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                  />
+                  {announcementText.trim() && (
+                    <div
+                      className="px-3 py-1.5 rounded-md text-[11px] font-medium text-center truncate border border-slate-200/60"
+                      style={{
+                        backgroundColor: primaryColor,
+                        color: getContrastTextColor(primaryColor),
+                      }}
+                    >
+                      {announcementText}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Custom Domain (Locked on Starter) */}
@@ -392,7 +811,10 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                 type="text"
                 disabled={isStarter}
                 value={customDomain}
-                onChange={(e) => setCustomDomain(e.target.value)}
+                onChange={(e) => {
+                  setCustomDomain(e.target.value);
+                  setSavedNotice(false);
+                }}
                 placeholder={t.design.customDomainPlaceholder}
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
               />
@@ -402,75 +824,14 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
             </div>
           </div>
 
-          {/* Right Column: Announcement Bar + Logo & Banner */}
+          {/* Right Column: Logo (URL + Upload) & Banner (URL + Upload) */}
           <div className="lg:col-span-6 space-y-5">
-            {/* Announcement Bar Control */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Megaphone className="w-4 h-4 text-teal-700" />
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">
-                      {lang === 'bn' ? 'স্টোর অ্যানাউন্সমেন্ট বার' : 'Store Announcement Bar'}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {lang === 'bn'
-                        ? 'দোকানের একদম উপরে অফার বা ডেলিভারি বার্তা দেখান'
-                        : 'Show a slim offer or delivery notice at the top of your storefront'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={announcementEnabled}
-                  onClick={() => setAnnouncementEnabled((v) => !v)}
-                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
-                    announcementEnabled ? 'bg-teal-700' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                      announcementEnabled ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {announcementEnabled && (
-                <div className="space-y-2">
-                  <input
-                    type="text"
-                    value={announcementText}
-                    onChange={(e) => setAnnouncementText(e.target.value)}
-                    placeholder={
-                      lang === 'bn'
-                        ? 'যেমন: সারা বাংলাদেশে ক্যাশ অন ডেলিভারি · ৩ দিনের মধ্যে হোম ডেলিভারি'
-                        : 'e.g., Cash on Delivery across Bangladesh — Fast Home Delivery'
-                    }
-                    className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-                  />
-                  {announcementText.trim() && (
-                    <div
-                      className="px-3 py-1.5 rounded-md text-[11px] font-medium text-center truncate border border-slate-200/60"
-                      style={{
-                        backgroundColor: primaryColor,
-                        color: getContrastTextColor(primaryColor),
-                      }}
-                    >
-                      {announcementText}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
             {/* Logo */}
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">
+            <div className="space-y-2.5">
+              <label htmlFor="design-logo-url" className="block text-sm font-medium text-slate-700">
                 {t.design.logoLabel}
               </label>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3.5">
                 <div className="w-16 h-16 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
                   {logoUrl ? (
                     <img
@@ -483,34 +844,69 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                     <ImagePlus className="w-5 h-5 text-slate-400" />
                   )}
                 </div>
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handleImageUpload(e, 'logo')}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={uploadingLogo}
-                  onClick={() => logoInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <ImagePlus className="w-4 h-4" />
-                  <span>
-                    {uploadingLogo
-                      ? lang === 'bn'
-                        ? 'কম্প্রেস হচ্ছে...'
-                        : 'Compressing...'
-                      : t.design.uploadLogo}
-                  </span>
-                </button>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleImageUpload(e, 'logo')}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingLogo}
+                      onClick={() => logoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 active:scale-[0.96] rounded-lg transition-all cursor-pointer disabled:opacity-60"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingLogo
+                          ? lang === 'bn'
+                            ? 'কম্প্রেস হচ্ছে...'
+                            : 'Compressing...'
+                          : t.design.uploadLogo}
+                      </span>
+                    </button>
+                    {logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogoUrl('');
+                          setSavedNotice(false);
+                        }}
+                        className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'মুছুন' : 'Remove'}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="design-logo-url"
+                      type="text"
+                      value={logoUrl}
+                      onChange={(e) => {
+                        setLogoUrl(e.target.value);
+                        setSavedNotice(false);
+                      }}
+                      placeholder={
+                        lang === 'bn'
+                          ? 'অথবা লোগোর সরাসরি ইমেজ URL পেস্ট করুন...'
+                          : 'Or paste direct logo image URL (https://...)'
+                      }
+                      className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
             {/* Banner */}
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">
+            <div className="space-y-2.5">
+              <label htmlFor="design-banner-url" className="block text-sm font-medium text-slate-700">
                 {t.design.bannerLabel}
               </label>
               <div className="aspect-video w-full rounded-xl border border-slate-200 bg-slate-100 overflow-hidden relative">
@@ -520,7 +916,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-950/70 to-transparent flex justify-end">
+                <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-950/70 to-transparent flex items-center justify-end gap-2">
                   <input
                     ref={bannerInputRef}
                     type="file"
@@ -528,11 +924,24 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                     onChange={(e) => handleImageUpload(e, 'banner')}
                     className="hidden"
                   />
+                  {bannerUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBannerUrl('');
+                        setSavedNotice(false);
+                      }}
+                      className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900/75 hover:bg-slate-900 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'রিসেট' : 'Reset'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={uploadingBanner}
                     onClick={() => bannerInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-slate-900 bg-white/95 hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-slate-900 bg-white/95 hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
                     <span>
@@ -545,12 +954,187 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                   </button>
                 </div>
               </div>
+              <div className="relative">
+                <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="design-banner-url"
+                  type="text"
+                  value={bannerUrl}
+                  onChange={(e) => {
+                    setBannerUrl(e.target.value);
+                    setSavedNotice(false);
+                  }}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'অথবা ব্যানারের সরাসরি ইমেজ URL পেস্ট করুন...'
+                      : 'Or paste direct banner image URL (https://...)'
+                  }
+                  className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                />
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Theme Selector */}
+      {/* 4. Customer Care Contact & Store Footer Address */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <MessageCircle className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {lang === 'bn' ? 'কাস্টমার কেয়ার ও দোকানের ঠিকানা' : 'Customer Care & Store Address'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'bn'
+                ? 'কাস্টমার স্টোরফ্রন্টের হোয়াটসঅ্যাপ বাটন ও ফুটারে দেখানো হবে'
+                : 'Shown in your storefront WhatsApp support button and footer contact details'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* WhatsApp / Phone */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-whatsapp"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-600" />
+              <span>
+                {lang === 'bn'
+                  ? 'হোয়াটসঅ্যাপ / কাস্টমার কেয়ার নম্বর'
+                  : 'WhatsApp / Customer Care Phone'}
+              </span>
+            </label>
+            <input
+              id="design-whatsapp"
+              type="tel"
+              inputMode="numeric"
+              value={whatsappNumber}
+              onChange={(e) => {
+                setWhatsappNumber(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="017XXXXXXXX"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          {/* Support Email */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-support-email"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Mail className="w-4 h-4 text-sky-600" />
+              <span>
+                {lang === 'bn' ? 'কাস্টমার কেয়ার ইমেইল' : 'Customer Care Support Email'}
+              </span>
+            </label>
+            <input
+              id="design-support-email"
+              type="email"
+              value={supportEmail}
+              onChange={(e) => {
+                setSupportEmail(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="support@yourstore.com"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          {/* Physical Address */}
+          <div className="md:col-span-2 space-y-1.5">
+            <label
+              htmlFor="design-address"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <MapPin className="w-4 h-4 text-rose-600" />
+              <span>
+                {lang === 'bn' ? 'দোকানের ঠিকানা (ফুটারের জন্য)' : 'Store Physical Address (Footer)'}
+              </span>
+            </label>
+            <textarea
+              id="design-address"
+              rows={2}
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder={
+                lang === 'bn'
+                  ? 'যেমন: বাসা ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৫, বাংলাদেশ'
+                  : 'e.g., House 12, Road 5, Dhanmondi, Dhaka 1205, Bangladesh'
+              }
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 resize-y"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Delivery Charges (Inside / Outside Dhaka) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+            <Truck className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {lang === 'bn' ? 'ডেলিভারি চার্জ (৳)' : 'Delivery Charges (৳)'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'bn'
+                ? 'কাস্টমার চেকআউটে ঢাকা ও ঢাকার বাইরের জন্য অটোমেটিক ডেলিভারি চার্জ নির্ধারণ করুন'
+                : 'Automatically applied on your customer storefront checkout'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label htmlFor="design-del-inside" className="block text-sm font-medium text-slate-700">
+              {lang === 'bn' ? 'ঢাকার ভেতরে ডেলিভারি চার্জ (৳)' : 'Inside Dhaka Charge (৳)'}
+            </label>
+            <input
+              id="design-del-inside"
+              type="number"
+              min={0}
+              value={deliveryInsideDhaka}
+              onChange={(e) => {
+                setDeliveryInsideDhaka(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="60"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="design-del-outside" className="block text-sm font-medium text-slate-700">
+              {lang === 'bn' ? 'ঢাকার বাইরে ডেলিভারি চার্জ (৳)' : 'Outside Dhaka Charge (৳)'}
+            </label>
+            <input
+              id="design-del-outside"
+              type="number"
+              min={0}
+              value={deliveryOutsideDhaka}
+              onChange={(e) => {
+                setDeliveryOutsideDhaka(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="120"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 6. Theme Selector */}
       <div className="space-y-3">
         <h2 className="font-display text-lg font-bold text-slate-900">{t.design.themeTitle}</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -561,7 +1145,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
             return (
               <div
                 key={item.id}
-                className={`bg-white border rounded-xl p-4 flex flex-col justify-between gap-4 transition-colors ${
+                className={`bg-white border rounded-2xl p-4 flex flex-col justify-between gap-4 transition-colors ${
                   selected ? 'border-teal-600 ring-1 ring-teal-600' : 'border-slate-200'
                 }`}
               >
@@ -606,7 +1190,10 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                 <button
                   type="button"
                   disabled={locked || selected}
-                  onClick={() => setTheme(item.id)}
+                  onClick={() => {
+                    setTheme(item.id);
+                    setSavedNotice(false);
+                  }}
                   className={`w-full min-h-[40px] px-3 py-2 text-xs font-semibold rounded-lg transition-colors ${
                     selected
                       ? 'bg-teal-50 text-teal-800 cursor-default'
@@ -625,6 +1212,34 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
             );
           })}
         </div>
+      </div>
+
+      {/* Bottom Save Bar for convenience on mobile */}
+      <div className="flex justify-end pt-1">
+        <button
+          type="submit"
+          disabled={saving || uploadingLogo || uploadingBanner}
+          style={{
+            backgroundColor: primaryColor,
+            color: saveBtnContrast,
+            boxShadow: `0 2px 10px ${hexToRgba(primaryColor, 0.28)}`,
+            border: saveBtnIsLight
+              ? `1px solid ${hexToRgba(primaryColor, 0.65)}`
+              : '1px solid transparent',
+          }}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 text-sm font-semibold hover:brightness-95 active:scale-[0.96] disabled:opacity-60 rounded-xl transition-all duration-150 ease-out cursor-pointer"
+        >
+          <Save className="w-4 h-4" />
+          <span>
+            {saving
+              ? lang === 'bn'
+                ? 'সেভ হচ্ছে...'
+                : 'Saving...'
+              : lang === 'bn'
+                ? 'সব সেটিংস সেভ করুন'
+                : 'Save Store Settings'}
+          </span>
+        </button>
       </div>
     </form>
   );

@@ -286,8 +286,10 @@ export function getSubCategoriesForMainCategories(
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const subs =
-      CATEGORY_SUBCATEGORIES[key] ?? CATEGORY_SUBCATEGORIES['General / Multi-Category Store'];
+    const builtinSubs = CATEGORY_SUBCATEGORIES[key];
+    const subs: SubCategoryItem[] = builtinSubs
+      ? builtinSubs
+      : [{ value: key, en: key, bn: key }];
     groups.push({
       mainCategory: key,
       mainEn: meta?.en ?? key,
