@@ -1,6 +1,6 @@
 import { StoreRecord } from '../types/vexiso';
 
-export const STOREFRONT_BASE_URL = 'https://vexiso-store.netlify.app';
+export const STOREFRONT_BASE_URL = 'https://vexiso-store.vercel.app';
 export const STORE_SUBDOMAIN_SUFFIX = '.vexiso.com';
 
 /**
@@ -13,11 +13,10 @@ export function sanitizeStoreSlug(raw: string): string {
     .replace(/^https?:\/\//i, '')
     .replace(/^www\./i, '');
 
-  const withoutDomain = withoutProtocol
-    .split('/')[0]
-    .replace(/\.(vexiso|myshopbd)\.com$/i, '');
+  const hostPart = withoutProtocol.split('/')[0] || '';
+  const beforeDot = hostPart.includes('.') ? hostPart.split('.')[0] : hostPart;
 
-  return withoutDomain
+  return beforeDot
     .replace(/[\s_]+/g, '-')
     .replace(/[^a-z0-9-]/g, '')
     .replace(/-{2,}/g, '-')
@@ -27,7 +26,7 @@ export function sanitizeStoreSlug(raw: string): string {
 
 /**
  * Extracts the seller's individual store slug from `store.subdomain`
- * (the part before `.vexiso.com`, e.g. `deshbajar.vexiso.com` -> `deshbajar`).
+ * (the part before `.`, e.g. `deshbajar.vexiso.com` -> `deshbajar`).
  */
 export function extractStoreSlug(
   subdomain?: string | null,
@@ -54,7 +53,7 @@ export function formatStoreSubdomain(
 
 /**
  * Returns the clean public customer storefront URL:
- * `https://vexiso-store.netlify.app/?store=<slug>`
+ * `https://vexiso-store.vercel.app/?store=<slug>`
  */
 export function getPublicStorefrontUrl(
   store: Pick<StoreRecord, 'subdomain' | 'name'>

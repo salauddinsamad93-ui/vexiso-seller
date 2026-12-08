@@ -27,6 +27,14 @@ export interface StorefrontSettings {
 
 export type ProductStatus = 'active' | 'draft';
 
+export interface StorePromoCodeEntry {
+  code: string;
+  discount_type: 'fixed' | 'percentage';
+  discount_value: number;
+  min_order: number;
+  active: boolean;
+}
+
 export interface PromoCoupon {
   id: string;
   code: string;
@@ -106,6 +114,7 @@ export interface StoreRecord {
   primary_color?: string | null;
   custom_domain?: string | null;
   theme?: StoreThemeId | null;
+  theme_id?: StoreThemeId | null;
   announcement_text?: string | null;
   announcement_bar?: string | null;
   whatsapp_number?: string | null;
@@ -114,6 +123,7 @@ export interface StoreRecord {
   delivery_inside_dhaka?: number | null;
   delivery_outside_dhaka?: number | null;
   payment_config?: Partial<PaymentConfig> | null;
+  promo_codes?: StorePromoCodeEntry[] | null;
   created_at?: string;
 }
 
@@ -197,11 +207,60 @@ export interface ReviewRecord {
   store_id: string;
   product_id?: string | null;
   product_title?: string | null;
+  customer_id?: string | null;
+  customer_phone?: string | null;
   customer_name: string;
   rating: number;
   comment: string;
   seller_reply?: string | null;
   seller_reply_date?: string | null;
+  created_at: string;
+}
+
+export interface StoreMessageRecord {
+  id: string;
+  store_id: string;
+  customer_id?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  subject?: string | null;
+  message: string;
+  sender_type: 'customer' | 'seller';
+  seller_reply?: string | null;
+  seller_reply_at?: string | null;
+  is_read: boolean;
+  product_id?: string | null;
+  product_title?: string | null;
+  order_id?: string | null;
+  created_at: string;
+  has_seller_reply_col?: boolean;
+  has_sender_type_col?: boolean;
+}
+
+export interface StoreCustomerAddress {
+  label?: string;
+  name?: string;
+  phone?: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  address_detail?: string;
+  address?: string;
+}
+
+/**
+ * Privacy-safe customer profile shape (never stores passwords, OTPs, verification codes, or tokens).
+ */
+export interface StoreCustomerRecord {
+  id: string;
+  store_id: string;
+  full_name: string;
+  phone: string;
+  email?: string | null;
+  district?: string | null;
+  address?: string | null;
+  saved_addresses: Array<string | StoreCustomerAddress>;
   created_at: string;
 }
 
@@ -220,6 +279,7 @@ export type NotificationCategory =
   | 'cancellations_returns'
   | 'low_stock'
   | 'new_reviews'
+  | 'new_messages'
   | 'daily_summary';
 
 export interface NotificationPreferences {
@@ -242,6 +302,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
     cancellations_returns: true,
     low_stock: true,
     new_reviews: true,
+    new_messages: true,
     daily_summary: true,
   },
 };
@@ -251,6 +312,7 @@ export type AdminSection =
   | 'products'
   | 'orders'
   | 'reviews'
+  | 'messages'
   | 'design'
   | 'payments'
   | 'notifications'
@@ -483,3 +545,103 @@ export function validateAdvancePaymentMode(config: PaymentConfig): {
   }
   return { valid: true, reasonEn: '', reasonBn: '' };
 }
+
+/**
+ * Normalizes order status values coming from storefront or legacy rows so
+ * 'pending', 'Pending (12h)', 'pending_12h' -> 'pending_12h',
+ * 'cancelled', 'Cancelled', 'canceled' -> 'cancelled', etc.
+ */
+export function normalizeOrderStatus(rawStatus: unknown): OrderStatus {
+  const s = String(rawStatus ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+
+  if (!s || s === 'pending' || s === 'pending_12h' || s === 'pending_(12h)' || s === 'pending12h' || s === 'awaiting_confirmation' || s === 'new') {
+    return 'pending_12h';
+  }
+  if (s.includes('pending')) return 'pending_12h';
+  if (s === 'confirmed' || s === 'accepted' || s === 'processing') return 'confirmed';
+  if (s === 'packed' || s === 'packaging' || s === 'ready_to_ship') return 'packed';
+  if (s === 'shipped' || s === 'dispatched' || s === 'in_transit' || s === 'on_the_way') return 'shipped';
+  if (s === 'delivered' || s === 'completed') return 'delivered';
+  if (s === 'cancelled' || s === 'canceled') return 'cancelled';
+  if (s === 'returned' || s === 'refunded') return 'returned';
+  return 'pending_12h';
+}
+
+export function normalizePhoneDigits(raw?: string | null): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  // Normalize Bangladeshi +8801XXXXXXXXX / 8801XXXXXXXXX -> 01XXXXXXXXX
+  if (digits.length === 13 && digits.startsWith('880')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 10 && digits.startsWith('1')) {
+    return `0${digits}`;
+  }
+  return digits;
+}
+
+export function phonesMatch(a?: string | null, b?: string | null): boolean {
+  const na = normalizePhoneDigits(a);
+  const nb = normalizePhoneDigits(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length >= 10 && nb.length >= 10) {
+    return na.slice(-10) === nb.slice(-10);
+  }
+  return false;
+}
+
+export function normalizeStorePromoCodes(
+  store: Pick<StoreRecord, 'promo_codes' | 'payment_config'>
+): PromoCoupon[] {
+  const cfg = normalizePaymentConfig(store.payment_config);
+  const fromConfig = Array.isArray(cfg.coupons) ? cfg.coupons : [];
+  const fromColumn = Array.isArray(store.promo_codes) ? store.promo_codes : [];
+
+  const byCode = new Map<string, PromoCoupon>();
+  for (const item of fromConfig) {
+    const code = String(item?.code || '').trim().toUpperCase();
+    if (!code) continue;
+    byCode.set(code, {
+      id: item.id || `cpn-${code}`,
+      code,
+      discount_type: item.discount_type === 'percentage' ? 'percentage' : 'fixed',
+      discount_value: Number(item.discount_value || 0),
+      min_order: Number(item.min_order ?? 0),
+      active: item.active !== false,
+      created_at: item.created_at || new Date().toISOString(),
+    });
+  }
+
+  for (const entry of fromColumn) {
+    const code = String(entry?.code || '').trim().toUpperCase();
+    if (!code) continue;
+    if (!byCode.has(code)) {
+      byCode.set(code, {
+        id: `cpn-${code}`,
+        code,
+        discount_type: entry.discount_type === 'percentage' ? 'percentage' : 'fixed',
+        discount_value: Number(entry.discount_value || 0),
+        min_order: Number(entry.min_order ?? 0),
+        active: entry.active !== false,
+        created_at: new Date().toISOString(),
+      });
+    }
+  }
+
+  return Array.from(byCode.values());
+}
+
+export function toStorePromoCodeEntries(coupons: PromoCoupon[]): StorePromoCodeEntry[] {
+  return coupons.map((c) => ({
+    code: c.code.trim().toUpperCase(),
+    discount_type: c.discount_type === 'percentage' ? 'percentage' : 'fixed',
+    discount_value: Number(c.discount_value || 0),
+    min_order: Math.max(0, Number(c.min_order ?? 0)),
+    active: Boolean(c.active),
+  }));
+}
+

@@ -5,6 +5,7 @@ import {
   Check,
   CheckCheck,
   CheckSquare,
+  MessageCircle,
   MessageSquare,
   RotateCcw,
   Settings2,
@@ -83,6 +84,15 @@ const CATEGORY_OPTIONS: Array<{
     icon: MessageSquare,
   },
   {
+    id: 'new_messages',
+    en: 'Customer Messages',
+    bn: 'নতুন কাস্টমার মেসেজ',
+    hintEn: 'Alert when a customer sends an inquiry or chat message',
+    hintBn: 'কাস্টমার মেসেজ বা প্রশ্ন পাঠালে সাথে সাথে জানাবে',
+    accentBg: 'bg-cyan-100 text-cyan-700',
+    icon: MessageCircle,
+  },
+  {
     id: 'daily_summary',
     en: 'Store Updates & Summaries',
     bn: 'দৈনিক আপডেট ও সারসংক্ষেপ',
@@ -103,6 +113,8 @@ function getNotifVisual(type?: string | null) {
       return { icon: AlertTriangle, bg: 'bg-amber-100 text-amber-700' };
     case 'new_reviews':
       return { icon: MessageSquare, bg: 'bg-emerald-100 text-emerald-700' };
+    case 'new_messages':
+      return { icon: MessageCircle, bg: 'bg-cyan-100 text-cyan-700' };
     default:
       return { icon: Bell, bg: 'bg-teal-100 text-teal-700' };
   }

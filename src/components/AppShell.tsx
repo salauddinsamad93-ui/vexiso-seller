@@ -11,6 +11,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MessageCircle,
   MessageSquare,
   Package,
   Palette,
@@ -50,6 +51,7 @@ interface AppShellProps {
   onLoadDemoData: () => void;
   onRequestClearDemoData: () => void;
   pendingOrdersCount: number;
+  unreadMessagesCount?: number;
   notifications: NotificationRecord[];
   onSelectSection: (section: AdminSection) => void;
   onOpenNotifications: (tab?: 'alerts' | 'settings') => void;
@@ -70,6 +72,7 @@ export function AppShell({
   onLoadDemoData,
   onRequestClearDemoData,
   pendingOrdersCount,
+  unreadMessagesCount = 0,
   notifications,
   onSelectSection,
   onOpenNotifications,
@@ -116,6 +119,12 @@ export function AppShell({
       badge: pendingOrdersCount > 0 ? pendingOrdersCount : undefined,
     },
     { id: 'reviews', label: t.nav.reviews, icon: MessageSquare },
+    {
+      id: 'messages',
+      label: lang === 'bn' ? 'মেসেজ' : 'Messages',
+      icon: MessageCircle,
+      badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+    },
     {
       id: 'design',
       label: lang === 'bn' ? 'দোকান ডিজাইন' : 'Store Design',
@@ -165,6 +174,7 @@ export function AppShell({
     products: t.nav.products,
     orders: t.nav.orders,
     reviews: t.nav.reviews,
+    messages: lang === 'bn' ? 'কাস্টমার মেসেজ' : 'Customer Messages',
     design: lang === 'bn' ? 'দোকান ডিজাইন ও সেটিংস' : 'Store Design & Settings',
     payments: lang === 'bn' ? 'পেমেন্ট ও ডেলিভারি' : 'Payments & Delivery',
     notifications: lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications',
@@ -177,6 +187,7 @@ export function AppShell({
   const activeNavLabel = allSectionLabels[activeSection] ?? t.nav.dashboard;
 
   const isMoreSectionActive =
+    activeSection === 'messages' ||
     activeSection === 'design' ||
     activeSection === 'payments' ||
     activeSection === 'coupons' ||
@@ -579,7 +590,14 @@ export function AppShell({
                 aria-hidden="true"
               />
             )}
-            <Menu className="w-5 h-5" />
+            <div className="relative">
+              <Menu className="w-5 h-5" />
+              {unreadMessagesCount > 0 && (
+                <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-teal-600 text-white text-[9px] font-mono tabular-nums flex items-center justify-center">
+                  {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                </span>
+              )}
+            </div>
             <span>{t.nav.more}</span>
           </button>
         </div>
@@ -622,6 +640,72 @@ export function AppShell({
                 className="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-500 hover:bg-slate-100 rounded-lg shrink-0"
               >
                 <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Customer Engagement: Customers & Messages */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectSection('customers');
+                  setMobileMoreOpen(false);
+                }}
+                style={activeSection === 'customers' ? activeTabStyle : undefined}
+                className={`min-h-[54px] px-3 py-2.5 rounded-xl border flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                  activeSection === 'customers'
+                    ? 'border-transparent font-semibold'
+                    : 'bg-cyan-50/70 border-cyan-200/80 text-slate-800 hover:bg-cyan-50'
+                }`}
+              >
+                <span className="w-8 h-8 rounded-lg bg-cyan-600 text-white flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold truncate">
+                    {lang === 'bn' ? 'কাস্টমার' : 'Customers'}
+                  </p>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {lang === 'bn' ? 'তালিকা ও অর্ডার' : 'Directory & orders'}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectSection('messages');
+                  setMobileMoreOpen(false);
+                }}
+                style={activeSection === 'messages' ? activeTabStyle : undefined}
+                className={`min-h-[54px] px-3 py-2.5 rounded-xl border flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                  activeSection === 'messages'
+                    ? 'border-transparent font-semibold'
+                    : 'bg-teal-50/70 border-teal-200/80 text-slate-800 hover:bg-teal-50'
+                }`}
+              >
+                <span className="relative w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-4 h-4" />
+                  {unreadMessagesCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
+                      {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                    </span>
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold truncate">
+                    {lang === 'bn' ? 'মেসেজ' : 'Messages'}
+                  </p>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {unreadMessagesCount > 0
+                      ? lang === 'bn'
+                        ? `${unreadMessagesCount}টি নতুন`
+                        : `${unreadMessagesCount} unread`
+                      : lang === 'bn'
+                        ? 'কাস্টমার চ্যাট'
+                        : 'Customer inbox'}
+                  </p>
+                </div>
               </button>
             </div>
 

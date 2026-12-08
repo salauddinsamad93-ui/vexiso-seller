@@ -1,37 +1,52 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Ban,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronRight,
   Globe,
+  Mail,
+  MapPin,
   Megaphone,
+  MessageSquare,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   ShoppingBag,
+  Star,
   Tag,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import { formatDateTime, formatTaka } from '../lib/i18n';
-import { formatSupabaseError, updateSellerStore } from '../lib/supabase';
+import { formatDateTime, formatTaka, ORDER_STATUS_META } from '../lib/i18n';
+import {
+  fetchStoreCustomers,
+  formatSupabaseError,
+  updateSellerStore,
+} from '../lib/supabase';
 import {
   BlockedPhoneEntry,
   DEFAULT_MARKETING_CONFIG,
   Language,
   normalizePaymentConfig,
+  normalizePhoneDigits,
+  normalizeStorePromoCodes,
   OrderRecord,
+  phonesMatch,
   PromoCoupon,
+  ReviewRecord,
+  StoreCustomerAddress,
+  StoreCustomerRecord,
   StoreMarketingConfig,
   StoreRecord,
+  toStorePromoCodeEntries,
 } from '../types/vexiso';
-
-function normalizePhoneDigits(raw?: string | null): string {
-  return String(raw || '').replace(/[^\d+]/g, '').trim();
-}
 
 // ============================================================================
 // 1. PROMO CODES / COUPONS VIEW
@@ -48,7 +63,10 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
     () => normalizePaymentConfig(store.payment_config),
     [store.payment_config]
   );
-  const coupons = paymentConfig.coupons || [];
+  const coupons = useMemo(
+    () => normalizeStorePromoCodes(store),
+    [store.promo_codes, store.payment_config]
+  );
 
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<'fixed' | 'percentage'>('fixed');
@@ -63,9 +81,11 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
     setErrorMsg(null);
     setSavedMsg(null);
     try {
+      const latestPayCfg = normalizePaymentConfig(store.payment_config);
       const updated = await updateSellerStore(store.id, {
+        promo_codes: toStorePromoCodeEntries(nextCoupons),
         payment_config: {
-          ...paymentConfig,
+          ...latestPayCfg,
           coupons: nextCoupons,
         },
       });
@@ -359,29 +379,85 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
 }
 
 // ============================================================================
-// 2. CUSTOMERS DIRECTORY VIEW (Auto-aggregated from Orders)
+// 2. PRIVACY-SAFE CUSTOMERS DIRECTORY VIEW (Supabase `store_customers`)
 // ============================================================================
 
 interface CustomersViewProps {
   store: StoreRecord;
   lang: Language;
   orders: OrderRecord[];
+  reviews: ReviewRecord[];
   onStoreUpdated: (updated: StoreRecord) => void;
 }
 
-interface CustomerSummary {
-  key: string;
-  name: string;
-  phone: string;
-  address: string;
-  orderCount: number;
+interface CustomerDirectoryEntry {
+  customer: StoreCustomerRecord;
+  matchedOrders: OrderRecord[];
+  matchedReviews: ReviewRecord[];
+  totalOrders: number;
   totalSpent: number;
-  lastOrderAt: string;
 }
 
-export function CustomersView({ store, lang, orders, onStoreUpdated }: CustomersViewProps) {
+function formatCustomerAddressEntry(entry: string | StoreCustomerAddress): {
+  label: string;
+  line: string;
+} {
+  if (typeof entry === 'string') {
+    return { label: '', line: entry.trim() };
+  }
+  const line = [
+    entry.address_detail || entry.address,
+    entry.upazila,
+    entry.district,
+    entry.division,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return {
+    label: entry.label || entry.name || '',
+    line: line || entry.phone || '',
+  };
+}
+
+export function CustomersView({
+  store,
+  lang,
+  orders,
+  reviews,
+  onStoreUpdated,
+}: CustomersViewProps) {
+  const [rawCustomers, setRawCustomers] = useState<StoreCustomerRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [tableMissing, setTableMissing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
   const [search, setSearch] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [blockingPhone, setBlockingPhone] = useState<string | null>(null);
+
+  const loadCustomers = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
+      setErrorMsg(null);
+      try {
+        const res = await fetchStoreCustomers(store.id);
+        setRawCustomers(res.customers);
+        setTableMissing(res.tableMissing);
+      } catch (err) {
+        setErrorMsg(formatSupabaseError(err, lang));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [store.id, lang]
+  );
+
+  useEffect(() => {
+    void loadCustomers(false);
+  }, [loadCustomers]);
 
   const paymentConfig = useMemo(
     () => normalizePaymentConfig(store.payment_config),
@@ -392,59 +468,71 @@ export function CustomersView({ store, lang, orders, onStoreUpdated }: Customers
     [paymentConfig.blocked_phones]
   );
 
-  const customers = useMemo<CustomerSummary[]>(() => {
-    const map = new Map<string, CustomerSummary>();
-    for (const order of orders) {
-      const digits = normalizePhoneDigits(order.customer_phone);
-      const key = digits || order.customer_name.trim().toLowerCase() || order.id;
-      const existing = map.get(key);
-      const orderTotal =
-        order.status !== 'cancelled' && order.status !== 'returned'
-          ? Number(order.total_amount || 0)
-          : 0;
+  const entries = useMemo<CustomerDirectoryEntry[]>(() => {
+    return rawCustomers.map((customer) => {
+      const matchedOrders = orders
+        .filter(
+          (o) =>
+            o.store_id === store.id &&
+            (phonesMatch(o.sender_phone, customer.phone) ||
+              phonesMatch(o.customer_phone, customer.phone))
+        )
+        .sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
 
-      const orderAddress = [order.address_detail, order.upazila, order.district, order.division]
-        .filter(Boolean)
-        .join(', ');
+      const totalSpent = matchedOrders
+        .filter((o) => o.status !== 'cancelled' && o.status !== 'returned')
+        .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
-      if (!existing) {
-        map.set(key, {
-          key,
-          name: order.customer_name || 'Guest Customer',
-          phone: order.customer_phone || '',
-          address: orderAddress,
-          orderCount: 1,
-          totalSpent: orderTotal,
-          lastOrderAt: order.created_at,
-        });
-      } else {
-        existing.orderCount += 1;
-        existing.totalSpent += orderTotal;
-        if (new Date(order.created_at).getTime() > new Date(existing.lastOrderAt).getTime()) {
-          existing.lastOrderAt = order.created_at;
-          if (order.customer_name) existing.name = order.customer_name;
-          if (orderAddress) existing.address = orderAddress;
-        }
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.totalSpent - a.totalSpent);
-  }, [orders]);
+      const custNameLower = customer.full_name.trim().toLowerCase();
+      const matchedReviews = reviews
+        .filter((r) => {
+          if (r.store_id !== store.id) return false;
+          if (r.customer_id && customer.id && r.customer_id === customer.id) return true;
+          if (r.customer_phone && customer.phone && phonesMatch(r.customer_phone, customer.phone)) {
+            return true;
+          }
+          if (custNameLower && r.customer_name.trim().toLowerCase() === custNameLower) {
+            return true;
+          }
+          return false;
+        })
+        .sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+
+      return {
+        customer,
+        matchedOrders,
+        matchedReviews,
+        totalOrders: matchedOrders.length,
+        totalSpent,
+      };
+    });
+  }, [rawCustomers, orders, reviews, store.id]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        c.address.toLowerCase().includes(q)
-    );
-  }, [customers, search]);
+    const qDigits = normalizePhoneDigits(q);
+    if (!q) return entries;
+    return entries.filter(({ customer }) => {
+      if (customer.full_name.toLowerCase().includes(q)) return true;
+      if (customer.phone.toLowerCase().includes(q)) return true;
+      if (qDigits && normalizePhoneDigits(customer.phone).includes(qDigits)) return true;
+      return false;
+    });
+  }, [entries, search]);
 
-  const repeatCount = customers.filter((c) => c.orderCount > 1).length;
-  const totalCustomerSpend = customers.reduce((sum, c) => sum + c.totalSpent, 0);
+  const selectedEntry = useMemo(
+    () => entries.find((e) => e.customer.id === selectedCustomerId) ?? null,
+    [entries, selectedCustomerId]
+  );
 
-  const handleQuickBlock = async (customer: CustomerSummary) => {
+  const repeatCount = entries.filter((e) => e.totalOrders > 1).length;
+  const totalCustomerSpend = entries.reduce((sum, e) => sum + e.totalSpent, 0);
+
+  const handleQuickBlock = async (customer: StoreCustomerRecord) => {
     const digits = normalizePhoneDigits(customer.phone);
     if (!digits || blockedSet.has(digits) || blockingPhone) return;
     setBlockingPhone(digits);
@@ -454,8 +542,8 @@ export function CustomersView({ store, lang, orders, onStoreUpdated }: Customers
           phone: customer.phone.trim(),
           reason:
             lang === 'bn'
-              ? `${customer.name} — কাস্টমার তালিকা থেকে ব্লক`
-              : `Blocked from Customers (${customer.name})`,
+              ? `${customer.full_name} — কাস্টমার তালিকা থেকে ব্লক`
+              : `Blocked from Customers (${customer.full_name})`,
           blocked_at: new Date().toISOString(),
         },
         ...(paymentConfig.blocked_phones || []),
@@ -471,28 +559,51 @@ export function CustomersView({ store, lang, orders, onStoreUpdated }: Customers
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </span>
-          <span>{lang === 'bn' ? 'কাস্টমার তালিকা' : 'Customers Directory'}</span>
-        </h1>
-        <p className="text-sm text-slate-500 mt-1">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center">
+              <Users className="w-5 h-5" />
+            </span>
+            <span>{lang === 'bn' ? 'কাস্টমার তালিকা' : 'Customers'}</span>
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {lang === 'bn'
+              ? 'আপনার দোকানে নিবন্ধিত সব কাস্টমার ও তাদের অর্ডার হিস্ট্রি (প্রাইভেসি-সুরক্ষিত)।'
+              : 'Registered storefront customers ordered by newest first — click any customer to view safe profile details, orders, and reviews.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void loadCustomers(true)}
+          disabled={refreshing || loading}
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl active:scale-[0.96] transition-all cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+        </button>
+      </div>
+
+      {/* Privacy Safeguard Note */}
+      <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/80 border border-slate-200 flex items-center gap-2 text-xs text-slate-600">
+        <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0" />
+        <span>
           {lang === 'bn'
-            ? 'আপনার সব অর্ডার থেকে স্বয়ংক্রিয়ভাবে তৈরি ইউনিক কাস্টমারের তালিকা।'
-            : 'Automatically built from your store orders — track top buyers and repeat customers.'}
-        </p>
+            ? 'কাস্টমারের পাসওয়ার্ড, OTP বা ভেরিফিকেশন কোড কখনোই সংগ্রহ বা প্রদর্শন করা হয় না।'
+            : 'Privacy-safe directory: only essential contact, delivery, order, and review details are shown.'}
+        </span>
       </div>
 
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
         <div className="bg-cyan-50/70 border border-cyan-200 rounded-xl p-3 sm:p-4">
           <p className="text-[11px] font-semibold text-cyan-800">
-            {lang === 'bn' ? 'মোট কাস্টমার' : 'Total Buyers'}
+            {lang === 'bn' ? 'মোট কাস্টমার' : 'Registered Customers'}
           </p>
           <p className="font-mono text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
-            {customers.length}
+            {entries.length}
           </p>
         </div>
         <div className="bg-violet-50/70 border border-violet-200 rounded-xl p-3 sm:p-4">
@@ -505,7 +616,7 @@ export function CustomersView({ store, lang, orders, onStoreUpdated }: Customers
         </div>
         <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 sm:p-4">
           <p className="text-[11px] font-semibold text-emerald-800">
-            {lang === 'bn' ? 'মোট ক্রয়' : 'Lifetime Spend'}
+            {lang === 'bn' ? 'মোট খরচ' : 'Total Spent'}
           </p>
           <p className="font-mono text-base sm:text-xl font-bold text-slate-900 mt-1 tabular-nums truncate">
             {formatTaka(totalCustomerSpend, lang)}
@@ -513,109 +624,456 @@ export function CustomersView({ store, lang, orders, onStoreUpdated }: Customers
         </div>
       </div>
 
-      {/* Search */}
+      {/* Search Bar (Name or Phone) */}
       <div className="relative max-w-md">
         <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={lang === 'bn' ? 'নাম বা ফোন নম্বর দিয়ে খুঁজুন...' : 'Search by name, phone, or area...'}
+          placeholder={
+            lang === 'bn' ? 'নাম বা ফোন নম্বর দিয়ে খুঁজুন...' : 'Search by customer name or phone...'
+          }
           className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-cyan-600"
         />
       </div>
 
-      {/* Customer List */}
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Clean Line-by-Line Customer List */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="divide-y divide-slate-100">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="p-4 flex items-center justify-between gap-4 animate-pulse">
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-36 bg-slate-200/80 rounded" />
+                  <div className="h-3 w-48 bg-slate-100 rounded" />
+                </div>
+                <div className="h-4 w-20 bg-slate-200/80 rounded" />
+              </div>
+            ))}
+          </div>
+        ) : tableMissing || filtered.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
               <Users className="w-6 h-6" />
             </div>
             <p className="text-sm font-semibold text-slate-800">
-              {lang === 'bn' ? 'কোনো কাস্টমার পাওয়া যায়নি' : 'No customers found yet'}
+              {search.trim()
+                ? lang === 'bn'
+                  ? 'খুঁজে পাওয়া যায়নি'
+                  : 'No matching customers'
+                : lang === 'bn'
+                  ? 'এখনো কোনো নিবন্ধিত কাস্টমার নেই'
+                  : 'No registered customers yet'}
             </p>
-            <p className="text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'কাস্টমাররা অর্ডার করলে তাদের তথ্য এখানে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
-                : 'Customer profiles appear automatically as soon as orders arrive.'}
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              {search.trim()
+                ? lang === 'bn'
+                  ? 'অন্য নাম বা ফোন নম্বর দিয়ে চেষ্টা করুন।'
+                  : 'Try searching with a different name or phone number.'
+                : lang === 'bn'
+                  ? 'ক্রেতারা আপনার স্টোরফ্রন্টে অ্যাকাউন্ট তৈরি করলে এখানে তালিকা দেখাবে।'
+                  : 'When shoppers register on your storefront, their safe customer profiles appear here.'}
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {filtered.map((c) => {
-              const digits = normalizePhoneDigits(c.phone);
-              const isBlocked = digits ? blockedSet.has(digits) : false;
-              return (
-                <div
-                  key={c.key}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-sm text-slate-900">{c.name}</p>
-                      {c.orderCount > 1 && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-violet-100 text-violet-700">
-                          {lang === 'bn' ? 'রিপিট ক্রেতা' : 'Repeat'}
-                        </span>
-                      )}
-                      {isBlocked && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-rose-100 text-rose-700">
-                          {lang === 'bn' ? 'ব্লকড' : 'Blocked'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
-                      {c.phone && (
-                        <a
-                          href={`tel:${c.phone}`}
-                          className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline"
-                        >
-                          <Phone className="w-3 h-3" />
-                          <span>{c.phone}</span>
-                        </a>
-                      )}
-                      <span className="inline-flex items-center gap-1">
-                        <ShoppingBag className="w-3 h-3" />
-                        <span>
-                          {c.orderCount} {lang === 'bn' ? 'টি অর্ডার' : c.orderCount === 1 ? 'order' : 'orders'}
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-slate-400">
-                        <Calendar className="w-3 h-3" />
-                        <span>{formatDateTime(c.lastOrderAt, lang)}</span>
-                      </span>
-                    </div>
-                  </div>
+          <>
+            {/* Desktop Column Header */}
+            <div className="hidden md:grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+              <div className="col-span-4">{lang === 'bn' ? 'কাস্টমারের নাম' : 'Customer Name'}</div>
+              <div className="col-span-3">{lang === 'bn' ? 'ফোন নম্বর' : 'Phone Number'}</div>
+              <div className="col-span-1 text-right">{lang === 'bn' ? 'অর্ডার' : 'Orders'}</div>
+              <div className="col-span-2 text-right">{lang === 'bn' ? 'মোট খরচ (৳)' : 'Total Spent'}</div>
+              <div className="col-span-2 text-right">{lang === 'bn' ? 'যোগদান' : 'Joined Date'}</div>
+            </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                    <div className="text-left sm:text-right">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">
-                        {lang === 'bn' ? 'মোট খরচ' : 'Total Spent'}
-                      </p>
-                      <p className="font-mono font-bold text-sm text-emerald-700 tabular-nums">
-                        {formatTaka(c.totalSpent, lang)}
-                      </p>
+            <div className="divide-y divide-slate-100">
+              {filtered.map((entry) => {
+                const { customer, totalOrders, totalSpent } = entry;
+                const digits = normalizePhoneDigits(customer.phone);
+                const isBlocked = digits ? blockedSet.has(digits) : false;
+
+                return (
+                  <button
+                    key={customer.id}
+                    type="button"
+                    onClick={() => setSelectedCustomerId(customer.id)}
+                    className="w-full text-left px-4 py-3.5 hover:bg-slate-50/90 active:bg-slate-100/70 transition-colors cursor-pointer"
+                  >
+                    {/* Desktop Line */}
+                    <div className="hidden md:grid grid-cols-12 gap-3 items-center">
+                      <div className="col-span-4 min-w-0 flex items-center gap-2">
+                        <span className="font-semibold text-sm text-slate-900 truncate">
+                          {customer.full_name}
+                        </span>
+                        {isBlocked && (
+                          <span className="text-[11px] font-semibold text-rose-600 shrink-0">
+                            · {lang === 'bn' ? 'ব্লকড' : 'Blocked'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="col-span-3 font-mono text-xs text-slate-700 tabular-nums truncate">
+                        {customer.phone || '—'}
+                      </div>
+                      <div className="col-span-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                        {totalOrders}
+                      </div>
+                      <div className="col-span-2 text-right font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                        {formatTaka(totalSpent, lang)}
+                      </div>
+                      <div className="col-span-2 text-right flex items-center justify-end gap-1.5 text-xs text-slate-500 tabular-nums">
+                        <span className="truncate">{formatDateTime(customer.created_at, lang)}</span>
+                        <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+                      </div>
                     </div>
-                    {c.phone && !isBlocked && (
-                      <button
-                        type="button"
-                        disabled={blockingPhone === digits}
-                        onClick={() => handleQuickBlock(c)}
-                        title={lang === 'bn' ? 'এই নম্বরটি ব্লক করুন' : 'Block this number'}
-                        className="min-h-[34px] px-2.5 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                        <span>{lang === 'bn' ? 'ব্লক' : 'Block'}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+
+                    {/* Mobile Line */}
+                    <div className="md:hidden flex items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-sm text-slate-900 truncate">
+                            {customer.full_name}
+                          </span>
+                          {isBlocked && (
+                            <span className="text-[11px] font-semibold text-rose-600">
+                              · {lang === 'bn' ? 'ব্লকড' : 'Blocked'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap tabular-nums">
+                          <span className="font-mono text-teal-700">{customer.phone || '—'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {totalOrders}{' '}
+                            {lang === 'bn' ? 'টি অর্ডার' : totalOrders === 1 ? 'order' : 'orders'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-400">
+                            {formatDateTime(customer.created_at, lang)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-mono font-bold text-sm text-emerald-700 tabular-nums">
+                          {formatTaka(totalSpent, lang)}
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-300" />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
+
+      {/* Customer Details Modal / Drawer (Safe Details Only) */}
+      {selectedEntry && (() => {
+        const { customer, matchedOrders, matchedReviews, totalOrders, totalSpent } = selectedEntry;
+        const digits = normalizePhoneDigits(customer.phone);
+        const isBlocked = digits ? blockedSet.has(digits) : false;
+
+        const addressItems: Array<{ label: string; line: string }> = [];
+        for (const addr of customer.saved_addresses) {
+          const formatted = formatCustomerAddressEntry(addr);
+          if (formatted.line) addressItems.push(formatted);
+        }
+        if (
+          customer.address &&
+          !addressItems.some((a) => a.line.toLowerCase() === customer.address!.toLowerCase())
+        ) {
+          addressItems.push({ label: '', line: customer.address });
+        }
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-5 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={lang === 'bn' ? 'কাস্টমারের বিস্তারিত' : 'Customer Details'}
+            onClick={() => setSelectedCustomerId(null)}
+          >
+            <div
+              className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <h2 className="font-display text-lg font-bold text-slate-900 truncate">
+                    {customer.full_name}
+                  </h2>
+                  <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap tabular-nums mt-0.5">
+                    <span>
+                      {lang === 'bn' ? 'যোগদান:' : 'Joined'} {formatDateTime(customer.created_at, lang)}
+                    </span>
+                    {isBlocked && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-rose-600">
+                          {lang === 'bn' ? 'ব্লকড নম্বর' : 'Blocked'}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {customer.phone && !isBlocked && (
+                    <button
+                      type="button"
+                      disabled={blockingPhone === digits}
+                      onClick={() => handleQuickBlock(customer)}
+                      className="min-h-[36px] px-3 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'নম্বর ব্লক' : 'Block Phone'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCustomerId(null)}
+                    aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close details'}
+                    className="w-9 h-9 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 space-y-6 overflow-y-auto">
+                {/* Summary KPI Strip */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs font-medium text-slate-500">
+                      {lang === 'bn' ? 'মোট অর্ডার' : 'Total Orders'}
+                    </p>
+                    <p className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+                      {totalOrders}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                    <p className="text-xs font-medium text-emerald-800">
+                      {lang === 'bn' ? 'মোট খরচ (৳)' : 'Total Spent'}
+                    </p>
+                    <p className="font-mono text-xl font-bold text-emerald-800 tabular-nums mt-0.5">
+                      {formatTaka(totalSpent, lang)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Safe Essential Profile Information */}
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {lang === 'bn' ? 'প্রোফাইল ও যোগাযোগের তথ্য' : 'Profile & Contact Details'}
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-200 rounded-xl p-4">
+                    <div>
+                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'পূর্ণ নাম' : 'Full Name'}</p>
+                      <p className="font-semibold text-slate-900 mt-0.5">{customer.full_name}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'ফোন নম্বর' : 'Phone Number'}</p>
+                      {customer.phone ? (
+                        <a
+                          href={`tel:${customer.phone}`}
+                          className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline mt-0.5"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>{customer.phone}</span>
+                        </a>
+                      ) : (
+                        <p className="text-slate-500 mt-0.5">—</p>
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'ইমেইল' : 'Email'}</p>
+                      <p className="font-medium text-slate-800 mt-0.5 flex items-center gap-1.5 break-all">
+                        {customer.email ? (
+                          <>
+                            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{customer.email}</span>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'জেলা' : 'District'}</p>
+                      <p className="font-medium text-slate-800 mt-0.5">
+                        {customer.district || '—'}
+                      </p>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <p className="text-xs text-slate-500">
+                        {lang === 'bn' ? 'যোগদানের তারিখ' : 'Joined Date'}
+                      </p>
+                      <p className="font-medium text-slate-800 tabular-nums mt-0.5 inline-flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{formatDateTime(customer.created_at, lang)}</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Delivery Addresses */}
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-rose-600" />
+                    <span>
+                      {lang === 'bn' ? 'সেভ করা ডেলিভারি ঠিকানা' : 'Delivery Addresses'} ({addressItems.length})
+                    </span>
+                  </h3>
+                  {addressItems.length === 0 ? (
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                      {lang === 'bn'
+                        ? 'এখনো কোনো ডেলিভারি ঠিকানা সেভ করা হয়নি।'
+                        : 'No saved delivery addresses yet.'}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                      {addressItems.map((item, idx) => (
+                        <div key={idx} className="p-3 bg-white text-xs sm:text-sm space-y-0.5">
+                          {item.label && (
+                            <p className="text-xs font-semibold text-slate-500">{item.label}</p>
+                          )}
+                          <p className="text-slate-800 leading-relaxed">{item.line}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Order History */}
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <ShoppingBag className="w-4 h-4 text-indigo-600" />
+                    <span>
+                      {lang === 'bn' ? 'অর্ডার হিস্ট্রি' : 'Order History'} ({matchedOrders.length})
+                    </span>
+                  </h3>
+                  {matchedOrders.length === 0 ? (
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                      {lang === 'bn'
+                        ? 'এই কাস্টমারের এখনো কোনো অর্ডার নেই।'
+                        : 'No orders matched to this customer yet.'}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                      {matchedOrders.map((ord) => {
+                        const stMeta =
+                          ORDER_STATUS_META[ord.status] ?? ORDER_STATUS_META.pending_12h;
+                        const items = Array.isArray(ord.items) ? ord.items : [];
+                        return (
+                          <div key={ord.id} className="p-3.5 bg-white space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 text-xs">
+                                <span className="font-mono font-bold text-slate-900">
+                                  #{ord.order_number || ord.order_code || ord.id.slice(0, 8)}
+                                </span>
+                                <span aria-hidden="true" className="text-slate-300">
+                                  ·
+                                </span>
+                                <span className="font-semibold text-slate-700">
+                                  {lang === 'bn' ? stMeta.bn : stMeta.en}
+                                </span>
+                              </div>
+                              <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                {formatTaka(ord.total_amount, lang)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 flex-wrap">
+                              <span className="truncate">
+                                {items.length > 0
+                                  ? items.map((it) => `${it.title} ×${it.quantity}`).join(', ')
+                                  : ord.payment_method?.toUpperCase()}
+                              </span>
+                              <span className="tabular-nums shrink-0">
+                                {formatDateTime(ord.created_at, lang)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Reviews Given */}
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <MessageSquare className="w-4 h-4 text-amber-600" />
+                    <span>
+                      {lang === 'bn' ? 'প্রদত্ত রিভিউ' : 'Reviews Given'} ({matchedReviews.length})
+                    </span>
+                  </h3>
+                  {matchedReviews.length === 0 ? (
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                      {lang === 'bn'
+                        ? 'এই কাস্টমার এখনো কোনো রিভিউ দেননি।'
+                        : 'No product reviews from this customer yet.'}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                      {matchedReviews.map((rev) => {
+                        const stars = Math.max(1, Math.min(5, Math.round(Number(rev.rating || 5))));
+                        return (
+                          <div key={rev.id} className="p-3.5 bg-white space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-0.5">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <Star
+                                    key={n}
+                                    className={`w-3.5 h-3.5 ${
+                                      n <= stars
+                                        ? 'text-amber-500 fill-amber-500'
+                                        : 'text-slate-200 fill-slate-200'
+                                    }`}
+                                  />
+                                ))}
+                                {rev.product_title && (
+                                  <span className="ml-2 text-xs font-medium text-slate-600 truncate">
+                                    {rev.product_title}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                                {formatDateTime(rev.created_at, lang)}
+                              </span>
+                            </div>
+                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                              {rev.comment}
+                            </p>
+                            {rev.seller_reply && (
+                              <p className="text-xs text-teal-800 bg-teal-50/70 rounded-lg p-2">
+                                <span className="font-semibold">
+                                  {lang === 'bn' ? 'আপনার উত্তর: ' : 'Your reply: '}
+                                </span>
+                                {rev.seller_reply}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

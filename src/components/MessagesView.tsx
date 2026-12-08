@@ -1,0 +1,537 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Clock,
+  Mail,
+  MessageCircle,
+  Package,
+  Phone,
+  RefreshCw,
+  Search,
+  Send,
+  User,
+} from 'lucide-react';
+import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
+import { formatDateTime } from '../lib/i18n';
+import {
+  formatSupabaseError,
+  markStoreMessageRead,
+  sendSellerMessageReply,
+} from '../lib/supabase';
+import {
+  Language,
+  normalizePhoneDigits,
+  StoreMessageRecord,
+  StoreRecord,
+} from '../types/vexiso';
+
+interface MessagesViewProps {
+  store: StoreRecord;
+  lang: Language;
+  messages: StoreMessageRecord[];
+  loading: boolean;
+  tableMissing?: boolean;
+  onMessagesChange: (next: StoreMessageRecord[]) => void;
+  onRefresh: () => Promise<void>;
+}
+
+interface MessageThread {
+  key: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerEmail: string | null;
+  subject: string | null;
+  productTitle: string | null;
+  unreadCount: number;
+  lastMessageAt: string;
+  lastPreview: string;
+  items: StoreMessageRecord[];
+  latestCustomerMessage: StoreMessageRecord | null;
+}
+
+function getThreadKey(msg: StoreMessageRecord): string {
+  if (msg.customer_id) return `id:${msg.customer_id}`;
+  const digits = normalizePhoneDigits(msg.customer_phone);
+  if (digits) return `phone:${digits}`;
+  if (msg.customer_email) return `email:${msg.customer_email.trim().toLowerCase()}`;
+  return `name:${msg.customer_name.trim().toLowerCase() || msg.id}`;
+}
+
+export function MessagesView({
+  store,
+  lang,
+  messages,
+  loading,
+  tableMissing,
+  onMessagesChange,
+  onRefresh,
+}: MessagesViewProps) {
+  const [search, setSearch] = useState('');
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const brandColor = store.primary_color || '#0F766E';
+  const brandText = getContrastTextColor(brandColor);
+
+  const threads = useMemo<MessageThread[]>(() => {
+    const grouped = new Map<string, StoreMessageRecord[]>();
+    for (const msg of messages) {
+      const k = getThreadKey(msg);
+      const existing = grouped.get(k);
+      if (existing) existing.push(msg);
+      else grouped.set(k, [msg]);
+    }
+
+    const result: MessageThread[] = [];
+    for (const [key, list] of grouped.entries()) {
+      const chronological = [...list].sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+      const latest = chronological[chronological.length - 1];
+      const customerMsgs = chronological.filter((m) => m.sender_type === 'customer');
+      const latestCustomerMessage =
+        customerMsgs.length > 0 ? customerMsgs[customerMsgs.length - 1] : latest;
+
+      const customerName =
+        chronological.find((m) => m.sender_type === 'customer' && m.customer_name)?.customer_name ||
+        latest.customer_name;
+      const customerPhone =
+        chronological.find((m) => m.customer_phone)?.customer_phone || null;
+      const customerEmail =
+        chronological.find((m) => m.customer_email)?.customer_email || null;
+      const subject = chronological.find((m) => m.subject)?.subject || null;
+      const productTitle = chronological.find((m) => m.product_title)?.product_title || null;
+
+      const unreadCount = customerMsgs.filter((m) => !m.is_read && !m.seller_reply).length;
+      const lastPreview = latest.seller_reply || latest.message || subject || '';
+      const lastTimestamp = latest.seller_reply_at || latest.created_at;
+
+      result.push({
+        key,
+        customerName,
+        customerPhone,
+        customerEmail,
+        subject,
+        productTitle,
+        unreadCount,
+        lastMessageAt: lastTimestamp,
+        lastPreview,
+        items: chronological,
+        latestCustomerMessage,
+      });
+    }
+
+    return result.sort(
+      (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+    );
+  }, [messages]);
+
+  const filteredThreads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return threads;
+    return threads.filter(
+      (th) =>
+        th.customerName.toLowerCase().includes(q) ||
+        (th.customerPhone || '').toLowerCase().includes(q) ||
+        (th.customerEmail || '').toLowerCase().includes(q) ||
+        th.lastPreview.toLowerCase().includes(q)
+    );
+  }, [threads, search]);
+
+  const activeThread = useMemo(
+    () => threads.find((th) => th.key === selectedKey) ?? null,
+    [threads, selectedKey]
+  );
+
+  const totalUnread = useMemo(
+    () => threads.reduce((sum, th) => sum + th.unreadCount, 0),
+    [threads]
+  );
+
+  const handleSelectThread = (thread: MessageThread) => {
+    setSelectedKey(thread.key);
+    setErrorMsg(null);
+
+    const unreadIds = thread.items
+      .filter((m) => m.sender_type === 'customer' && !m.is_read)
+      .map((m) => m.id);
+
+    if (unreadIds.length > 0) {
+      const idSet = new Set(unreadIds);
+      onMessagesChange(
+        messages.map((m) => (idSet.has(m.id) ? { ...m, is_read: true } : m))
+      );
+      for (const id of unreadIds) {
+        markStoreMessageRead(store.id, id).catch(() => {});
+      }
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setErrorMsg(null);
+    try {
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(formatSupabaseError(err, lang));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeThread || !replyText.trim() || sending) return;
+    const target =
+      activeThread.latestCustomerMessage ?? activeThread.items[activeThread.items.length - 1];
+    if (!target) return;
+
+    setSending(true);
+    setErrorMsg(null);
+    try {
+      const res = await sendSellerMessageReply(store.id, target, replyText);
+      if (res.mode === 'updated') {
+        onMessagesChange(
+          messages.map((m) => (m.id === res.record.id ? res.record : m))
+        );
+      } else {
+        onMessagesChange(
+          messages.some((m) => m.id === res.record.id)
+            ? messages.map((m) => (m.id === res.record.id ? res.record : m))
+            : [res.record, ...messages.map((m) => (m.id === target.id ? { ...m, is_read: true } : m))]
+        );
+      }
+      setReplyText('');
+    } catch (err) {
+      setErrorMsg(formatSupabaseError(err, lang));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+            <span>{lang === 'bn' ? 'কাস্টমার মেসেজ' : 'Customer Messages'}</span>
+            {totalUnread > 0 && (
+              <span className="px-2 py-0.5 text-xs font-mono tabular-nums font-bold rounded-md bg-rose-100 text-rose-700">
+                {totalUnread} {lang === 'bn' ? 'নতুন' : 'unread'}
+              </span>
+            )}
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'কাস্টমার স্টোরফ্রন্ট থেকে আসা সব মেসেজ ও প্রশ্নের উত্তর এখান থেকে দিন'
+              : 'Live customer inquiries synced in real time from your storefront'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl active:scale-[0.96] transition-all cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-20 bg-white border border-slate-200 rounded-xl animate-pulse"
+            />
+          ))}
+        </div>
+      ) : tableMissing ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <MessageCircle className="w-6 h-6" />
+          </div>
+          <p className="text-base font-semibold text-slate-900">
+            {lang === 'bn' ? 'মেসেজ ইনবক্স প্রস্তুত আছে' : 'Customer Messaging Ready'}
+          </p>
+          <p className="text-sm text-slate-500 max-w-md mx-auto">
+            {lang === 'bn'
+              ? 'স্টোরফ্রন্ট থেকে কোনো কাস্টমার মেসেজ পাঠালেই এখানে রিয়েল-টাইম দেখাবে।'
+              : 'As soon as customers send messages from your storefront, conversations will appear here in real time.'}
+          </p>
+        </div>
+      ) : threads.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <MessageCircle className="w-6 h-6" />
+          </div>
+          <p className="text-base font-semibold text-slate-900">
+            {lang === 'bn' ? 'এখনো কোনো মেসেজ আসেনি' : 'No customer messages yet'}
+          </p>
+          <p className="text-sm text-slate-500 max-w-sm mx-auto">
+            {lang === 'bn'
+              ? 'আপনার স্টোরফ্রন্ট থেকে ক্রেতারা কোনো প্রশ্ন বা মেসেজ পাঠালে সাথে সাথে এখানে দেখতে পাবেন।'
+              : 'When shoppers contact your store from the storefront, their messages sync here automatically.'}
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[480px]">
+          {/* Left Column: Conversation List */}
+          <div
+            className={`lg:col-span-5 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col ${
+              activeThread ? 'hidden lg:flex' : 'flex'
+            }`}
+          >
+            <div className="p-3 border-b border-slate-100">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={
+                    lang === 'bn' ? 'নাম, ফোন বা মেসেজ খুঁজুন...' : 'Search name, phone, or message...'
+                  }
+                  className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-600"
+                />
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100 overflow-y-auto max-h-[540px]">
+              {filteredThreads.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-500">
+                  {lang === 'bn' ? 'কোনো মিল পাওয়া যায়নি' : 'No matching conversations'}
+                </p>
+              ) : (
+                filteredThreads.map((th) => {
+                  const isSelected = activeThread?.key === th.key;
+                  return (
+                    <button
+                      key={th.key}
+                      type="button"
+                      onClick={() => handleSelectThread(th)}
+                      style={
+                        isSelected
+                          ? { backgroundColor: hexToRgba(brandColor, 0.08) }
+                          : undefined
+                      }
+                      className={`w-full text-left px-4 py-3.5 transition-colors flex items-start gap-3 cursor-pointer ${
+                        isSelected ? '' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 font-display font-bold text-sm">
+                        {th.customerName.charAt(0).toUpperCase() || <User className="w-4 h-4" />}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-sm truncate ${
+                              th.unreadCount > 0
+                                ? 'font-bold text-slate-900'
+                                : 'font-semibold text-slate-800'
+                            }`}
+                          >
+                            {th.customerName}
+                          </span>
+                          <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                            {formatDateTime(th.lastMessageAt, lang)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs text-slate-500 truncate">{th.lastPreview}</p>
+                          {th.unreadCount > 0 && (
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center shrink-0">
+                              {th.unreadCount}
+                            </span>
+                          )}
+                        </div>
+                        {th.customerPhone && (
+                          <p className="text-[11px] font-mono text-slate-400 truncate">
+                            {th.customerPhone}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Active Chat Thread & Reply Composer */}
+          <div
+            className={`lg:col-span-7 flex flex-col justify-between bg-slate-50/40 ${
+              activeThread ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            {!activeThread ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
+                <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
+                  <MessageCircle className="w-5 h-5" />
+                </div>
+                <p className="text-sm font-semibold text-slate-800">
+                  {lang === 'bn' ? 'একটি কথোপকথন নির্বাচন করুন' : 'Select a conversation'}
+                </p>
+                <p className="text-xs text-slate-500 max-w-xs">
+                  {lang === 'bn'
+                    ? 'বাম দিকের তালিকা থেকে যেকোনো কাস্টমারের মেসেজ খুলে উত্তর দিন।'
+                    : 'Choose any customer inquiry on the left to read details and reply.'}
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Thread Header */}
+                <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedKey(null)}
+                      aria-label={lang === 'bn' ? 'তালিকায় ফিরুন' : 'Back to list'}
+                      className="lg:hidden min-w-[36px] min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-slate-900 truncate">
+                        {activeThread.customerName}
+                      </p>
+                      <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+                        {activeThread.customerPhone && (
+                          <a
+                            href={`tel:${activeThread.customerPhone}`}
+                            className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>{activeThread.customerPhone}</span>
+                          </a>
+                        )}
+                        {activeThread.customerEmail && (
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Mail className="w-3 h-3" />
+                            <span>{activeThread.customerEmail}</span>
+                          </span>
+                        )}
+                        {activeThread.productTitle && (
+                          <span className="inline-flex items-center gap-1 text-slate-600">
+                            <Package className="w-3 h-3" />
+                            <span>{activeThread.productTitle}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Thread Messages */}
+                <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[380px]">
+                  {activeThread.items.map((msg) => {
+                    const isSeller = msg.sender_type === 'seller';
+                    return (
+                      <React.Fragment key={msg.id}>
+                        <div className={`flex ${isSeller ? 'justify-end' : 'justify-start'}`}>
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm space-y-1 ${
+                              isSeller
+                                ? 'bg-slate-900 text-white rounded-br-sm'
+                                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+                            }`}
+                          >
+                            {msg.subject && (
+                              <p
+                                className={`text-xs font-bold ${
+                                  isSeller ? 'text-slate-200' : 'text-slate-900'
+                                }`}
+                              >
+                                {msg.subject}
+                              </p>
+                            )}
+                            <p className="leading-relaxed whitespace-pre-wrap">{msg.message}</p>
+                            <p
+                              className={`text-[10px] inline-flex items-center gap-1 tabular-nums ${
+                                isSeller ? 'text-slate-300' : 'text-slate-400'
+                              }`}
+                            >
+                              <Clock className="w-3 h-3" />
+                              {formatDateTime(msg.created_at, lang)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Inline seller_reply if the table uses single-row inquiry replies */}
+                        {!isSeller && msg.seller_reply && (
+                          <div className="flex justify-end">
+                            <div className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm bg-slate-900 text-white space-y-1">
+                              <p className="leading-relaxed whitespace-pre-wrap">
+                                {msg.seller_reply}
+                              </p>
+                              {msg.seller_reply_at && (
+                                <p className="text-[10px] text-slate-300 inline-flex items-center gap-1 tabular-nums">
+                                  <Clock className="w-3 h-3" />
+                                  {formatDateTime(msg.seller_reply_at, lang)}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+
+                {/* Reply Composer */}
+                <form
+                  onSubmit={handleSendReply}
+                  className="p-3 bg-white border-t border-slate-200 flex items-end gap-2"
+                >
+                  <textarea
+                    rows={2}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'কাস্টমারকে উত্তর লিখুন...'
+                        : 'Write your reply to this customer...'
+                    }
+                    className="flex-1 min-w-0 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 resize-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !replyText.trim()}
+                    style={{ backgroundColor: brandColor, color: brandText }}
+                    className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:brightness-95 active:scale-[0.96] disabled:opacity-50 transition-all shrink-0 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {sending
+                        ? lang === 'bn'
+                          ? 'পাঠানো হচ্ছে...'
+                          : 'Sending...'
+                        : lang === 'bn'
+                          ? 'উত্তর পাঠান'
+                          : 'Send Reply'}
+                    </span>
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

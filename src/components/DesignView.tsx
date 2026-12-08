@@ -130,7 +130,9 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
   const [bannerUrl, setBannerUrl] = useState(store.banner_url || '');
   const [primaryColor, setPrimaryColor] = useState(store.primary_color || '#0F766E');
   const [customDomain, setCustomDomain] = useState(store.custom_domain || '');
-  const [theme, setTheme] = useState<StoreThemeId>(store.theme || 'daraz_modern_v1');
+  const [theme, setTheme] = useState<StoreThemeId>(
+    store.theme_id || store.theme || 'daraz_modern_v1'
+  );
 
   const [announcementEnabled, setAnnouncementEnabled] = useState(
     initialSf.announcement_enabled && Boolean(initialSf.announcement_text.trim())
@@ -333,6 +335,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
         theme: isStarter ? 'daraz_modern_v1' : theme,
+        theme_id: isStarter ? 'daraz_modern_v1' : theme,
         payment_config: updatedPayCfg,
       };
 

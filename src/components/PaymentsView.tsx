@@ -87,7 +87,9 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
     const insideVal = Math.max(0, Math.round(Number(insideDhaka || 0)));
     const outsideVal = Math.max(0, Math.round(Number(outsideDhaka || 0)));
 
+    const latestCfg = normalizePaymentConfig(store.payment_config);
     const cleanConfig: PaymentConfig = {
+      ...latestCfg,
       ...config,
       advance_enabled: validation.valid ? config.advance_enabled : false,
       discount_value:
@@ -100,10 +102,14 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
                 : Number(config.discount_value || 0)
             ),
       storefront: {
+        ...latestCfg.storefront,
         ...config.storefront,
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
       },
+      coupons: latestCfg.coupons,
+      blocked_phones: latestCfg.blocked_phones,
+      marketing: latestCfg.marketing,
     };
 
     setSaving(true);

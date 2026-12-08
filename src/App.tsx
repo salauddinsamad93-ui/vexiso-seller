@@ -12,6 +12,7 @@ import {
   CustomersView,
   MarketingPoliciesView,
 } from './components/ManageShopViews';
+import { MessagesView } from './components/MessagesView';
 import { NotificationsView } from './components/NotificationsView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { OrdersView } from './components/OrdersView';
@@ -38,6 +39,7 @@ import {
   deleteStoreOrder,
   deleteStoreProduct,
   fetchSellerStore,
+  fetchStoreMessages,
   fetchStoreNotifications,
   fetchStoreOrders,
   fetchStoreProducts,
@@ -45,6 +47,8 @@ import {
   formatSupabaseError,
   markNotificationRead,
   normalizeOrderRow,
+  normalizeStoreMessageRow,
+  normalizeStoreRow,
   supabase,
 } from './lib/supabase';
 import {
@@ -59,6 +63,7 @@ import {
   parseCustomCategoriesField,
   ProductRecord,
   ReviewRecord,
+  StoreMessageRecord,
   StoreRecord,
 } from './types/vexiso';
 
@@ -86,6 +91,8 @@ export default function App() {
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [messages, setMessages] = useState<StoreMessageRecord[]>([]);
+  const [messagesTableMissing, setMessagesTableMissing] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -102,6 +109,7 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const knownReviewIdsRef = useRef<Set<string>>(new Set());
+  const knownMessageIdsRef = useRef<Set<string>>(new Set());
   const notifPrefsRef = useRef<NotificationPreferences>(notifPrefs);
 
   useEffect(() => {
@@ -241,9 +249,12 @@ export default function App() {
         setProducts([]);
         setOrders([]);
         setReviews([]);
+        setMessages([]);
+        setMessagesTableMissing(false);
         setNotifications([]);
         knownOrderIdsRef.current.clear();
         knownReviewIdsRef.current.clear();
+        knownMessageIdsRef.current.clear();
       }
     });
 
@@ -280,12 +291,14 @@ export default function App() {
   const loadStoreData = useCallback(async (storeId: string) => {
     setDataLoading(true);
     try {
-      const [prodsRes, ordersRes, reviewsRes, notifRes] = await Promise.allSettled([
-        fetchStoreProducts(storeId),
-        fetchStoreOrders(storeId),
-        fetchStoreReviews(storeId),
-        fetchStoreNotifications(storeId),
-      ]);
+      const [prodsRes, ordersRes, reviewsRes, messagesRes, notifRes] =
+        await Promise.allSettled([
+          fetchStoreProducts(storeId),
+          fetchStoreOrders(storeId),
+          fetchStoreReviews(storeId),
+          fetchStoreMessages(storeId),
+          fetchStoreNotifications(storeId),
+        ]);
 
       if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
       if (ordersRes.status === 'fulfilled') {
@@ -295,6 +308,12 @@ export default function App() {
       if (reviewsRes.status === 'fulfilled') {
         setReviews(reviewsRes.value);
         knownReviewIdsRef.current = new Set(reviewsRes.value.map((r) => r.id));
+      }
+      if (messagesRes.status === 'fulfilled') {
+        const { messages: loadedMessages, tableMissing } = messagesRes.value;
+        setMessages(loadedMessages);
+        setMessagesTableMissing(tableMissing);
+        knownMessageIdsRef.current = new Set(loadedMessages.map((m) => m.id));
       }
       if (notifRes.status === 'fulfilled') setNotifications(notifRes.value);
     } finally {
@@ -372,6 +391,21 @@ export default function App() {
       .on(
         'postgres_changes',
         {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'orders',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          knownOrderIdsRef.current.delete(deletedId);
+          setOrders((prev) => prev.filter((o) => o.id !== deletedId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
           event: 'INSERT',
           schema: 'public',
           table: 'reviews',
@@ -398,6 +432,107 @@ export default function App() {
       .on(
         'postgres_changes',
         {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'reviews',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updatedReview = payload.new as ReviewRecord;
+          setReviews((prev) =>
+            prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'reviews',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          knownReviewIdsRef.current.delete(deletedId);
+          setReviews((prev) => prev.filter((r) => r.id !== deletedId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'store_messages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const incoming = normalizeStoreMessageRow(payload.new as Record<string, unknown>);
+          const isNew = !knownMessageIdsRef.current.has(incoming.id);
+          knownMessageIdsRef.current.add(incoming.id);
+          setMessages((prev) =>
+            prev.some((m) => m.id === incoming.id) ? prev : [incoming, ...prev]
+          );
+
+          if (isNew && incoming.sender_type === 'customer') {
+            emitLiveAlert(
+              'new_messages',
+              lang === 'bn'
+                ? `নতুন মেসেজ — ${incoming.customer_name}`
+                : `New Message — ${incoming.customer_name}`,
+              incoming.message.slice(0, 80),
+              { id: `msg-in-${incoming.id}` }
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'store_messages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updatedMsg = normalizeStoreMessageRow(payload.new as Record<string, unknown>);
+          setMessages((prev) =>
+            prev.map((m) => (m.id === updatedMsg.id ? updatedMsg : m))
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'store_messages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          knownMessageIdsRef.current.delete(deletedId);
+          setMessages((prev) => prev.filter((m) => m.id !== deletedId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'stores',
+          filter: `id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updatedStore = normalizeStoreRow(payload.new as Record<string, unknown>);
+          setStore((prev) => (prev && prev.id === updatedStore.id ? updatedStore : prev));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
           event: 'INSERT',
           schema: 'public',
           table: 'notifications',
@@ -416,21 +551,66 @@ export default function App() {
       )
       .subscribe();
 
-    // Gentle polling fallback (25s) so live alerts work even if WebSockets are blocked
+    // Gentle polling fallback (25s) so live alerts & bidirectional sync work even if WebSockets are blocked
     const pollInterval = window.setInterval(async () => {
       try {
-        const latestOrders = await fetchStoreOrders(storeId);
-        const brandNewOrders = latestOrders.filter((o) => !knownOrderIdsRef.current.has(o.id));
-        if (brandNewOrders.length > 0) {
-          brandNewOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
+        const [ordersRes, reviewsRes, messagesRes] = await Promise.allSettled([
+          fetchStoreOrders(storeId),
+          fetchStoreReviews(storeId),
+          fetchStoreMessages(storeId),
+        ]);
+
+        if (ordersRes.status === 'fulfilled') {
+          const latestOrders = ordersRes.value;
+          const brandNewOrders = latestOrders.filter((o) => !knownOrderIdsRef.current.has(o.id));
+          if (brandNewOrders.length > 0) {
+            brandNewOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
+            const newest = brandNewOrders[0];
+            emitLiveAlert(
+              'new_orders',
+              lang === 'bn' ? `নতুন অর্ডার — ${storeName}` : `New Order — ${storeName}`,
+              `${newest.customer_name} · ${formatTaka(newest.total_amount, lang)}`,
+              { id: `order-poll-${newest.id}` }
+            );
+          }
           setOrders(latestOrders);
-          const newest = brandNewOrders[0];
-          emitLiveAlert(
-            'new_orders',
-            lang === 'bn' ? `নতুন অর্ডার — ${storeName}` : `New Order — ${storeName}`,
-            `${newest.customer_name} · ${formatTaka(newest.total_amount, lang)}`,
-            { id: `order-poll-${newest.id}` }
+        }
+
+        if (reviewsRes.status === 'fulfilled') {
+          const latestReviews = reviewsRes.value;
+          const brandNewReviews = latestReviews.filter((r) => !knownReviewIdsRef.current.has(r.id));
+          if (brandNewReviews.length > 0) {
+            brandNewReviews.forEach((r) => knownReviewIdsRef.current.add(r.id));
+            const newest = brandNewReviews[0];
+            emitLiveAlert(
+              'new_reviews',
+              lang === 'bn' ? 'নতুন কাস্টমার রিভিউ' : 'New Customer Review',
+              `${newest.customer_name} (${newest.rating}★): ${newest.comment.slice(0, 60)}`,
+              { id: `review-poll-${newest.id}` }
+            );
+          }
+          setReviews(latestReviews);
+        }
+
+        if (messagesRes.status === 'fulfilled') {
+          const { messages: latestMessages, tableMissing } = messagesRes.value;
+          setMessagesTableMissing(tableMissing);
+          const brandNewCustomerMessages = latestMessages.filter(
+            (m) => !knownMessageIdsRef.current.has(m.id) && m.sender_type === 'customer'
           );
+          latestMessages.forEach((m) => knownMessageIdsRef.current.add(m.id));
+          if (brandNewCustomerMessages.length > 0) {
+            const newest = brandNewCustomerMessages[0];
+            emitLiveAlert(
+              'new_messages',
+              lang === 'bn'
+                ? `নতুন মেসেজ — ${newest.customer_name}`
+                : `New Message — ${newest.customer_name}`,
+              newest.message.slice(0, 80),
+              { id: `msg-poll-${newest.id}` }
+            );
+          }
+          setMessages(latestMessages);
         }
       } catch {
         // Silent fallback
@@ -738,6 +918,9 @@ export default function App() {
   }
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending_12h').length;
+  const unreadMessagesCount = messages.filter(
+    (m) => m.sender_type === 'customer' && !m.is_read && !m.seller_reply
+  ).length;
   const hasDemoData = hasAnyDemoRecords(store.id, products, orders, reviews);
 
   return (
@@ -754,6 +937,7 @@ export default function App() {
         onLoadDemoData={handleLoadDemoData}
         onRequestClearDemoData={() => setClearDemoConfirmOpen(true)}
         pendingOrdersCount={pendingOrdersCount}
+        unreadMessagesCount={unreadMessagesCount}
         notifications={notifications}
         onSelectSection={handleSelectSection}
         onOpenNotifications={handleOpenNotifications}
@@ -810,6 +994,23 @@ export default function App() {
           />
         )}
 
+        {activeSection === 'messages' && (
+          <MessagesView
+            store={store}
+            lang={lang}
+            messages={messages}
+            loading={dataLoading}
+            tableMissing={messagesTableMissing}
+            onMessagesChange={setMessages}
+            onRefresh={async () => {
+              const { messages: refreshed, tableMissing } = await fetchStoreMessages(store.id);
+              setMessages(refreshed);
+              setMessagesTableMissing(tableMissing);
+              knownMessageIdsRef.current = new Set(refreshed.map((m) => m.id));
+            }}
+          />
+        )}
+
         {activeSection === 'design' && (
           <DesignView
             store={store}
@@ -855,6 +1056,7 @@ export default function App() {
             store={store}
             lang={lang}
             orders={orders}
+            reviews={reviews}
             onStoreUpdated={(updated) => setStore(updated)}
           />
         )}

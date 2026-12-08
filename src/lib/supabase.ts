@@ -1,13 +1,19 @@
 import { createClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PAYMENT_CONFIG,
+  normalizeOrderStatus,
   NotificationRecord,
   OrderItem,
   OrderRecord,
   OrderStatus,
   ProductRecord,
   ReviewRecord,
+  StoreCustomerAddress,
+  StoreCustomerRecord,
+  StoreMessageRecord,
+  StorePromoCodeEntry,
   StoreRecord,
+  StoreThemeId,
 } from '../types/vexiso';
 
 // Directly initialized per project specification
@@ -45,6 +51,57 @@ function extractMissingColumn(error: { code?: string; message?: string } | null)
   return null;
 }
 
+function parsePromoCodesColumn(raw: unknown): StorePromoCodeEntry[] | null {
+  if (!raw) return null;
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  return list
+    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+    .map((x) => ({
+      code: String(x.code || '').trim().toUpperCase(),
+      discount_type: (x.discount_type === 'percentage' ? 'percentage' : 'fixed') as
+        | 'fixed'
+        | 'percentage',
+      discount_value: Number(x.discount_value || 0),
+      min_order: Math.max(0, Number(x.min_order ?? 0)),
+      active: x.active !== false,
+    }))
+    .filter((x) => Boolean(x.code));
+}
+
+export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
+  const row = raw as unknown as StoreRecord;
+  const resolvedTheme = (row.theme_id || row.theme || 'daraz_modern_v1') as StoreThemeId;
+  const promoCodes = parsePromoCodesColumn(row.promo_codes);
+  return {
+    ...row,
+    theme: resolvedTheme,
+    theme_id: resolvedTheme,
+    promo_codes: promoCodes ?? row.promo_codes ?? null,
+  };
+}
+
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    /relation .* does not exist|could not find the table/i.test(error.message || '')
+  );
+}
+
 /**
  * Resolves the seller's store row strictly isolated to the authenticated user.
  */
@@ -56,7 +113,7 @@ export async function fetchSellerStore(userId: string): Promise<StoreRecord | nu
     .maybeSingle();
 
   if (!byOwner.error) {
-    return (byOwner.data as StoreRecord) ?? null;
+    return byOwner.data ? normalizeStoreRow(byOwner.data as Record<string, unknown>) : null;
   }
 
   if (byOwner.error.code === '42703' || /owner_id/i.test(byOwner.error.message)) {
@@ -67,7 +124,7 @@ export async function fetchSellerStore(userId: string): Promise<StoreRecord | nu
       .maybeSingle();
 
     if (byUser.error) throw byUser.error;
-    return (byUser.data as StoreRecord) ?? null;
+    return byUser.data ? normalizeStoreRow(byUser.data as Record<string, unknown>) : null;
   }
 
   throw byOwner.error;
@@ -94,20 +151,22 @@ export async function createSellerStore(input: CreateStoreInput): Promise<StoreR
     terms_accepted: input.termsAccepted,
     primary_color: '#0F766E',
     theme: 'daraz_modern_v1',
+    theme_id: 'daraz_modern_v1',
     delivery_inside_dhaka: 60,
     delivery_outside_dhaka: 120,
     payment_config: DEFAULT_PAYMENT_CONFIG,
+    promo_codes: [],
   };
 
   let payload: Record<string, unknown> = { ...basePayload, owner_id: input.userId };
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 15; attempt++) {
     const { data, error } = await supabase
       .from('stores')
       .insert(payload)
       .select()
       .single();
 
-    if (!error) return data as StoreRecord;
+    if (!error) return normalizeStoreRow(data as Record<string, unknown>);
 
     const missing = extractMissingColumn(error);
     if (missing === 'owner_id') {
@@ -133,7 +192,7 @@ export async function updateSellerStore(
 ): Promise<StoreRecord> {
   let payload: Record<string, unknown> = { ...patch };
 
-  for (let attempt = 0; attempt < 22; attempt++) {
+  for (let attempt = 0; attempt < 26; attempt++) {
     const { data, error } = await supabase
       .from('stores')
       .update(payload)
@@ -141,7 +200,7 @@ export async function updateSellerStore(
       .select()
       .single();
 
-    if (!error) return data as StoreRecord;
+    if (!error) return normalizeStoreRow(data as Record<string, unknown>);
 
     const missing = extractMissingColumn(error);
     if (missing && missing in payload) {
@@ -238,6 +297,8 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
     discount_amount: discountAmount,
     grand_total: grandTotal,
     total_amount: grandTotal,
+    status: normalizeOrderStatus(row.status),
+    created_at: row.created_at || new Date().toISOString(),
   };
 }
 
@@ -563,19 +624,32 @@ export async function saveSellerReviewReply(
   reviewId: string,
   replyText: string
 ): Promise<ReviewRecord> {
-  const { data, error } = await supabase
-    .from('reviews')
-    .update({
-      seller_reply: replyText.trim(),
-      seller_reply_date: new Date().toISOString(),
-    })
-    .eq('id', reviewId)
-    .eq('store_id', storeId)
-    .select()
-    .single();
+  let payload: Record<string, unknown> = {
+    seller_reply: replyText.trim(),
+    seller_reply_date: new Date().toISOString(),
+  };
 
-  if (error) throw error;
-  return data as ReviewRecord;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data, error } = await supabase
+      .from('reviews')
+      .update(payload)
+      .eq('id', reviewId)
+      .eq('store_id', storeId)
+      .select()
+      .single();
+
+    if (!error) return data as ReviewRecord;
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not save review reply.');
 }
 
 export async function deleteStoreReview(storeId: string, reviewId: string): Promise<void> {
@@ -629,4 +703,339 @@ export async function deleteStoreNotifications(
     .in('id', dbIds);
 
   if (error) throw error;
+}
+
+// ============================================================================
+// STORE MESSAGES (Real-time bidirectional Customer <-> Seller sync)
+// ============================================================================
+
+export function normalizeStoreMessageRow(raw: Record<string, unknown>): StoreMessageRecord {
+  const rawSender = String(
+    raw.sender_type ?? raw.sender ?? raw.direction ?? raw.role ?? ''
+  )
+    .trim()
+    .toLowerCase();
+  const isSeller =
+    raw.is_from_seller === true ||
+    rawSender === 'seller' ||
+    rawSender === 'admin' ||
+    rawSender === 'merchant' ||
+    rawSender === 'store' ||
+    rawSender === 'outbound';
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    customer_id: raw.customer_id ? String(raw.customer_id) : null,
+    customer_name:
+      String(raw.customer_name || raw.sender_name || raw.name || '').trim() || 'Customer',
+    customer_phone:
+      raw.customer_phone || raw.phone || raw.sender_phone
+        ? String(raw.customer_phone || raw.phone || raw.sender_phone)
+        : null,
+    customer_email:
+      raw.customer_email || raw.email ? String(raw.customer_email || raw.email) : null,
+    subject: raw.subject ? String(raw.subject) : null,
+    message: String(raw.message ?? raw.body ?? raw.content ?? raw.text ?? '').trim(),
+    sender_type: isSeller ? 'seller' : 'customer',
+    seller_reply:
+      raw.seller_reply || raw.reply ? String(raw.seller_reply || raw.reply) : null,
+    seller_reply_at:
+      raw.seller_reply_at || raw.replied_at
+        ? String(raw.seller_reply_at || raw.replied_at)
+        : null,
+    is_read: Boolean(raw.is_read ?? raw.read ?? isSeller),
+    product_id: raw.product_id ? String(raw.product_id) : null,
+    product_title: raw.product_title ? String(raw.product_title) : null,
+    order_id: raw.order_id ? String(raw.order_id) : null,
+    created_at: String(raw.created_at || new Date().toISOString()),
+    has_seller_reply_col: 'seller_reply' in raw,
+    has_sender_type_col:
+      'sender_type' in raw || 'sender' in raw || 'is_from_seller' in raw || 'direction' in raw,
+  };
+}
+
+export async function fetchStoreMessages(
+  storeId: string
+): Promise<{ messages: StoreMessageRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('store_messages')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { messages: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    messages: ((data as Record<string, unknown>[]) ?? []).map(normalizeStoreMessageRow),
+    tableMissing: false,
+  };
+}
+
+export async function markStoreMessageRead(storeId: string, messageId: string): Promise<void> {
+  const { error } = await supabase
+    .from('store_messages')
+    .update({ is_read: true })
+    .eq('id', messageId)
+    .eq('store_id', storeId);
+
+  if (error && !isMissingTableError(error) && !extractMissingColumn(error)) {
+    throw error;
+  }
+}
+
+export async function sendSellerMessageReply(
+  storeId: string,
+  targetMessage: StoreMessageRecord,
+  replyText: string
+): Promise<{ mode: 'updated' | 'inserted'; record: StoreMessageRecord }> {
+  const cleanReply = replyText.trim();
+  const nowIso = new Date().toISOString();
+
+  // If the schema uses single-row inquiry with seller_reply column and no sender_type column, update inline
+  if (targetMessage.has_seller_reply_col && !targetMessage.has_sender_type_col) {
+    let updatePayload: Record<string, unknown> = {
+      seller_reply: cleanReply,
+      seller_reply_at: nowIso,
+      is_read: true,
+    };
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data, error } = await supabase
+        .from('store_messages')
+        .update(updatePayload)
+        .eq('id', targetMessage.id)
+        .eq('store_id', storeId)
+        .select()
+        .single();
+
+      if (!error) {
+        return {
+          mode: 'updated',
+          record: normalizeStoreMessageRow(data as Record<string, unknown>),
+        };
+      }
+      const missing = extractMissingColumn(error);
+      if (missing && missing in updatePayload) {
+        const next = { ...updatePayload };
+        delete next[missing];
+        updatePayload = next;
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  // Otherwise insert a seller message row (and gracefully fall back to updating seller_reply if schema is single-row)
+  let insertPayload: Record<string, unknown> = {
+    store_id: storeId,
+    customer_id: targetMessage.customer_id ?? null,
+    customer_name: targetMessage.customer_name,
+    customer_phone: targetMessage.customer_phone ?? null,
+    customer_email: targetMessage.customer_email ?? null,
+    subject: targetMessage.subject ?? null,
+    message: cleanReply,
+    body: cleanReply,
+    sender_type: 'seller',
+    sender: 'seller',
+    is_from_seller: true,
+    is_read: true,
+    product_id: targetMessage.product_id ?? null,
+    product_title: targetMessage.product_title ?? null,
+    order_id: targetMessage.order_id ?? null,
+  };
+
+  let shouldFallbackToInlineUpdate = false;
+
+  for (let attempt = 0; attempt < 18; attempt++) {
+    if (
+      !('sender_type' in insertPayload) &&
+      !('sender' in insertPayload) &&
+      !('is_from_seller' in insertPayload)
+    ) {
+      shouldFallbackToInlineUpdate = true;
+      break;
+    }
+
+    const { data, error } = await supabase
+      .from('store_messages')
+      .insert(insertPayload)
+      .select()
+      .single();
+
+    if (!error) {
+      if (!targetMessage.is_read) {
+        markStoreMessageRead(storeId, targetMessage.id).catch(() => {});
+      }
+      return {
+        mode: 'inserted',
+        record: normalizeStoreMessageRow(data as Record<string, unknown>),
+      };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (!missing) throw error;
+
+    if (missing === 'message' && 'body' in insertPayload) {
+      const next = { ...insertPayload };
+      delete next.message;
+      insertPayload = next;
+      continue;
+    }
+    if (missing === 'body' && 'message' in insertPayload) {
+      const next = { ...insertPayload };
+      delete next.body;
+      insertPayload = next;
+      continue;
+    }
+    if (missing in insertPayload) {
+      const next = { ...insertPayload };
+      delete next[missing];
+      insertPayload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  if (shouldFallbackToInlineUpdate) {
+    let fallbackPayload: Record<string, unknown> = {
+      seller_reply: cleanReply,
+      seller_reply_at: nowIso,
+      is_read: true,
+    };
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data, error } = await supabase
+        .from('store_messages')
+        .update(fallbackPayload)
+        .eq('id', targetMessage.id)
+        .eq('store_id', storeId)
+        .select()
+        .single();
+      if (!error) {
+        return {
+          mode: 'updated',
+          record: normalizeStoreMessageRow(data as Record<string, unknown>),
+        };
+      }
+      const missing = extractMissingColumn(error);
+      if (missing && missing in fallbackPayload) {
+        const next = { ...fallbackPayload };
+        delete next[missing];
+        fallbackPayload = next;
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new Error('Could not send reply.');
+}
+
+// ============================================================================
+// PRIVACY-SAFE CUSTOMERS DIRECTORY (`store_customers`)
+// Strict privacy: NEVER uses select('*') and NEVER fetches or returns
+// passwords, OTPs, verification codes, or auth tokens.
+// ============================================================================
+
+const SAFE_CUSTOMER_SELECT_COLUMNS = [
+  'id',
+  'store_id',
+  'full_name',
+  'name',
+  'phone',
+  'customer_phone',
+  'email',
+  'district',
+  'address',
+  'saved_addresses',
+  'created_at',
+] as const;
+
+function normalizeSavedAddresses(raw: unknown): Array<string | StoreCustomerAddress> {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        if (trimmed) list = [trimmed];
+      }
+    } else if (trimmed) {
+      list = [trimmed];
+    }
+  } else if (typeof raw === 'object') {
+    list = [raw];
+  }
+
+  return list.filter(
+    (entry): entry is string | StoreCustomerAddress =>
+      (typeof entry === 'string' && entry.trim().length > 0) ||
+      (Boolean(entry) && typeof entry === 'object')
+  );
+}
+
+function normalizeCustomerRow(raw: Record<string, unknown>): StoreCustomerRecord {
+  const fullName = String(raw.full_name || raw.name || '').trim() || 'Customer';
+  const phone = String(raw.phone || raw.customer_phone || '').trim();
+  const savedAddresses = normalizeSavedAddresses(raw.saved_addresses);
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    full_name: fullName,
+    phone,
+    email: raw.email ? String(raw.email).trim() : null,
+    district: raw.district ? String(raw.district).trim() : null,
+    address: raw.address ? String(raw.address).trim() : null,
+    saved_addresses: savedAddresses,
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchStoreCustomers(
+  storeId: string
+): Promise<{ customers: StoreCustomerRecord[]; tableMissing: boolean }> {
+  let columns: string[] = [...SAFE_CUSTOMER_SELECT_COLUMNS];
+
+  for (let attempt = 0; attempt < SAFE_CUSTOMER_SELECT_COLUMNS.length; attempt++) {
+    if (columns.length === 0) break;
+    const { data, error } = await supabase
+      .from('store_customers')
+      .select(columns.join(', '))
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false });
+
+    if (!error) {
+      const rows = (data as unknown as Record<string, unknown>[]) ?? [];
+      return {
+        customers: rows.map(normalizeCustomerRow),
+        tableMissing: false,
+      };
+    }
+
+    if (isMissingTableError(error)) {
+      return { customers: [], tableMissing: true };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing && columns.includes(missing)) {
+      columns = columns.filter((col) => col !== missing);
+      continue;
+    }
+
+    throw error;
+  }
+
+  return { customers: [], tableMissing: false };
 }

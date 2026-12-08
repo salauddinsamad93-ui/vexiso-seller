@@ -25,6 +25,7 @@ import {
   ORDER_STATUS_META,
 } from '../lib/i18n';
 import { getContrastTextColor } from '../lib/colorUtils';
+import { formatStoreSubdomain } from '../lib/storeUrl';
 import { deleteStoreOrder, formatSupabaseError, updateOrderStatus } from '../lib/supabase';
 import { Language, OrderRecord, OrderStatus, StoreRecord } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -720,7 +721,7 @@ export function OrdersView({
                       </p>
                       {store?.subdomain && (
                         <p className="text-xs font-mono text-slate-500">
-                          {store.custom_domain || `${store.subdomain}.vexiso.com`}
+                          {store.custom_domain || formatStoreSubdomain(store.subdomain, store.name)}
                         </p>
                       )}
                       {store?.whatsapp_number && (
