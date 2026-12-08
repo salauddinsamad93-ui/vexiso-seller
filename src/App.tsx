@@ -6,7 +6,6 @@ import { AuthScreen } from './components/AuthScreen';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DashboardView } from './components/DashboardView';
 import { DesignView } from './components/DesignView';
-import { LiveStorefront } from './components/LiveStorefront';
 import {
   BlockListView,
   CouponsView,
@@ -18,7 +17,6 @@ import { OnboardingWizard } from './components/OnboardingWizard';
 import { OrdersView } from './components/OrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { ProductsView } from './components/ProductsView';
-import { PublicStorefrontShell } from './components/PublicStorefrontShell';
 import { ReviewsView } from './components/ReviewsView';
 import {
   clearStoreDemoData,
@@ -26,7 +24,6 @@ import {
   seedStoreDemoData,
 } from './lib/demoData';
 import { formatTaka, serializeStoreCategories } from './lib/i18n';
-import { detectPublicStorefrontRoute } from './lib/storeUrl';
 import {
   BrowserNotificationState,
   getBrowserNotificationState,
@@ -75,40 +72,6 @@ export default function App() {
     }
   });
 
-  const handleToggleLang = () => {
-    setLang((prev) => {
-      const next = prev === 'en' ? 'bn' : 'en';
-      try {
-        localStorage.setItem('vexiso_lang', next);
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  };
-
-  const publicRoute = detectPublicStorefrontRoute();
-  if (publicRoute.isPublicStorefront) {
-    return (
-      <PublicStorefrontShell
-        route={publicRoute}
-        lang={lang}
-        onToggleLang={handleToggleLang}
-      />
-    );
-  }
-
-  return <SellerAdminApp lang={lang} onToggleLang={handleToggleLang} />;
-}
-
-function SellerAdminApp({
-  lang,
-  onToggleLang: handleToggleLang,
-}: {
-  lang: Language;
-  onToggleLang: () => void;
-}) {
-
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -119,7 +82,6 @@ function SellerAdminApp({
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
   const [sectionHistory, setSectionHistory] = useState<AdminSection[]>([]);
   const [notifInitialTab, setNotifInitialTab] = useState<'alerts' | 'settings'>('alerts');
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -153,7 +115,17 @@ function SellerAdminApp({
     }
   }, [store?.id]);
 
-  // Language toggle is provided via props from App wrapper
+  const handleToggleLang = () => {
+    setLang((prev) => {
+      const next = prev === 'en' ? 'bn' : 'en';
+      try {
+        localStorage.setItem('vexiso_lang', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const handleSelectSection = useCallback(
     (next: AdminSection) => {
@@ -563,48 +535,6 @@ function SellerAdminApp({
     setProducts(nextProducts);
   };
 
-  const handleStorefrontOrderPlaced = (newOrder: OrderRecord) => {
-    const isNew = !knownOrderIdsRef.current.has(newOrder.id);
-    knownOrderIdsRef.current.add(newOrder.id);
-    setOrders((prev) => (prev.some((o) => o.id === newOrder.id) ? prev : [newOrder, ...prev]));
-    if (isNew && store) {
-      emitLiveAlert(
-        'new_orders',
-        lang === 'bn' ? `নতুন অর্ডার — ${store.name}` : `New Order — ${store.name}`,
-        `${newOrder.customer_name} · ${formatTaka(newOrder.total_amount, lang)}`,
-        { id: `order-in-${newOrder.id}` }
-      );
-    }
-  };
-
-  const handleStorefrontOrderUpdated = (updated: OrderRecord) => {
-    setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
-    if (updated.status === 'cancelled' || updated.status === 'returned') {
-      emitLiveAlert(
-        'cancellations_returns',
-        lang === 'bn' ? 'অর্ডার বাতিল হয়েছে' : 'Order Cancelled',
-        `#${updated.order_number || updated.id.slice(0, 8)} · ${updated.customer_name}`,
-        { id: `order-upd-${updated.id}-${updated.status}` }
-      );
-    }
-  };
-
-  const handleStorefrontReviewCreated = (newReview: ReviewRecord) => {
-    const isNew = !knownReviewIdsRef.current.has(newReview.id);
-    knownReviewIdsRef.current.add(newReview.id);
-    setReviews((prev) =>
-      prev.some((r) => r.id === newReview.id) ? prev : [newReview, ...prev]
-    );
-    if (isNew) {
-      emitLiveAlert(
-        'new_reviews',
-        lang === 'bn' ? 'নতুন কাস্টমার রিভিউ' : 'New Customer Review',
-        `${newReview.customer_name} (${newReview.rating}★): ${newReview.comment.slice(0, 60)}`,
-        { id: `review-in-${newReview.id}` }
-      );
-    }
-  };
-
   const handleSignOut = async () => {
     await supabase.auth.signOut();
   };
@@ -810,27 +740,6 @@ function SellerAdminApp({
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending_12h').length;
   const hasDemoData = hasAnyDemoRecords(store.id, products, orders, reviews);
 
-  // Full Live Customer Storefront view
-  if (previewOpen) {
-    return (
-      <>
-        {toastNode}
-        <LiveStorefront
-          store={store}
-          products={products}
-          orders={orders}
-          reviews={reviews}
-          lang={lang}
-          onToggleLang={handleToggleLang}
-          onBackToAdmin={() => setPreviewOpen(false)}
-          onOrderPlaced={handleStorefrontOrderPlaced}
-          onOrderUpdated={handleStorefrontOrderUpdated}
-          onReviewCreated={handleStorefrontReviewCreated}
-        />
-      </>
-    );
-  }
-
   return (
     <>
       {toastNode}
@@ -849,7 +758,6 @@ function SellerAdminApp({
         onSelectSection={handleSelectSection}
         onOpenNotifications={handleOpenNotifications}
         onToggleLang={handleToggleLang}
-        onOpenStorePreview={() => setPreviewOpen(true)}
         onSignOut={handleSignOut}
       >
         {activeSection === 'dashboard' && (
@@ -860,7 +768,6 @@ function SellerAdminApp({
             orders={orders}
             loading={dataLoading}
             onNavigate={handleSelectSection}
-            onOpenStorePreview={() => setPreviewOpen(true)}
             onDeleteOrder={handleDeleteOrder}
             onDeleteProduct={handleDeleteProduct}
           />
