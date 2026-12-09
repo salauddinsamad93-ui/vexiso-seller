@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Ban,
   Calendar,
   Check,
@@ -24,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { formatDateTime, formatTaka, ORDER_STATUS_META } from '../lib/i18n';
 import {
   fetchStoreCustomers,
@@ -432,9 +434,12 @@ export function CustomersView({
   const [tableMissing, setTableMissing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const { stepBack } = useBackNav();
   const [search, setSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [blockingPhone, setBlockingPhone] = useState<string | null>(null);
+
+  useBackLayer(Boolean(selectedCustomerId), () => setSelectedCustomerId(null));
 
   const loadCustomers = useCallback(
     async (silent = false) => {
@@ -807,24 +812,36 @@ export function CustomersView({
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
-              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-                <div className="min-w-0">
-                  <h2 className="font-display text-lg font-bold text-slate-900 truncate">
-                    {customer.full_name}
-                  </h2>
-                  <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap tabular-nums mt-0.5">
-                    <span>
-                      {lang === 'bn' ? 'যোগদান:' : 'Joined'} {formatDateTime(customer.created_at, lang)}
-                    </span>
-                    {isBlocked && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-semibold text-rose-600">
-                          {lang === 'bn' ? 'ব্লকড নম্বর' : 'Blocked'}
-                        </span>
-                      </>
-                    )}
-                  </p>
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!stepBack()) setSelectedCustomerId(null);
+                    }}
+                    aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
+                    className="min-w-[36px] min-h-[36px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-lg font-bold text-slate-900 truncate">
+                      {customer.full_name}
+                    </h2>
+                    <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap tabular-nums mt-0.5">
+                      <span>
+                        {lang === 'bn' ? 'যোগদান:' : 'Joined'} {formatDateTime(customer.created_at, lang)}
+                      </span>
+                      {isBlocked && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-rose-600">
+                            {lang === 'bn' ? 'ব্লকড নম্বর' : 'Blocked'}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">

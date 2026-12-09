@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatDateTime, formatTaka, getCategoryLabel, ORDER_STATUS_META } from '../lib/i18n';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import {
   KpiReportType,
   Language,
@@ -54,55 +55,81 @@ const REPORT_META: Record<
   }
 > = {
   todays_orders: {
-    en: 'Orders Analytics',
-    bn: 'অর্ডার অ্যানালিটিক্স',
-    subtitleEn: 'Orders across your selected dates',
-    subtitleBn: 'নির্বাচিত তারিখের অর্ডার সংখ্যা',
+    en: "Today's & Daily Orders",
+    bn: 'আজকের ও দৈনিক অর্ডার',
+    subtitleEn: 'Orders placed across your selected dates',
+    subtitleBn: 'নির্বাচিত তারিখের মোট অর্ডারের হিসাব',
     strokeColor: '#4F46E5',
     icon: ShoppingBag,
   },
   pending_12h: {
-    en: 'Pending Orders (12h)',
-    bn: 'পেন্ডিং অর্ডার (১২ ঘন্টা)',
-    subtitleEn: 'Orders awaiting confirmation',
-    subtitleBn: 'কনফার্মের জন্য অপেক্ষমাণ অর্ডার',
+    en: 'Pending Orders',
+    bn: 'পেন্ডিং অর্ডার',
+    subtitleEn: 'Orders waiting for your confirmation',
+    subtitleBn: 'কনফার্ম করার জন্য অপেক্ষমাণ অর্ডার',
     strokeColor: '#D97706',
     icon: Clock,
   },
   revenue: {
-    en: 'Revenue Analytics (৳)',
-    bn: 'মোট আয় অ্যানালিটিক্স (৳)',
-    subtitleEn: 'Active sales revenue in range',
-    subtitleBn: 'বাতিল বাদে মোট বিক্রয় আয়',
+    en: 'Total Sales & Profit (৳)',
+    bn: 'মোট বিক্রি ও লাভের হিসাব (৳)',
+    subtitleEn: 'Total sales, product cost, and actual net profit',
+    subtitleBn: 'মোট বিক্রি, প্রোডাক্ট খরচ ও সব বাদে নিট লাভ',
     strokeColor: '#059669',
     icon: DollarSign,
   },
   profit: {
-    en: 'Estimated Profit (৳)',
-    bn: 'আনুমানিক লাভ (৳)',
-    subtitleEn: 'Profit from your private cost prices',
-    subtitleBn: 'কেনা দাম অনুযায়ী আনুমানিক লাভ',
+    en: 'Net Profit & Product Cost (৳)',
+    bn: 'নিট লাভ ও প্রোডাক্ট খরচ (৳)',
+    subtitleEn: 'Actual Net Profit = Total Sales − Product Cost − Discounts',
+    subtitleBn: 'নিট লাভ = মোট বিক্রি − প্রোডাক্ট খরচ − ডিসকাউন্ট',
     strokeColor: '#7C3AED',
     icon: TrendingUp,
   },
   fulfillment: {
-    en: 'Delivered vs Cancelled',
-    bn: 'ডেলিভারি বনাম বাতিল',
-    subtitleEn: 'Completed deliveries vs cancellations',
-    subtitleBn: 'সফল ডেলিভারি বনাম বাতিল/রিটার্ন',
+    en: 'Delivered & Cancelled',
+    bn: 'ডেলিভারি ও বাতিল',
+    subtitleEn: 'Delivered orders vs cancelled or returned',
+    subtitleBn: 'সফল ডেলিভারি বনাম বাতিল/রিটার্ন অর্ডার',
     strokeColor: '#10B981',
     secondaryStrokeColor: '#E11D48',
     icon: CheckCircle2,
   },
   inventory: {
     en: 'Products & Stock',
-    bn: 'পণ্য ও স্টক রিপোর্ট',
-    subtitleEn: 'Products added and low-stock items',
-    subtitleBn: 'যোগ করা পণ্য এবং কম স্টকের তালিকা',
+    bn: 'পণ্য ও স্টক',
+    subtitleEn: 'Products and remaining stock units',
+    subtitleBn: 'দোকানের পণ্য ও অবশিষ্ট স্টকের তালিকা',
     strokeColor: '#0891B2',
     icon: Package,
   },
 };
+
+export function estimateOrderSales(order: OrderRecord): number {
+  if (order.status === 'cancelled' || order.status === 'returned') return 0;
+  const items = Array.isArray(order.items) ? order.items : [];
+  if (items.length > 0) {
+    return Math.round(
+      items.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1), 0)
+    );
+  }
+  if (typeof order.subtotal === 'number' && order.subtotal > 0) {
+    return Math.round(order.subtotal);
+  }
+  return Math.round(
+    Math.max(
+      0,
+      Number(order.total_amount || 0) -
+        Number(order.delivery_charge || 0) +
+        Number(order.discount_amount || 0)
+    )
+  );
+}
+
+export function estimateOrderDiscount(order: OrderRecord): number {
+  if (order.status === 'cancelled' || order.status === 'returned') return 0;
+  return Math.round(Math.max(0, Number(order.discount_amount || 0)));
+}
 
 export function estimateOrderCost(
   order: OrderRecord,
@@ -111,9 +138,7 @@ export function estimateOrderCost(
   if (order.status === 'cancelled' || order.status === 'returned') return 0;
   const items = Array.isArray(order.items) ? order.items : [];
   if (items.length === 0) {
-    return Math.round(
-      Math.max(0, Number(order.total_amount || 0) - Number(order.delivery_charge || 0)) * 0.75
-    );
+    return Math.round(estimateOrderSales(order) * 0.75);
   }
   let cost = 0;
   for (const item of items) {
@@ -124,7 +149,11 @@ export function estimateOrderCost(
       );
     const qty = Number(item.quantity || 1);
     const sellPrice = Number(item.price || matched?.selling_price || 0);
-    if (matched?.buying_price != null && Number.isFinite(Number(matched.buying_price)) && Number(matched.buying_price) >= 0) {
+    if (
+      matched?.buying_price != null &&
+      Number.isFinite(Number(matched.buying_price)) &&
+      Number(matched.buying_price) >= 0
+    ) {
       cost += Number(matched.buying_price) * qty;
     } else {
       cost += sellPrice * qty * 0.75;
@@ -138,28 +167,9 @@ export function estimateOrderProfit(
   productMap: Map<string, ProductRecord>
 ): number {
   if (order.status === 'cancelled' || order.status === 'returned') return 0;
-  const items = Array.isArray(order.items) ? order.items : [];
-  if (items.length === 0) {
-    return Math.round(
-      Math.max(0, Number(order.total_amount || 0) - Number(order.delivery_charge || 0)) * 0.25
-    );
-  }
-  let profit = 0;
-  for (const item of items) {
-    const matched =
-      (item.product_id && productMap.get(item.product_id)) ||
-      Array.from(productMap.values()).find(
-        (p) => p.title.toLowerCase() === (item.title || '').toLowerCase()
-      );
-    const qty = Number(item.quantity || 1);
-    const sellPrice = Number(item.price || matched?.selling_price || 0);
-    if (matched?.buying_price != null && Number.isFinite(Number(matched.buying_price)) && Number(matched.buying_price) >= 0) {
-      profit += (sellPrice - Number(matched.buying_price)) * qty;
-    } else {
-      profit += sellPrice * qty * 0.25;
-    }
-  }
-  return Math.round(profit - Number(order.discount_amount || 0));
+  return Math.round(
+    estimateOrderSales(order) - estimateOrderCost(order, productMap) - estimateOrderDiscount(order)
+  );
 }
 
 function toInputDateString(date: Date): string {
@@ -257,6 +267,9 @@ export function AnalyticsReportModal({
     label: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const { stepBack } = useBackNav();
+  useBackLayer(Boolean(confirmTarget), () => setConfirmTarget(null));
 
   const meta = REPORT_META[reportType];
   const HeaderIcon = meta.icon;
@@ -402,12 +415,22 @@ export function AnalyticsReportModal({
       return points;
     }
 
+    if (reportType === 'revenue') {
+      for (const o of filteredOrders) {
+        const idx = resolveIdx(o.created_at);
+        if (idx >= 0) points[idx].primary += estimateOrderSales(o);
+      }
+      return points.map((pt) => ({
+        ...pt,
+        primary: Math.round(pt.primary),
+        secondary: Math.round(pt.secondary),
+      }));
+    }
+
     for (const o of filteredOrders) {
       const idx = resolveIdx(o.created_at);
       if (idx < 0) continue;
-      if (reportType === 'revenue') {
-        points[idx].primary += Number(o.total_amount || 0);
-      } else if (reportType === 'profit') {
+      if (reportType === 'profit') {
         points[idx].primary += estimateOrderProfit(o, productMap);
       } else if (reportType === 'fulfillment') {
         if (o.status === 'delivered') points[idx].primary += 1;
@@ -443,60 +466,45 @@ export function AnalyticsReportModal({
       ];
     }
 
-    const totalRevenue = filteredOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-    const totalProductSales = filteredOrders.reduce((s, o) => {
-      const items = Array.isArray(o.items) ? o.items : [];
-      if (items.length > 0) {
-        return (
-          s +
-          Math.max(
-            0,
-            items.reduce((acc, it) => acc + Number(it.price || 0) * Number(it.quantity || 1), 0) -
-              Number(o.discount_amount || 0)
-          )
-        );
-      }
-      return s + Math.max(0, Number(o.total_amount || 0) - Number(o.delivery_charge || 0));
-    }, 0);
+    const totalSales = filteredOrders.reduce((s, o) => s + estimateOrderSales(o), 0);
     const totalCost = filteredOrders.reduce(
       (s, o) => s + estimateOrderCost(o, productMap),
       0
     );
-    const totalProfit = filteredOrders.reduce(
-      (s, o) => s + estimateOrderProfit(o, productMap),
+    const totalDiscounts = filteredOrders.reduce(
+      (s, o) => s + estimateOrderDiscount(o),
       0
     );
+    const actualNetProfit = Math.round(totalSales - totalCost - totalDiscounts);
+
     const delivered = filteredOrders.filter((o) => o.status === 'delivered').length;
     const failed = filteredOrders.filter(
       (o) => o.status === 'cancelled' || o.status === 'returned'
     ).length;
-    const peak = chartData.reduce((m, c) => Math.max(m, c.primary), 0);
-    const avgOrderValue =
-      filteredOrders.length > 0 ? Math.round(totalRevenue / filteredOrders.length) : 0;
-    const dailyAvgRevenue = Math.round(totalRevenue / Math.max(1, spanDays));
-    const dailyAvgOrdersRaw = filteredOrders.length / Math.max(1, spanDays);
-    const dailyAvgOrdersLabel =
-      dailyAvgOrdersRaw >= 10 || Number.isInteger(dailyAvgOrdersRaw)
-        ? String(Math.round(dailyAvgOrdersRaw))
-        : dailyAvgOrdersRaw.toFixed(1);
+    const pendingCount = filteredOrders.filter((o) => o.status === 'pending_12h').length;
 
-    if (reportType === 'revenue') {
+    if (reportType === 'revenue' || reportType === 'profit') {
       return [
-        { label: lang === 'bn' ? 'মোট আয়' : 'Total Revenue', value: formatTaka(totalRevenue, lang) },
-        { label: lang === 'bn' ? 'গড় অর্ডার মূল্য' : 'Avg. Order Value', value: formatTaka(avgOrderValue, lang) },
-        { label: lang === 'bn' ? 'দৈনিক গড়' : 'Daily Average', value: formatTaka(dailyAvgRevenue, lang) },
-        { label: lang === 'bn' ? 'সর্বোচ্চ' : 'Peak', value: formatTaka(peak, lang) },
-      ];
-    }
-
-    if (reportType === 'profit') {
-      const marginBase = totalProductSales > 0 ? totalProductSales : totalRevenue;
-      const marginPct = marginBase > 0 ? Math.round((totalProfit / marginBase) * 100) : 0;
-      return [
-        { label: lang === 'bn' ? 'আনুমানিক নিট লাভ' : 'Est. Net Profit', value: formatTaka(totalProfit, lang) },
-        { label: lang === 'bn' ? 'নিট লাভের হার' : 'Net Profit Margin', value: `${marginPct}%` },
-        { label: lang === 'bn' ? 'মোট কেনা খরচ' : 'Total Cost / Investment', value: formatTaka(totalCost, lang) },
-        { label: lang === 'bn' ? 'সর্বোচ্চ লাভ' : 'Peak Profit', value: formatTaka(peak, lang) },
+        {
+          label: lang === 'bn' ? 'মোট বিক্রি (Total Sales)' : 'Total Sales',
+          value: formatTaka(totalSales, lang),
+          tone: 'text-emerald-700',
+        },
+        {
+          label: lang === 'bn' ? 'প্রোডাক্ট খরচ (Product Cost)' : 'Product Cost',
+          value: formatTaka(totalCost, lang),
+          tone: 'text-slate-900',
+        },
+        {
+          label: lang === 'bn' ? 'নিট লাভ (সব বাদে)' : 'Net Profit',
+          value: formatTaka(actualNetProfit, lang),
+          tone: actualNetProfit >= 0 ? 'text-violet-700' : 'text-rose-700',
+        },
+        {
+          label: lang === 'bn' ? 'ডিসকাউন্ট বাদ' : 'Discounts',
+          value: formatTaka(totalDiscounts, lang),
+          tone: 'text-slate-700',
+        },
       ];
     }
 
@@ -504,20 +512,20 @@ export function AnalyticsReportModal({
       const rate =
         delivered + failed > 0 ? Math.round((delivered / (delivered + failed)) * 100) : 0;
       return [
-        { label: lang === 'bn' ? 'ডেলিভারি সম্পন্ন' : 'Delivered', value: String(delivered) },
+        { label: lang === 'bn' ? 'ডেলিভারি হয়েছে' : 'Delivered', value: String(delivered) },
         { label: lang === 'bn' ? 'বাতিল / রিটার্ন' : 'Cancelled', value: String(failed) },
-        { label: lang === 'bn' ? 'সফলতার হার' : 'Success Rate', value: `${rate}%` },
+        { label: lang === 'bn' ? 'সফল ডেলিভারি হার' : 'Success Rate', value: `${rate}%` },
         { label: lang === 'bn' ? 'মোট অর্ডার' : 'Total Closed', value: String(delivered + failed) },
       ];
     }
 
     return [
       { label: lang === 'bn' ? 'মোট অর্ডার' : 'Total Orders', value: String(filteredOrders.length) },
-      { label: lang === 'bn' ? 'গড় অর্ডার মূল্য' : 'Avg. Order Value', value: formatTaka(avgOrderValue, lang) },
-      { label: lang === 'bn' ? 'দৈনিক গড়' : 'Daily Average', value: dailyAvgOrdersLabel },
-      { label: lang === 'bn' ? 'সর্বোচ্চ' : 'Peak', value: String(peak) },
+      { label: lang === 'bn' ? 'পেন্ডিং অর্ডার' : 'Pending', value: String(pendingCount) },
+      { label: lang === 'bn' ? 'মোট বিক্রি' : 'Total Sales', value: formatTaka(totalSales, lang) },
+      { label: lang === 'bn' ? 'নিট লাভ (সব বাদে)' : 'Net Profit', value: formatTaka(actualNetProfit, lang) },
     ];
-  }, [reportType, filteredOrders, filteredProducts, products, productMap, chartData, spanDays, lang]);
+  }, [reportType, filteredOrders, filteredProducts, products, productMap, lang]);
 
   if (!open) return null;
 
@@ -557,7 +565,9 @@ export function AnalyticsReportModal({
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  if (!stepBack()) onClose();
+                }}
                 aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
                 className="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out shrink-0 cursor-pointer"
               >
@@ -676,7 +686,7 @@ export function AnalyticsReportModal({
               </div>
             </div>
 
-            {/* 4 Clean Numerical Summary Cards */}
+            {/* Clean Numerical Summary Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               {summaryStats.map((stat) => (
                 <div
@@ -684,7 +694,11 @@ export function AnalyticsReportModal({
                   className="bg-white border border-slate-200 rounded-xl px-3.5 py-3 space-y-0.5"
                 >
                   <p className="text-[11px] sm:text-xs font-medium text-slate-500">{stat.label}</p>
-                  <p className="font-display text-lg sm:text-2xl font-bold text-slate-900 tabular-nums">
+                  <p
+                    className={`font-display text-lg sm:text-2xl font-bold tabular-nums ${
+                      'tone' in stat && stat.tone ? stat.tone : 'text-slate-900'
+                    }`}
+                  >
                     {stat.value}
                   </p>
                 </div>

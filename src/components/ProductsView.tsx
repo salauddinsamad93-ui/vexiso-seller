@@ -20,6 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import {
   COPY,
   formatDateTime,
@@ -135,9 +136,13 @@ export function ProductsView({
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const { stepBack } = useBackNav();
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useBackLayer(modalOpen, () => setModalOpen(false));
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -690,7 +695,9 @@ export function ProductsView({
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  onClick={() => {
+                    if (!stepBack()) setModalOpen(false);
+                  }}
                   aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
                   className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shrink-0 cursor-pointer"
                 >

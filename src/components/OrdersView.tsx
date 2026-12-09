@@ -1,22 +1,29 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   CreditCard,
   MapPin,
+  MessageSquare,
   Package,
   Phone,
   Printer,
   Search,
+  Send,
   ShoppingBag,
+  Star,
   Store,
   Trash2,
   X,
 } from 'lucide-react';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
+import { getContrastTextColor } from '../lib/colorUtils';
 import {
   COPY,
   formatDateTime,
@@ -24,10 +31,23 @@ import {
   getPending12hRemaining,
   ORDER_STATUS_META,
 } from '../lib/i18n';
-import { getContrastTextColor } from '../lib/colorUtils';
 import { formatStoreSubdomain } from '../lib/storeUrl';
-import { deleteStoreOrder, formatSupabaseError, updateOrderStatus } from '../lib/supabase';
-import { Language, OrderRecord, OrderStatus, StoreRecord } from '../types/vexiso';
+import {
+  deleteStoreOrder,
+  formatSupabaseError,
+  insertCustomerStoreNotification,
+  saveSellerReviewReply,
+  updateOrderStatus,
+} from '../lib/supabase';
+import {
+  getProductImages,
+  Language,
+  OrderRecord,
+  OrderStatus,
+  ProductRecord,
+  ReviewRecord,
+  StoreRecord,
+} from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CustomSelect } from './CustomSelect';
 
@@ -36,8 +56,11 @@ interface OrdersViewProps {
   store?: StoreRecord;
   lang: Language;
   orders: OrderRecord[];
+  products?: ProductRecord[];
+  reviews?: ReviewRecord[];
   loading: boolean;
   onOrdersChange: (next: OrderRecord[]) => void;
+  onReviewsChange?: (next: ReviewRecord[]) => void;
 }
 
 type DateFilterKey = 'all' | 'today' | '7d' | '30d';
@@ -62,15 +85,66 @@ const STATUS_DOT_CLASS: Record<OrderStatus, string> = {
   returned: 'bg-slate-500',
 };
 
+function buildOrderNotificationContent(
+  order: OrderRecord,
+  nextStatus: OrderStatus,
+  storeName?: string
+): { title: string; message: string } {
+  const orderCode = `#${order.order_number || order.order_code || order.id.slice(0, 8)}`;
+  const shop = storeName || 'Store';
+  switch (nextStatus) {
+    case 'confirmed':
+      return {
+        title: `অর্ডার কনফার্ম হয়েছে (${orderCode})`,
+        message: `${shop} আপনার অর্ডার ${orderCode} কনফার্ম করেছে।`,
+      };
+    case 'packed':
+      return {
+        title: `অর্ডার প্যাক করা হয়েছে (${orderCode})`,
+        message: `${shop}-এ আপনার অর্ডার ${orderCode} প্যাকিং সম্পন্ন হয়েছে।`,
+      };
+    case 'shipped':
+      return {
+        title: `অর্ডার ডেলিভারিতে পাঠানো হয়েছে (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode} কুরিয়ারে পাঠানো হয়েছে।`,
+      };
+    case 'delivered':
+      return {
+        title: `অর্ডার ডেলিভারি সম্পন্ন (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode} সফলভাবে ডেলিভারি হয়েছে। রিভিউ দিতে ভুলবেন না!`,
+      };
+    case 'cancelled':
+      return {
+        title: `অর্ডার বাতিল করা হয়েছে (${orderCode})`,
+        message: `দুঃখিত, আপনার অর্ডার ${orderCode} বাতিল করা হয়েছে।`,
+      };
+    case 'returned':
+      return {
+        title: `অর্ডার রিটার্ন আপডেট (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode} রিটার্ন হিসেবে মার্ক করা হয়েছে।`,
+      };
+    default:
+      return {
+        title: `অর্ডার স্ট্যাটাস আপডেট (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode}-এর স্ট্যাটাস আপডেট হয়েছে।`,
+      };
+  }
+}
+
 export function OrdersView({
   storeId,
   store,
   lang,
   orders,
+  products = [],
+  reviews = [],
   loading,
   onOrdersChange,
+  onReviewsChange,
 }: OrdersViewProps) {
   const t = COPY[lang];
+  const { stepBack } = useBackNav();
+
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [dateFilter, setDateFilter] = useState<DateFilterKey>('all');
   const [startDate, setStartDate] = useState<string>('');
@@ -79,13 +153,43 @@ export function OrdersView({
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [expandedReviewsOrderId, setExpandedReviewsOrderId] = useState<string | null>(null);
+  const [longPressedOrderId, setLongPressedOrderId] = useState<string | null>(null);
+
   const [deleteTarget, setDeleteTarget] = useState<OrderRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [copiedSlip, setCopiedSlip] = useState(false);
 
+  // Inline reply state inside Delivered Order -> Product Reviews
+  const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [savingReplyId, setSavingReplyId] = useState<string | null>(null);
+
+  // Long-press pointer tracking (~600ms)
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickIdRef = useRef<string | null>(null);
+
+  // Step-by-step Back Navigation layers
+  useBackLayer(Boolean(expandedOrderId), () => {
+    setExpandedOrderId(null);
+    setExpandedReviewsOrderId(null);
+  });
+  useBackLayer(Boolean(expandedReviewsOrderId), () => setExpandedReviewsOrderId(null));
+  useBackLayer(Boolean(longPressedOrderId), () => setLongPressedOrderId(null));
+  useBackLayer(Boolean(invoiceOrder), () => setInvoiceOrder(null));
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+
   const hasCustomDateRange = Boolean(startDate || endDate);
+
+  const productById = useMemo(() => {
+    const map = new Map<string, ProductRecord>();
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [products]);
 
   const statusSelectOptions = useMemo(
     () =>
@@ -157,6 +261,7 @@ export function OrdersView({
         order.customer_name,
         order.customer_phone,
         order.order_number,
+        order.order_code,
         order.id,
         order.trx_id,
         order.sender_phone,
@@ -171,12 +276,76 @@ export function OrdersView({
     });
   }, [dateFilteredOrders, statusFilter, search]);
 
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressOriginRef.current = null;
+  };
+
+  const handleRowPointerDown = (orderId: string, e: React.PointerEvent) => {
+    // Only primary mouse/touch pointer
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearLongPressTimer();
+    pressOriginRef.current = { x: e.clientX, y: e.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      suppressNextClickIdRef.current = orderId;
+      setLongPressedOrderId(orderId);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(18);
+        } catch {
+          // ignore vibration unsupported
+        }
+      }
+    }, 600);
+  };
+
+  const handleRowPointerMove = (e: React.PointerEvent) => {
+    if (!pressOriginRef.current || longPressTimerRef.current === null) return;
+    const dx = Math.abs(e.clientX - pressOriginRef.current.x);
+    const dy = Math.abs(e.clientY - pressOriginRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleRowToggle = (orderId: string) => {
+    if (suppressNextClickIdRef.current === orderId) {
+      suppressNextClickIdRef.current = null;
+      return;
+    }
+    if (longPressedOrderId === orderId) {
+      setLongPressedOrderId(null);
+      return;
+    }
+    setExpandedOrderId((curr) => {
+      if (curr === orderId) {
+        setExpandedReviewsOrderId(null);
+        return null;
+      }
+      setExpandedReviewsOrderId(null);
+      return orderId;
+    });
+  };
+
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     setErrorMsg(null);
     setUpdatingId(orderId);
     try {
       const updated = await updateOrderStatus(storeId, orderId, nextStatus);
       onOrdersChange(orders.map((o) => (o.id === orderId ? updated : o)));
+
+      const notif = buildOrderNotificationContent(updated, nextStatus, store?.name);
+      void insertCustomerStoreNotification({
+        store_id: storeId,
+        customer_phone: updated.customer_phone || updated.sender_phone || null,
+        title: notif.title,
+        message: notif.message,
+        type: 'order',
+      });
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
@@ -191,11 +360,41 @@ export function OrdersView({
     try {
       await deleteStoreOrder(storeId, deleteTarget.id);
       onOrdersChange(orders.filter((o) => o.id !== deleteTarget.id));
+      if (expandedOrderId === deleteTarget.id) setExpandedOrderId(null);
+      if (longPressedOrderId === deleteTarget.id) setLongPressedOrderId(null);
       setDeleteTarget(null);
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleSaveInlineReviewReply = async (review: ReviewRecord) => {
+    if (!replyDraft.trim() || savingReplyId) return;
+    setSavingReplyId(review.id);
+    setErrorMsg(null);
+    try {
+      const updated = await saveSellerReviewReply(storeId, review.id, replyDraft);
+      if (onReviewsChange) {
+        onReviewsChange(reviews.map((r) => (r.id === review.id ? updated : r)));
+      }
+      void insertCustomerStoreNotification({
+        store_id: storeId,
+        customer_phone: review.customer_phone ?? null,
+        title:
+          lang === 'bn'
+            ? `${store?.name || 'দোকান'} আপনার রিভিউতে উত্তর দিয়েছে`
+            : `${store?.name || 'Seller'} replied to your review`,
+        message: replyDraft.trim(),
+        type: 'review_reply',
+      });
+      setReplyingReviewId(null);
+      setReplyDraft('');
+    } catch (err) {
+      setErrorMsg(formatSupabaseError(err, lang));
+    } finally {
+      setSavingReplyId(null);
     }
   };
 
@@ -232,18 +431,37 @@ export function OrdersView({
       setCopiedSlip(true);
       setTimeout(() => setCopiedSlip(false), 2000);
     } catch {
-      // Clipboard blocked in restricted context
+      // Clipboard blocked
     }
   };
 
+  const getReviewsForOrder = (order: OrderRecord): ReviewRecord[] => {
+    const items = Array.isArray(order.items) ? order.items : [];
+    if (items.length === 0) return [];
+    const productIds = new Set(items.map((it) => it.product_id).filter(Boolean));
+    const productTitles = new Set(
+      items.map((it) => it.title.trim().toLowerCase()).filter(Boolean)
+    );
+    return reviews.filter((rev) => {
+      if (rev.product_id && productIds.has(rev.product_id)) return true;
+      const revTitle = (rev.product_name || rev.product_title || '').trim().toLowerCase();
+      if (revTitle && productTitles.has(revTitle)) return true;
+      return false;
+    });
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
             {t.orders.title}
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">{t.orders.subtitle}</p>
+          <p className="text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'যেকোনো অর্ডারে ক্লিক করে বিস্তারিত দেখুন · মুছতে চাইলে চেপে ধরে রাখুন'
+              : 'Tap any order row to view details · Press & hold row to delete'}
+          </p>
         </div>
 
         {/* Date Filter Segmented Control */}
@@ -279,7 +497,7 @@ export function OrdersView({
         </div>
       </div>
 
-      {/* Sleek Start Date & End Date Filter Bar */}
+      {/* Start Date & End Date Filter Bar */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5">
         <div className="grid grid-cols-2 gap-2.5 flex-1">
           <label
@@ -401,14 +619,14 @@ export function OrdersView({
         </div>
       )}
 
-      {/* Orders List */}
+      {/* Compact Line-by-Line Orders List */}
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-40 bg-white border border-slate-200 rounded-xl animate-pulse"
-            />
+        <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="p-4 flex items-center justify-between gap-3 animate-pulse">
+              <div className="h-4 w-48 bg-slate-200/80 rounded" />
+              <div className="h-4 w-24 bg-slate-100 rounded" />
+            </div>
           ))}
         </div>
       ) : filteredOrders.length === 0 ? (
@@ -420,7 +638,7 @@ export function OrdersView({
           <p className="text-sm text-slate-500 max-w-sm mx-auto">{t.orders.emptyDesc}</p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 shadow-2xs">
           {filteredOrders.map((order) => {
             const statusMeta =
               ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending_12h;
@@ -433,48 +651,132 @@ export function OrdersView({
               .filter(Boolean)
               .join(', ');
             const items = Array.isArray(order.items) ? order.items : [];
+            const orderCode = order.order_number || order.order_code || order.id.slice(0, 8);
+            const totalUnits = items.reduce((s, it) => s + Number(it.quantity || 1), 0);
+            const itemSummary =
+              items.length > 0
+                ? items.length === 1
+                  ? `${items[0].title}${totalUnits > 1 ? ` ×${totalUnits}` : ''}`
+                  : `${items[0].title} +${items.length - 1}`
+                : lang === 'bn'
+                  ? 'আইটেম'
+                  : 'Items';
+
+            const isExpanded = expandedOrderId === order.id;
+            const isLongPressed = longPressedOrderId === order.id;
+            const matchedOrderReviews =
+              isExpanded && order.status === 'delivered' ? getReviewsForOrder(order) : [];
+            const reviewsExpanded = expandedReviewsOrderId === order.id;
 
             return (
               <div
                 key={order.id}
-                className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+                className={`transition-colors ${
+                  isLongPressed ? 'bg-rose-50/70' : isExpanded ? 'bg-slate-50/60' : 'hover:bg-slate-50/70'
+                }`}
               >
-                {/* Top Order Meta & Status Selector */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono font-bold text-sm text-slate-900">
-                        #{order.order_number || order.id.slice(0, 8)}
-                      </span>
-                      <span className="text-slate-300" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="text-sm font-semibold text-slate-900">
-                        {order.customer_name}
-                      </span>
-                      {order.customer_phone && (
-                        <>
-                          <span className="text-slate-300" aria-hidden="true">
-                            ·
-                          </span>
+                {/* Compact Single-Line Order Row (Press & Hold 600ms to reveal Delete) */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => handleRowPointerDown(order.id, e)}
+                  onPointerMove={handleRowPointerMove}
+                  onPointerUp={clearLongPressTimer}
+                  onPointerLeave={clearLongPressTimer}
+                  onPointerCancel={clearLongPressTimer}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => handleRowToggle(order.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleRowToggle(order.id);
+                    }
+                  }}
+                  aria-expanded={isExpanded}
+                  className="px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 select-none cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1 flex items-center gap-2 sm:gap-3">
+                    <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 shrink-0">
+                      #{orderCode}
+                    </span>
+                    <span className="font-semibold text-xs sm:text-sm text-slate-800 truncate max-w-[110px] sm:max-w-[160px]">
+                      {order.customer_name}
+                    </span>
+                    <span className="hidden sm:inline text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-xs text-slate-500 truncate flex-1 min-w-0">
+                      {itemSummary}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 tabular-nums">
+                      {formatTaka(order.total_amount, lang)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${statusMeta.colorClass}`}
+                    >
+                      {lang === 'bn' ? statusMeta.bn : statusMeta.en}
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-slate-400" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-slate-400" />
+                    )}
+                  </div>
+                </div>
+
+                {/* Long-Press Revealed Delete Action Bar (Hidden by Default) */}
+                {isLongPressed && (
+                  <div className="px-4 py-2.5 bg-rose-50 border-y border-rose-200 flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold text-rose-800">
+                      {lang === 'bn'
+                        ? `অর্ডার #${orderCode} মুছে ফেলতে চান?`
+                        : `Delete order #${orderCode}?`}
+                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setLongPressedOrderId(null)}
+                        className="min-h-[32px] px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer"
+                      >
+                        {t.products.cancel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteTarget(order);
+                        }}
+                        className="inline-flex items-center gap-1.5 min-h-[32px] px-3 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'মুছে ফেলুন' : 'Delete'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Expanded Order Details Drawer/Panel */}
+                {isExpanded && (
+                  <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-slate-200/80 bg-white space-y-4">
+                    {/* Meta + Status Selector + Invoice Button */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div className="flex items-center gap-2.5 text-xs text-slate-500 flex-wrap">
+                        {order.customer_phone && (
                           <a
                             href={`tel:${order.customer_phone}`}
-                            className="inline-flex items-center gap-1 text-xs font-mono text-teal-700 hover:underline"
+                            className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline"
                           >
-                            <Phone className="w-3 h-3" />
+                            <Phone className="w-3.5 h-3.5" />
                             {order.customer_phone}
                           </a>
-                        </>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        {formatDateTime(order.created_at, lang)}
-                      </span>
-                      {pending12h && (
-                        <>
-                          <span aria-hidden="true">·</span>
+                        )}
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          {formatDateTime(order.created_at, lang)}
+                        </span>
+                        {pending12h && (
                           <span
                             className={`inline-flex items-center gap-1 font-medium ${
                               pending12h.isUrgent ? 'text-rose-700' : 'text-amber-700'
@@ -483,136 +785,302 @@ export function OrdersView({
                             <Clock className="w-3.5 h-3.5" />
                             {pending12h.label}
                           </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Status Control + 1-Click Invoice + Safe Delete */}
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-md border ${statusMeta.colorClass}`}
-                    >
-                      {lang === 'bn' ? statusMeta.bn : statusMeta.en}
-                    </span>
-                    <CustomSelect
-                      ariaLabel={t.orders.updateStatus}
-                      value={order.status}
-                      disabled={updatingId === order.id}
-                      options={statusSelectOptions}
-                      onChange={(nextStatus) =>
-                        handleStatusChange(order.id, nextStatus as OrderStatus)
-                      }
-                      align="right"
-                      className="min-w-[148px]"
-                      buttonClassName="min-h-[40px] rounded-lg"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCopiedSlip(false);
-                        setInvoiceOrder(order);
-                      }}
-                      title={lang === 'bn' ? 'ইনভয়েস / প্যাকিং স্লিপ' : 'Invoice / Packing Slip'}
-                      aria-label={lang === 'bn' ? 'ইনভয়েস দেখুন' : 'View Invoice'}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">
-                        {lang === 'bn' ? 'ইনভয়েস' : 'Invoice'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(order)}
-                      aria-label={`Delete order ${order.id}`}
-                      className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Middle Grid: Product Thumbnails + BD Address + Payment Info */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  {/* Product Items */}
-                  <div className="lg:col-span-5 space-y-2.5">
-                    {items.length > 0 ? (
-                      items.map((item, idx) => (
-                        <div key={idx} className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                            {item.thumbnail_url ? (
-                              <img
-                                src={item.thumbnail_url}
-                                alt={item.title}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Package className="w-4 h-4 text-slate-400" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-slate-900 truncate">
-                              {item.title}
-                            </p>
-                            <p className="text-xs text-slate-500 font-mono tabular-nums">
-                              {item.quantity} × {formatTaka(item.price, lang)}
-                              {item.variant ? ` · ${item.variant}` : ''}
-                            </p>
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-xs text-slate-500">
-                        {lang === 'bn' ? 'অর্ডার আইটেম বিস্তারিত নেই' : 'No line-item details'}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* BD Delivery Address */}
-                  <div className="lg:col-span-4 space-y-1 text-sm">
-                    <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5" />
-                      {t.orders.deliveryAddress}
-                    </p>
-                    {fullBdLocation && (
-                      <p className="font-medium text-slate-900">{fullBdLocation}</p>
-                    )}
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {order.address_detail || '—'}
-                    </p>
-                  </div>
-
-                  {/* Payment & Total */}
-                  <div className="lg:col-span-3 space-y-1.5 text-sm lg:text-right">
-                    <p className="text-xs font-medium text-slate-500 flex items-center lg:justify-end gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5" />
-                      {t.orders.paymentInfo}
-                    </p>
-                    <p className="font-semibold text-slate-900">
-                      {isCod ? t.orders.cod : `${t.orders.advance} (${order.payment_method})`}
-                    </p>
-                    {!isCod && (order.trx_id || order.sender_phone) && (
-                      <div className="text-xs font-mono text-slate-600 space-y-0.5">
-                        {order.trx_id && (
-                          <p>
-                            {t.orders.trxId}:{' '}
-                            <span className="font-semibold text-slate-900">{order.trx_id}</span>
-                          </p>
                         )}
-                        {order.sender_phone && (
-                          <p>
-                            {t.orders.senderPhone}: {order.sender_phone}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <CustomSelect
+                          ariaLabel={t.orders.updateStatus}
+                          value={order.status}
+                          disabled={updatingId === order.id}
+                          options={statusSelectOptions}
+                          onChange={(nextStatus) =>
+                            handleStatusChange(order.id, nextStatus as OrderStatus)
+                          }
+                          align="right"
+                          className="min-w-[148px]"
+                          buttonClassName="min-h-[38px] rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCopiedSlip(false);
+                            setInvoiceOrder(order);
+                          }}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'ইনভয়েস / প্রিন্ট' : 'Invoice'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Items + Delivery Address + Payment Info */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                      {/* Product Items */}
+                      <div className="lg:col-span-5 space-y-2.5">
+                        {items.length > 0 ? (
+                          items.map((item, idx) => (
+                            <div key={idx} className="flex items-center gap-3">
+                              <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                                {item.thumbnail_url ? (
+                                  <img
+                                    src={item.thumbnail_url}
+                                    alt={item.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Package className="w-4 h-4 text-slate-400" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-slate-900 truncate">
+                                  {item.title}
+                                </p>
+                                <p className="text-xs text-slate-500 font-mono tabular-nums">
+                                  {item.quantity} × {formatTaka(item.price, lang)}
+                                  {item.variant ? ` · ${item.variant}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-xs text-slate-500">
+                            {lang === 'bn' ? 'অর্ডার আইটেম বিস্তারিত নেই' : 'No line-item details'}
                           </p>
                         )}
                       </div>
+
+                      {/* BD Delivery Address */}
+                      <div className="lg:col-span-4 space-y-1 text-sm">
+                        <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5" />
+                          {t.orders.deliveryAddress}
+                        </p>
+                        {fullBdLocation && (
+                          <p className="font-medium text-slate-900">{fullBdLocation}</p>
+                        )}
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {order.address_detail || '—'}
+                        </p>
+                      </div>
+
+                      {/* Payment & Total */}
+                      <div className="lg:col-span-3 space-y-1.5 text-sm lg:text-right">
+                        <p className="text-xs font-medium text-slate-500 flex items-center lg:justify-end gap-1.5">
+                          <CreditCard className="w-3.5 h-3.5" />
+                          {t.orders.paymentInfo}
+                        </p>
+                        <p className="font-semibold text-slate-900">
+                          {isCod ? t.orders.cod : `${t.orders.advance} (${order.payment_method})`}
+                        </p>
+                        {!isCod && (order.trx_id || order.sender_phone) && (
+                          <div className="text-xs font-mono text-slate-600 space-y-0.5">
+                            {order.trx_id && (
+                              <p>
+                                {t.orders.trxId}:{' '}
+                                <span className="font-semibold text-slate-900">{order.trx_id}</span>
+                              </p>
+                            )}
+                            {order.sender_phone && (
+                              <p>
+                                {t.orders.senderPhone}: {order.sender_phone}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        <p className="pt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                          {t.orders.total}: {formatTaka(order.total_amount, lang)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Delivered Order -> Product Reviews Section */}
+                    {order.status === 'delivered' && (
+                      <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                            <MessageSquare className="w-3.5 h-3.5 text-amber-600" />
+                            <span>
+                              {lang === 'bn' ? 'প্রোডাক্ট রিভিউ' : 'Product Reviews'} (
+                              {matchedOrderReviews.length})
+                            </span>
+                          </div>
+
+                          {matchedOrderReviews.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedReviewsOrderId(reviewsExpanded ? null : order.id)
+                              }
+                              className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                            >
+                              {reviewsExpanded
+                                ? lang === 'bn'
+                                  ? 'সংক্ষিপ্ত দেখুন'
+                                  : 'Show Less'
+                                : lang === 'bn'
+                                  ? 'সব দেখুন (View All)'
+                                  : 'View All'}
+                            </button>
+                          )}
+                        </div>
+
+                        {matchedOrderReviews.length === 0 ? (
+                          <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+                            {lang === 'bn'
+                              ? 'এই অর্ডারের পণ্যে এখনো কোনো রিভিউ আসেনি।'
+                              : 'No reviews submitted for these products yet.'}
+                          </p>
+                        ) : !reviewsExpanded ? (
+                          // Initial 1-line compact preview
+                          <div
+                            onClick={() => setExpandedReviewsOrderId(order.id)}
+                            className="flex items-center justify-between gap-3 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-lg px-3 py-2 cursor-pointer transition-colors"
+                          >
+                            <div className="min-w-0 flex items-center gap-2 text-xs">
+                              <span className="inline-flex items-center gap-0.5 font-mono font-bold text-amber-600 shrink-0">
+                                <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                {matchedOrderReviews[0].rating}
+                              </span>
+                              <span className="font-semibold text-slate-800 shrink-0">
+                                {matchedOrderReviews[0].customer_name}:
+                              </span>
+                              <span className="text-slate-600 truncate">
+                                {matchedOrderReviews[0].comment}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-semibold text-teal-700 shrink-0">
+                              {lang === 'bn' ? 'উত্তর দিন →' : 'Reply →'}
+                            </span>
+                          </div>
+                        ) : (
+                          // Expanded all reviews for this order's products with inline Reply
+                          <div className="space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-xl p-3">
+                            {matchedOrderReviews.map((rev) => {
+                              const matchedProd = rev.product_id
+                                ? productById.get(rev.product_id)
+                                : undefined;
+                              const thumb =
+                                rev.product_image ||
+                                (matchedProd ? getProductImages(matchedProd)[0] : undefined);
+                              const prodTitle =
+                                rev.product_name || rev.product_title || matchedProd?.title;
+                              const isReplying = replyingReviewId === rev.id;
+
+                              return (
+                                <div
+                                  key={rev.id}
+                                  className="bg-white border border-slate-200/90 rounded-xl p-3 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                                        {thumb ? (
+                                          <img
+                                            src={thumb}
+                                            alt={prodTitle || 'Product'}
+                                            referrerPolicy="no-referrer"
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <Package className="w-3.5 h-3.5 text-slate-400" />
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-bold text-slate-900 truncate">
+                                          {rev.customer_name}
+                                          {prodTitle ? ` · ${prodTitle}` : ''}
+                                        </p>
+                                        <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                                          <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold">
+                                            <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                            {rev.rating}
+                                          </span>
+                                          <span>·</span>
+                                          <span className="tabular-nums">
+                                            {formatDateTime(rev.created_at, lang)}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                    {!isReplying && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReplyingReviewId(rev.id);
+                                          setReplyDraft(rev.seller_reply || '');
+                                        }}
+                                        className="text-xs font-semibold text-teal-700 hover:underline shrink-0 cursor-pointer"
+                                      >
+                                        {rev.seller_reply
+                                          ? lang === 'bn'
+                                            ? 'উত্তর এডিট'
+                                            : 'Edit Reply'
+                                          : lang === 'bn'
+                                            ? 'উত্তর দিন'
+                                            : 'Reply'}
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <p className="text-xs text-slate-700 leading-relaxed">
+                                    {rev.comment}
+                                  </p>
+
+                                  {rev.seller_reply && !isReplying && (
+                                    <p className="text-xs text-teal-800 bg-teal-50/70 rounded-lg p-2">
+                                      <span className="font-semibold">
+                                        {lang === 'bn' ? 'আপনার উত্তর: ' : 'Your reply: '}
+                                      </span>
+                                      {rev.seller_reply}
+                                    </p>
+                                  )}
+
+                                  {isReplying && (
+                                    <div className="flex items-center gap-2 pt-1">
+                                      <input
+                                        type="text"
+                                        value={replyDraft}
+                                        onChange={(e) => setReplyDraft(e.target.value)}
+                                        placeholder={
+                                          lang === 'bn'
+                                            ? 'কাস্টমারকে উত্তর লিখুন...'
+                                            : 'Write a reply...'
+                                        }
+                                        className="flex-1 min-w-0 min-h-[36px] px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReplyingReviewId(null);
+                                          setReplyDraft('');
+                                        }}
+                                        className="min-h-[36px] px-2.5 text-xs text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
+                                      >
+                                        {t.products.cancel}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={savingReplyId === rev.id || !replyDraft.trim()}
+                                        onClick={() => handleSaveInlineReviewReply(rev)}
+                                        className="inline-flex items-center gap-1 min-h-[36px] px-3 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg cursor-pointer"
+                                      >
+                                        <Send className="w-3 h-3" />
+                                        <span>{lang === 'bn' ? 'পাঠান' : 'Send'}</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     )}
-                    <p className="pt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
-                      {t.orders.total}: {formatTaka(order.total_amount, lang)}
-                    </p>
                   </div>
-                </div>
+                )}
               </div>
             );
           })}
@@ -637,18 +1105,27 @@ export function OrdersView({
       {/* 1-Click Printable Order Invoice & Packing Slip Modal */}
       {invoiceOrder && (() => {
         const invItems = Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [];
-        const itemsSum = invItems.reduce((sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1), 0);
-        const subtotal = typeof invoiceOrder.subtotal === 'number' && invoiceOrder.subtotal > 0
-          ? invoiceOrder.subtotal
-          : itemsSum || invoiceOrder.total_amount;
+        const itemsSum = invItems.reduce(
+          (sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1),
+          0
+        );
+        const subtotal =
+          typeof invoiceOrder.subtotal === 'number' && invoiceOrder.subtotal > 0
+            ? invoiceOrder.subtotal
+            : itemsSum || invoiceOrder.total_amount;
         const deliveryCharge =
           typeof invoiceOrder.delivery_charge === 'number'
             ? invoiceOrder.delivery_charge
-            : Math.max(0, invoiceOrder.total_amount - subtotal + Number(invoiceOrder.discount_amount || 0));
+            : Math.max(
+                0,
+                invoiceOrder.total_amount - subtotal + Number(invoiceOrder.discount_amount || 0)
+              );
         const discountAmt = Number(invoiceOrder.discount_amount || 0);
-        const invStatusMeta = ORDER_STATUS_META[invoiceOrder.status] ?? ORDER_STATUS_META.pending_12h;
+        const invStatusMeta =
+          ORDER_STATUS_META[invoiceOrder.status] ?? ORDER_STATUS_META.pending_12h;
         const invIsCod = (invoiceOrder.payment_method || 'cod').toLowerCase() === 'cod';
-        const invCode = invoiceOrder.order_number || invoiceOrder.order_code || invoiceOrder.id.slice(0, 8);
+        const invCode =
+          invoiceOrder.order_number || invoiceOrder.order_code || invoiceOrder.id.slice(0, 8);
         const invLocation = [invoiceOrder.upazila, invoiceOrder.district, invoiceOrder.division]
           .filter(Boolean)
           .join(', ');
@@ -672,7 +1149,9 @@ export function OrdersView({
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setInvoiceOrder(null)}
+                    onClick={() => {
+                      if (!stepBack()) setInvoiceOrder(null);
+                    }}
                     aria-label={lang === 'bn' ? 'পিছনে যান' : 'Back'}
                     className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                   >

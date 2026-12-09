@@ -19,6 +19,7 @@ import { OrdersView } from './components/OrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { ProductsView } from './components/ProductsView';
 import { ReviewsView } from './components/ReviewsView';
+import { useBackLayer, useBackNav } from './lib/backNavigation';
 import {
   clearStoreDemoData,
   hasAnyDemoRecords,
@@ -47,6 +48,7 @@ import {
   formatSupabaseError,
   markNotificationRead,
   normalizeOrderRow,
+  normalizeReviewRow,
   normalizeStoreMessageRow,
   normalizeStoreRow,
   supabase,
@@ -84,8 +86,10 @@ export default function App() {
   const [storeLoading, setStoreLoading] = useState(false);
   const [storeError, setStoreError] = useState<string | null>(null);
 
+  const { canGoBack, pushLayer, removeLayer, stepBack } = useBackNav();
+
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
-  const [sectionHistory, setSectionHistory] = useState<AdminSection[]>([]);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [notifInitialTab, setNotifInitialTab] = useState<'alerts' | 'settings'>('alerts');
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -111,6 +115,9 @@ export default function App() {
   const knownReviewIdsRef = useRef<Set<string>>(new Set());
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
   const notifPrefsRef = useRef<NotificationPreferences>(notifPrefs);
+  const moreLayerTokenRef = useRef<string>('');
+
+  useBackLayer(clearDemoConfirmOpen, () => setClearDemoConfirmOpen(false));
 
   useEffect(() => {
     notifPrefsRef.current = notifPrefs;
@@ -135,38 +142,73 @@ export default function App() {
     });
   };
 
+  const handleOpenMobileMore = useCallback(() => {
+    if (mobileMoreOpen) return;
+    setMobileMoreOpen(true);
+    moreLayerTokenRef.current = pushLayer(() => {
+      moreLayerTokenRef.current = '';
+      setMobileMoreOpen(false);
+    });
+  }, [mobileMoreOpen, pushLayer]);
+
+  const handleCloseMobileMore = useCallback(() => {
+    if (!mobileMoreOpen) return;
+    setMobileMoreOpen(false);
+    if (moreLayerTokenRef.current) {
+      const tok = moreLayerTokenRef.current;
+      moreLayerTokenRef.current = '';
+      removeLayer(tok);
+    }
+  }, [mobileMoreOpen, removeLayer]);
+
   const handleSelectSection = useCallback(
     (next: AdminSection) => {
       if (next === activeSection) return;
-      if (next === 'dashboard') {
-        setSectionHistory([]);
-      } else {
-        setSectionHistory((prev) => [...prev, activeSection].slice(-15));
-      }
+      const previous = activeSection;
+      pushLayer(() => {
+        setActiveSection(previous);
+      });
       setActiveSection(next);
     },
-    [activeSection]
+    [activeSection, pushLayer]
+  );
+
+  const handleSelectFromMore = useCallback(
+    (next: AdminSection) => {
+      if (next === activeSection) {
+        handleCloseMobileMore();
+        return;
+      }
+      const previous = activeSection;
+      // Visually hide More drawer while preserving its back layer underneath,
+      // then push a step that restores previous section + re-opens More drawer.
+      setMobileMoreOpen(false);
+      pushLayer(() => {
+        setActiveSection(previous);
+        setMobileMoreOpen(true);
+      });
+      setActiveSection(next);
+    },
+    [activeSection, handleCloseMobileMore, pushLayer]
   );
 
   const handleOpenNotifications = useCallback(
     (tab: 'alerts' | 'settings' = 'alerts') => {
       setNotifInitialTab(tab);
-      handleSelectSection('notifications');
+      if (mobileMoreOpen) {
+        handleSelectFromMore('notifications');
+      } else {
+        handleSelectSection('notifications');
+      }
     },
-    [handleSelectSection]
+    [mobileMoreOpen, handleSelectFromMore, handleSelectSection]
   );
 
   const handleGoBack = useCallback(() => {
-    setSectionHistory((prev) => {
-      if (prev.length === 0) {
-        setActiveSection('dashboard');
-        return [];
-      }
-      const previous = prev[prev.length - 1];
-      setActiveSection(previous);
-      return prev.slice(0, -1);
-    });
-  }, []);
+    if (!stepBack()) {
+      setActiveSection('dashboard');
+    }
+  }, [stepBack]);
 
   // Emit a live notification (chime + floating top toast + bell unread entry + optional browser push)
   const emitLiveAlert = useCallback(
@@ -412,7 +454,7 @@ export default function App() {
           filter: `store_id=eq.${storeId}`,
         },
         (payload) => {
-          const newReview = payload.new as ReviewRecord;
+          const newReview = normalizeReviewRow(payload.new as Record<string, unknown>);
           const isNew = !knownReviewIdsRef.current.has(newReview.id);
           knownReviewIdsRef.current.add(newReview.id);
           setReviews((prev) =>
@@ -438,7 +480,7 @@ export default function App() {
           filter: `store_id=eq.${storeId}`,
         },
         (payload) => {
-          const updatedReview = payload.new as ReviewRecord;
+          const updatedReview = normalizeReviewRow(payload.new as Record<string, unknown>);
           setReviews((prev) =>
             prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
           );
@@ -930,8 +972,12 @@ export default function App() {
         store={store}
         lang={lang}
         activeSection={activeSection}
-        canGoBack={sectionHistory.length > 0}
+        canGoBack={canGoBack}
         onGoBack={handleGoBack}
+        mobileMoreOpen={mobileMoreOpen}
+        onOpenMobileMore={handleOpenMobileMore}
+        onCloseMobileMore={handleCloseMobileMore}
+        onSelectFromMore={handleSelectFromMore}
         hasDemoData={hasDemoData}
         demoBusy={demoBusy}
         onLoadDemoData={handleLoadDemoData}
@@ -979,16 +1025,21 @@ export default function App() {
             store={store}
             lang={lang}
             orders={orders}
+            products={products}
+            reviews={reviews}
             loading={dataLoading}
             onOrdersChange={setOrders}
+            onReviewsChange={setReviews}
           />
         )}
 
         {activeSection === 'reviews' && (
           <ReviewsView
             storeId={store.id}
+            storeName={store.name}
             lang={lang}
             reviews={reviews}
+            products={products}
             loading={dataLoading}
             onReviewsChange={setReviews}
           />

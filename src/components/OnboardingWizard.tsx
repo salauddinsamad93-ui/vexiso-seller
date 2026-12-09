@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckSquare, Globe, LogOut, ShieldCheck, Store } from 'lucide-react';
 import { COPY, serializeStoreCategories } from '../lib/i18n';
+import { STOREFRONT_BASE_URL, sanitizeStoreSlug } from '../lib/storeUrl';
 import { createSellerStore, formatSupabaseError } from '../lib/supabase';
 import { Language, StoreRecord } from '../types/vexiso';
 import { CategoryMultiSelect } from './CategoryMultiSelect';
@@ -25,6 +26,7 @@ export function OnboardingWizard({
   const t = COPY[lang];
   const [storeName, setStoreName] = useState('');
   const [subdomainSlug, setSubdomainSlug] = useState('');
+  const [subdomainManuallyEdited, setSubdomainManuallyEdited] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([
     'Electronics & Gadgets',
   ]);
@@ -32,17 +34,19 @@ export function OnboardingWizard({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const sanitizeSubdomain = (val: string) =>
-    val
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, '')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 32);
+  const sanitizeSubdomain = (val: string) => sanitizeStoreSlug(val).slice(0, 32);
 
   const handleStoreNameChange = (val: string) => {
     setStoreName(val);
-    if (!subdomainSlug) {
-      setSubdomainSlug(sanitizeSubdomain(val.replace(/\s+/g, '-')));
+    if (!subdomainManuallyEdited) {
+      const autoSlug = sanitizeSubdomain(val);
+      if (autoSlug) {
+        setSubdomainSlug(autoSlug);
+      } else if (val.trim().length > 0) {
+        setSubdomainSlug(`shop-${userId.replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase() || 'bd'}`);
+      } else {
+        setSubdomainSlug('');
+      }
     }
   };
 
@@ -170,7 +174,11 @@ export function OnboardingWizard({
                   type="text"
                   required
                   value={subdomainSlug}
-                  onChange={(e) => setSubdomainSlug(sanitizeSubdomain(e.target.value))}
+                  onChange={(e) => {
+                    const nextVal = sanitizeSubdomain(e.target.value);
+                    setSubdomainManuallyEdited(nextVal.length > 0);
+                    setSubdomainSlug(nextVal);
+                  }}
                   placeholder={t.onboarding.subdomainPlaceholder}
                   className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2.5 text-sm font-mono focus:outline-none"
                 />
@@ -179,9 +187,12 @@ export function OnboardingWizard({
                 </span>
               </div>
               {subdomainSlug && (
-                <p className="text-xs text-slate-500 font-mono">
-                  https://{subdomainSlug}.vexiso.com
-                </p>
+                <div className="text-xs text-slate-500 font-mono space-y-0.5">
+                  <p>{subdomainSlug}.vexiso.com</p>
+                  <p className="text-teal-700">
+                    {STOREFRONT_BASE_URL}/?store={subdomainSlug}
+                  </p>
+                </div>
               )}
             </div>
 

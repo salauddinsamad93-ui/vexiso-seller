@@ -12,6 +12,7 @@ import {
   Send,
   User,
 } from 'lucide-react';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
 import { formatDateTime } from '../lib/i18n';
 import {
@@ -67,12 +68,15 @@ export function MessagesView({
   onMessagesChange,
   onRefresh,
 }: MessagesViewProps) {
+  const { stepBack } = useBackNav();
   const [search, setSearch] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useBackLayer(Boolean(selectedKey), () => setSelectedKey(null));
 
   const brandColor = store.primary_color || '#0F766E';
   const brandText = getContrastTextColor(brandColor);
@@ -400,7 +404,9 @@ export function MessagesView({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
-                      onClick={() => setSelectedKey(null)}
+                      onClick={() => {
+                        if (!stepBack()) setSelectedKey(null);
+                      }}
                       aria-label={lang === 'bn' ? 'তালিকায় ফিরুন' : 'Back to list'}
                       className="lg:hidden min-w-[36px] min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                     >

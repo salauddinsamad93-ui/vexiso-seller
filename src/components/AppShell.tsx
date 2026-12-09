@@ -46,6 +46,10 @@ interface AppShellProps {
   activeSection: AdminSection;
   canGoBack: boolean;
   onGoBack: () => void;
+  mobileMoreOpen: boolean;
+  onOpenMobileMore: () => void;
+  onCloseMobileMore: () => void;
+  onSelectFromMore: (section: AdminSection) => void;
   hasDemoData: boolean;
   demoBusy: boolean;
   onLoadDemoData: () => void;
@@ -67,6 +71,10 @@ export function AppShell({
   activeSection,
   canGoBack,
   onGoBack,
+  mobileMoreOpen,
+  onOpenMobileMore,
+  onCloseMobileMore,
+  onSelectFromMore,
   hasDemoData,
   demoBusy,
   onLoadDemoData,
@@ -82,7 +90,6 @@ export function AppShell({
 }: AppShellProps) {
   const t = COPY[lang];
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
@@ -547,8 +554,8 @@ export function AppShell({
                 key={item.id}
                 type="button"
                 onClick={() => {
+                  onCloseMobileMore();
                   onSelectSection(item.id);
-                  setMobileMoreOpen(false);
                 }}
                 style={active ? { color: brandAccentText } : undefined}
                 className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
@@ -577,7 +584,7 @@ export function AppShell({
 
           <button
             type="button"
-            onClick={() => setMobileMoreOpen(true)}
+            onClick={onOpenMobileMore}
             style={isMoreSectionActive ? { color: brandAccentText } : undefined}
             className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
               isMoreSectionActive ? 'font-semibold' : 'text-slate-500'
@@ -607,7 +614,7 @@ export function AppShell({
       {mobileMoreOpen && (
         <div
           className="lg:hidden fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-end"
-          onClick={() => setMobileMoreOpen(false)}
+          onClick={onCloseMobileMore}
         >
           <div
             className="w-full max-h-[88vh] overflow-y-auto bg-white rounded-t-2xl p-5 pb-8 space-y-4 border-t border-slate-200"
@@ -618,7 +625,7 @@ export function AppShell({
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setMobileMoreOpen(false)}
+                  onClick={onCloseMobileMore}
                   aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
                   className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 cursor-pointer"
                 >
@@ -635,7 +642,7 @@ export function AppShell({
               </div>
               <button
                 type="button"
-                onClick={() => setMobileMoreOpen(false)}
+                onClick={onCloseMobileMore}
                 aria-label="Close menu"
                 className="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-500 hover:bg-slate-100 rounded-lg shrink-0"
               >
@@ -647,10 +654,7 @@ export function AppShell({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  onSelectSection('customers');
-                  setMobileMoreOpen(false);
-                }}
+                onClick={() => onSelectFromMore('customers')}
                 style={activeSection === 'customers' ? activeTabStyle : undefined}
                 className={`min-h-[54px] px-3 py-2.5 rounded-xl border flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                   activeSection === 'customers'
@@ -673,10 +677,7 @@ export function AppShell({
 
               <button
                 type="button"
-                onClick={() => {
-                  onSelectSection('messages');
-                  setMobileMoreOpen(false);
-                }}
+                onClick={() => onSelectFromMore('messages')}
                 style={activeSection === 'messages' ? activeTabStyle : undefined}
                 className={`min-h-[54px] px-3 py-2.5 rounded-xl border flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                   activeSection === 'messages'
@@ -716,10 +717,7 @@ export function AppShell({
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  onSelectSection('design');
-                  setMobileMoreOpen(false);
-                }}
+                onClick={() => onSelectFromMore('design')}
                 style={activeSection === 'design' ? activeTabStyle : undefined}
                 className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
                   activeSection === 'design'
@@ -740,10 +738,7 @@ export function AppShell({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onSelectSection('payments');
-                  setMobileMoreOpen(false);
-                }}
+                onClick={() => onSelectFromMore('payments')}
                 style={activeSection === 'payments' ? activeTabStyle : undefined}
                 className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
                   activeSection === 'payments'
@@ -759,7 +754,6 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => {
-                  setMobileMoreOpen(false);
                   onOpenNotifications('settings');
                 }}
                 className="w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
@@ -771,38 +765,37 @@ export function AppShell({
               </button>
             </div>
 
-            {/* Manage Shop / Growth Tools */}
+            {/* Manage Shop / Growth Tools (excluding duplicate 'customers' shown above) */}
             <div className="pt-3 border-t border-slate-100 space-y-1">
               <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 {lang === 'bn' ? 'দোকান ম্যানেজ ও গ্রোথ টুলস' : 'Manage Shop & Growth Tools'}
               </p>
-              {manageShopItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectSection(item.id);
-                      setMobileMoreOpen(false);
-                    }}
-                    style={active ? activeTabStyle : undefined}
-                    className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
-                      active
-                        ? 'font-semibold'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${item.iconTint}`}
+              {manageShopItems
+                .filter((item) => item.id !== 'customers')
+                .map((item) => {
+                  const Icon = item.icon;
+                  const active = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelectFromMore(item.id)}
+                      style={active ? activeTabStyle : undefined}
+                      className={`w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium ${
+                        active
+                          ? 'font-semibold'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
                     >
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${item.iconTint}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
             </div>
 
             {/* Smart Toggle Button: Load Demo Data <-> Clear Demo Data */}
@@ -814,7 +807,7 @@ export function AppShell({
                 type="button"
                 disabled={demoBusy}
                 onClick={() => {
-                  setMobileMoreOpen(false);
+                  onCloseMobileMore();
                   if (hasDemoData) {
                     onRequestClearDemoData();
                   } else {

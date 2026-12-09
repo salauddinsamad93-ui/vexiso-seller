@@ -15,7 +15,6 @@ import {
   ShoppingBag,
   Store,
   Tag,
-  Trash2,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -37,6 +36,7 @@ import {
   getPublicStorefrontUrl,
   getSellerStorefrontUrl,
 } from '../lib/storeUrl';
+import { useBackLayer } from '../lib/backNavigation';
 import {
   AdminSection,
   KpiReportType,
@@ -45,8 +45,12 @@ import {
   ProductRecord,
   StoreRecord,
 } from '../types/vexiso';
-import { AnalyticsReportModal, estimateOrderProfit } from './AnalyticsReportModal';
-import { ConfirmDialog } from './ConfirmDialog';
+import {
+  AnalyticsReportModal,
+  estimateOrderCost,
+  estimateOrderDiscount,
+  estimateOrderSales,
+} from './AnalyticsReportModal';
 
 interface DashboardViewProps {
   store: StoreRecord;
@@ -129,9 +133,9 @@ export function DashboardView({
   const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
 
   const [activeReport, setActiveReport] = useState<KpiReportType | null>(null);
-  const [deleteOrderTarget, setDeleteOrderTarget] = useState<OrderRecord | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  useBackLayer(Boolean(activeReport), () => setActiveReport(null));
 
   const subdomainPreview = formatStoreSubdomain(store.subdomain, store.name);
   const fullStoreUrl = getPublicStorefrontUrl(store);
@@ -175,11 +179,16 @@ export function DashboardView({
     const activeOrders = orders.filter(
       (o) => o.status !== 'cancelled' && o.status !== 'returned'
     );
-    const totalRevenue = activeOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
-    const estimatedProfit = activeOrders.reduce(
-      (sum, o) => sum + estimateOrderProfit(o, productMap),
+    const totalSales = activeOrders.reduce((sum, o) => sum + estimateOrderSales(o), 0);
+    const totalCost = activeOrders.reduce(
+      (sum, o) => sum + estimateOrderCost(o, productMap),
       0
     );
+    const totalDiscounts = activeOrders.reduce(
+      (sum, o) => sum + estimateOrderDiscount(o),
+      0
+    );
+    const actualNetProfit = Math.round(totalSales - totalCost - totalDiscounts);
 
     const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
     const cancelledReturnedCount = orders.filter(
@@ -189,9 +198,7 @@ export function DashboardView({
     const lowStockCount = products.filter((p) => Number(p.stock || 0) <= 5).length;
 
     // 7-day buckets for sparklines
-    const revSeries = [0, 0, 0, 0, 0, 0, 0];
     const orderSeries = [0, 0, 0, 0, 0, 0, 0];
-    const profitSeries = [0, 0, 0, 0, 0, 0, 0];
     const pendingSeries = [0, 0, 0, 0, 0, 0, 0];
     const failSeries = [0, 0, 0, 0, 0, 0, 0];
 
@@ -206,9 +213,6 @@ export function DashboardView({
         if (o.status === 'pending_12h') pendingSeries[idx] += 1;
         if (o.status === 'cancelled' || o.status === 'returned') {
           failSeries[idx] += 1;
-        } else {
-          revSeries[idx] += Number(o.total_amount || 0);
-          profitSeries[idx] += estimateOrderProfit(o, productMap);
         }
       }
     }
@@ -221,15 +225,15 @@ export function DashboardView({
     return {
       todaysOrders,
       pending12hOrders,
-      totalRevenue,
-      estimatedProfit,
+      totalSales,
+      totalCost,
+      totalDiscounts,
+      actualNetProfit,
       deliveredCount,
       cancelledReturnedCount,
       totalProducts: products.length,
       lowStockCount,
-      revSeries: revSeries.some((v) => v > 0) ? revSeries : [1, 2, 2, 3, 2, 4, 5],
       orderSeries: orderSeries.some((v) => v > 0) ? orderSeries : [1, 1, 2, 2, 3, 2, 4],
-      profitSeries: profitSeries.some((v) => v > 0) ? profitSeries : [1, 2, 3, 2, 4, 4, 6],
       pendingSeries: pendingSeries.some((v) => v > 0) ? pendingSeries : [1, 2, 1, 2, 1, 1, 2],
       failSeries: failSeries.some((v) => v > 0) ? failSeries : [1, 1, 2, 1, 1, 0, 1],
       stockSeries,
@@ -257,18 +261,6 @@ export function DashboardView({
     sparkValues: number[];
   }> = [
     {
-      id: 'revenue',
-      label: lang === 'bn' ? 'মোট আয়' : 'Total Revenue',
-      value: formatTaka(metrics.totalRevenue, lang),
-      icon: DollarSign,
-      cardClass:
-        'border-emerald-200/80 bg-gradient-to-br from-white via-white to-emerald-50/70 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-500/12',
-      iconBg: 'bg-emerald-100 text-emerald-700',
-      accentText: 'text-emerald-700',
-      sparkColor: '#059669',
-      sparkValues: metrics.revSeries,
-    },
-    {
       id: 'todays_orders',
       label: lang === 'bn' ? 'আজকের অর্ডার' : "Today's Orders",
       value: String(metrics.todaysOrders),
@@ -283,7 +275,7 @@ export function DashboardView({
     },
     {
       id: 'pending_12h',
-      label: lang === 'bn' ? 'পেন্ডিং (১২ ঘন্টা)' : 'Pending (12h)',
+      label: lang === 'bn' ? 'পেন্ডিং অর্ডার' : 'Pending',
       value: String(metrics.pending12hOrders),
       icon: Clock,
       cardClass:
@@ -294,26 +286,8 @@ export function DashboardView({
       sparkValues: metrics.pendingSeries,
     },
     {
-      id: 'profit',
-      label: lang === 'bn' ? 'আনুমানিক নিট লাভ' : 'Est. Net Profit',
-      value: formatTaka(metrics.estimatedProfit, lang),
-      subNote:
-        metrics.totalRevenue > 0
-          ? `${Math.round((metrics.estimatedProfit / metrics.totalRevenue) * 100)}% ${
-              lang === 'bn' ? 'মার্জিন' : 'margin'
-            }`
-          : undefined,
-      icon: TrendingUp,
-      cardClass:
-        'border-violet-200/80 bg-gradient-to-br from-white via-white to-violet-50/70 hover:border-violet-400 hover:shadow-md hover:shadow-violet-500/12',
-      iconBg: 'bg-violet-100 text-violet-700',
-      accentText: 'text-violet-700',
-      sparkColor: '#7C3AED',
-      sparkValues: metrics.profitSeries,
-    },
-    {
       id: 'fulfillment',
-      label: lang === 'bn' ? 'ডেলিভারি / বাতিল' : 'Delivered / Cancel',
+      label: lang === 'bn' ? 'ডেলিভারি / বাতিল' : 'Delivered / Cancelled',
       value: `${metrics.deliveredCount} / ${metrics.cancelledReturnedCount}`,
       icon: CheckCircle2,
       cardClass:
@@ -342,17 +316,6 @@ export function DashboardView({
       sparkValues: metrics.stockSeries,
     },
   ];
-
-  const handleConfirmDeleteOrder = async () => {
-    if (!deleteOrderTarget) return;
-    setDeleting(true);
-    try {
-      await onDeleteOrder(deleteOrderTarget.id);
-      setDeleteOrderTarget(null);
-    } finally {
-      setDeleting(false);
-    }
-  };
 
   return (
     <div className="space-y-5">
@@ -448,7 +411,91 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* Vibrant 2-Column Pastel KPI Cards with Mini-Sparklines */}
+      {/* Core 3 Business Numbers: Total Sales, Product Cost, Actual Net Profit */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+        <button
+          type="button"
+          onClick={() => setActiveReport('revenue')}
+          className="text-left border border-emerald-200/90 bg-gradient-to-br from-white via-white to-emerald-50/70 hover:border-emerald-400 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-emerald-800">
+              {lang === 'bn' ? 'মোট বিক্রি (Total Sales)' : 'Total Sales'}
+            </p>
+            {loading ? (
+              <div className="h-7 w-24 bg-slate-200/70 rounded animate-pulse" />
+            ) : (
+              <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 tabular-nums truncate">
+                {formatTaka(metrics.totalSales, lang)}
+              </p>
+            )}
+            <p className="text-[11px] text-slate-500">
+              {lang === 'bn' ? 'মোট বিক্রি করা টাকা' : 'Total sales amount'}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <DollarSign className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveReport('profit')}
+          className="text-left border border-slate-200 bg-white hover:border-slate-300 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-slate-700">
+              {lang === 'bn' ? 'প্রোডাক্ট খরচ (Product Cost)' : 'Product Cost'}
+            </p>
+            {loading ? (
+              <div className="h-7 w-24 bg-slate-200/70 rounded animate-pulse" />
+            ) : (
+              <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 tabular-nums truncate">
+                {formatTaka(metrics.totalCost, lang)}
+              </p>
+            )}
+            <p className="text-[11px] text-slate-500">
+              {lang === 'bn' ? 'প্রোডাক্টের মোট কেনা খরচ' : 'Total cost of sold items'}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <Package className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveReport('profit')}
+          className="text-left border border-violet-200/90 bg-gradient-to-br from-white via-white to-violet-50/70 hover:border-violet-400 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold text-violet-800">
+              {lang === 'bn' ? 'নিট লাভ (সব বাদে)' : 'Net Profit'}
+            </p>
+            {loading ? (
+              <div className="h-7 w-24 bg-slate-200/70 rounded animate-pulse" />
+            ) : (
+              <p
+                className={`font-display text-xl sm:text-2xl font-bold tabular-nums truncate ${
+                  metrics.actualNetProfit >= 0 ? 'text-violet-900' : 'text-rose-700'
+                }`}
+              >
+                {formatTaka(metrics.actualNetProfit, lang)}
+              </p>
+            )}
+            <p className="text-[11px] text-slate-500">
+              {lang === 'bn'
+                ? 'বিক্রি − খরচ − ডিসকাউন্ট'
+                : 'Sales − Cost − Discounts'}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-5 h-5" />
+          </div>
+        </button>
+      </div>
+
+      {/* Operational KPI Cards with Mini-Sparklines */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
         {kpiCards.map((card) => {
           const Icon = card.icon;
@@ -588,14 +635,6 @@ export function DashboardView({
                           {order.payment_method === 'cod' ? 'COD' : order.payment_method}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteOrderTarget(order)}
-                        aria-label={`Delete order ${order.id}`}
-                        className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
                     </div>
                   </div>
                 );
@@ -678,21 +717,6 @@ export function DashboardView({
           onDeleteProduct={onDeleteProduct}
         />
       )}
-
-      <ConfirmDialog
-        open={Boolean(deleteOrderTarget)}
-        title={lang === 'bn' ? 'অর্ডার মুছে ফেলবেন?' : 'Delete Order?'}
-        message={
-          lang === 'bn'
-            ? `আপনি কি নিশ্চিতভাবে অর্ডার #${deleteOrderTarget?.order_number || deleteOrderTarget?.id.slice(0, 8)} (${deleteOrderTarget?.customer_name}) স্থায়ীভাবে মুছে ফেলতে চান?`
-            : `Are you sure you want to permanently delete order #${deleteOrderTarget?.order_number || deleteOrderTarget?.id.slice(0, 8)} (${deleteOrderTarget?.customer_name})?`
-        }
-        confirmLabel={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete Order'}
-        cancelLabel={lang === 'bn' ? 'বাতিল' : 'Cancel'}
-        loading={deleting}
-        onConfirm={handleConfirmDeleteOrder}
-        onCancel={() => setDeleteOrderTarget(null)}
-      />
     </div>
   );
 }

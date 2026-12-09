@@ -207,6 +207,8 @@ export interface ReviewRecord {
   store_id: string;
   product_id?: string | null;
   product_title?: string | null;
+  product_name?: string | null;
+  product_image?: string | null;
   customer_id?: string | null;
   customer_phone?: string | null;
   customer_name: string;
@@ -214,6 +216,7 @@ export interface ReviewRecord {
   comment: string;
   seller_reply?: string | null;
   seller_reply_date?: string | null;
+  replied_at?: string | null;
   created_at: string;
 }
 

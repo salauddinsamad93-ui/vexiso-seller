@@ -1,31 +1,47 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
   Check,
   MessageSquare,
+  Package,
   Pencil,
   Send,
   Star,
   Trash2,
 } from 'lucide-react';
+import { useBackLayer } from '../lib/backNavigation';
 import { COPY, formatDateTime } from '../lib/i18n';
-import { deleteStoreReview, formatSupabaseError, saveSellerReviewReply } from '../lib/supabase';
-import { Language, ReviewRecord } from '../types/vexiso';
+import {
+  deleteStoreReview,
+  formatSupabaseError,
+  insertCustomerStoreNotification,
+  saveSellerReviewReply,
+} from '../lib/supabase';
+import {
+  getProductImages,
+  Language,
+  ProductRecord,
+  ReviewRecord,
+} from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface ReviewsViewProps {
   storeId: string;
+  storeName?: string;
   lang: Language;
   reviews: ReviewRecord[];
+  products?: ProductRecord[];
   loading: boolean;
   onReviewsChange: (next: ReviewRecord[]) => void;
 }
 
 export function ReviewsView({
   storeId,
+  storeName,
   lang,
   reviews,
+  products = [],
   loading,
   onReviewsChange,
 }: ReviewsViewProps) {
@@ -35,13 +51,40 @@ export function ReviewsView({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [expandedCommentIds, setExpandedCommentIds] = useState<Set<string>>(() => new Set());
+
   const [deleteTarget, setDeleteTarget] = useState<ReviewRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+
+  const productById = useMemo(() => {
+    const map = new Map<string, ProductRecord>();
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [products]);
+
+  const productByTitle = useMemo(() => {
+    const map = new Map<string, ProductRecord>();
+    for (const p of products) {
+      if (p.title) map.set(p.title.trim().toLowerCase(), p);
+    }
+    return map;
+  }, [products]);
 
   const avgRating =
     reviews.length > 0
       ? (reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviews.length).toFixed(1)
       : null;
+
+  const toggleExpandComment = (reviewId: string) => {
+    setExpandedCommentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(reviewId)) next.delete(reviewId);
+      else next.add(reviewId);
+      return next;
+    });
+  };
 
   const startReply = (review: ReviewRecord) => {
     setEditingReviewId(review.id);
@@ -49,13 +92,25 @@ export function ReviewsView({
     setErrorMsg(null);
   };
 
-  const handleSaveReply = async (reviewId: string) => {
+  const handleSaveReply = async (review: ReviewRecord) => {
     if (!draftReply.trim()) return;
-    setSavingId(reviewId);
+    setSavingId(review.id);
     setErrorMsg(null);
     try {
-      const updated = await saveSellerReviewReply(storeId, reviewId, draftReply);
-      onReviewsChange(reviews.map((r) => (r.id === reviewId ? updated : r)));
+      const updated = await saveSellerReviewReply(storeId, review.id, draftReply);
+      onReviewsChange(reviews.map((r) => (r.id === review.id ? updated : r)));
+
+      void insertCustomerStoreNotification({
+        store_id: storeId,
+        customer_phone: review.customer_phone ?? null,
+        title:
+          lang === 'bn'
+            ? `${storeName || 'দোকান'} আপনার রিভিউতে উত্তর দিয়েছে`
+            : `${storeName || 'Seller'} replied to your review`,
+        message: draftReply.trim(),
+        type: 'review_reply',
+      });
+
       setEditingReviewId(null);
       setDraftReply('');
     } catch (err) {
@@ -133,27 +188,57 @@ export function ReviewsView({
           {reviews.map((review) => {
             const isEditing = editingReviewId === review.id;
             const stars = Math.max(1, Math.min(5, Math.round(Number(review.rating || 5))));
+            const rawTitle = (review.product_name || review.product_title || '').trim();
+            const matchedProduct =
+              (review.product_id ? productById.get(review.product_id) : undefined) ||
+              (rawTitle ? productByTitle.get(rawTitle.toLowerCase()) : undefined);
+            const displayProductName = rawTitle || matchedProduct?.title || '';
+            const displayProductImage =
+              review.product_image ||
+              (matchedProduct ? getProductImages(matchedProduct)[0] : undefined);
+
+            const commentText = (review.comment || '').trim();
+            const isLongComment = commentText.length > 95 || commentText.includes('\n');
+            const isCommentExpanded = expandedCommentIds.has(review.id);
+            const replyTimestamp = review.replied_at || review.seller_reply_date;
 
             return (
               <div
                 key={review.id}
-                className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3.5"
+                className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm text-slate-900">
-                        {review.customer_name}
-                      </span>
-                      {review.product_title && (
-                        <>
-                          <span className="text-slate-300" aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="text-xs text-slate-500">{review.product_title}</span>
-                        </>
+                {/* Product Header: Thumbnail + Product Name */}
+                {(displayProductName || displayProductImage) && (
+                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-100">
+                    <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                      {displayProductImage ? (
+                        <img
+                          src={displayProductImage}
+                          alt={displayProductName || 'Product'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Package className="w-4 h-4 text-slate-400" />
                       )}
                     </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                        {displayProductName || (lang === 'bn' ? 'স্টোর প্রোডাক্ট' : 'Store Product')}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {lang === 'bn' ? 'রিভিউকৃত পণ্য' : 'Reviewed product'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Reviewer + Stars + Delete */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-sm text-slate-900 block">
+                      {review.customer_name}
+                    </span>
                     <p className="text-xs text-slate-400 inline-flex items-center gap-1 tabular-nums">
                       <Calendar className="w-3 h-3" />
                       {formatDateTime(review.created_at, lang)}
@@ -184,7 +269,31 @@ export function ReviewsView({
                   </div>
                 </div>
 
-                <p className="text-sm text-slate-700 leading-relaxed">{review.comment}</p>
+                {/* Review Comment with Facebook-style Read More / আরও পড়ুন toggle */}
+                <div className="space-y-1">
+                  <p
+                    className={`text-sm text-slate-700 leading-relaxed whitespace-pre-line ${
+                      isLongComment && !isCommentExpanded ? 'line-clamp-2' : ''
+                    }`}
+                  >
+                    {commentText}
+                  </p>
+                  {isLongComment && (
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandComment(review.id)}
+                      className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                    >
+                      {isCommentExpanded
+                        ? lang === 'bn'
+                          ? 'কম দেখুন'
+                          : 'Show Less'
+                        : lang === 'bn'
+                          ? 'আরও পড়ুন (Read More)'
+                          : 'Read More'}
+                    </button>
+                  )}
+                </div>
 
                 {/* Existing Seller Reply or Reply Editor */}
                 {isEditing ? (
@@ -217,7 +326,7 @@ export function ReviewsView({
                       <button
                         type="button"
                         disabled={savingId === review.id || !draftReply.trim()}
-                        onClick={() => handleSaveReply(review.id)}
+                        onClick={() => handleSaveReply(review)}
                         className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -237,10 +346,9 @@ export function ReviewsView({
                       <div className="flex items-center gap-2 text-xs text-teal-800 font-semibold">
                         <Check className="w-3.5 h-3.5" />
                         <span>{t.reviews.yourReply}</span>
-                        {review.seller_reply_date && (
+                        {replyTimestamp && (
                           <span className="text-slate-400 font-normal tabular-nums">
-                            · {t.reviews.repliedOn}{' '}
-                            {formatDateTime(review.seller_reply_date, lang)}
+                            · {t.reviews.repliedOn} {formatDateTime(replyTimestamp, lang)}
                           </span>
                         )}
                       </div>

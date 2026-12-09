@@ -562,6 +562,25 @@ export async function deleteStoreOrder(storeId: string, orderId: string): Promis
   if (error) throw error;
 }
 
+export function normalizeReviewRow(raw: Record<string, unknown>): ReviewRecord {
+  const row = raw as unknown as ReviewRecord;
+  const productTitle =
+    row.product_name || row.product_title ? String(row.product_name || row.product_title) : null;
+  const replyDate =
+    row.replied_at || row.seller_reply_date
+      ? String(row.replied_at || row.seller_reply_date)
+      : null;
+
+  return {
+    ...row,
+    product_title: productTitle,
+    product_name: productTitle,
+    product_image: row.product_image ? String(row.product_image) : null,
+    seller_reply_date: replyDate,
+    replied_at: replyDate,
+  };
+}
+
 export async function fetchStoreReviews(storeId: string): Promise<ReviewRecord[]> {
   const { data, error } = await supabase
     .from('reviews')
@@ -570,7 +589,7 @@ export async function fetchStoreReviews(storeId: string): Promise<ReviewRecord[]
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  return (data as ReviewRecord[]) ?? [];
+  return ((data as Record<string, unknown>[]) ?? []).map(normalizeReviewRow);
 }
 
 export async function createStoreReview(
@@ -605,7 +624,7 @@ export async function createStoreReview(
       .select()
       .single();
 
-    if (!error) return data as ReviewRecord;
+    if (!error) return normalizeReviewRow(data as Record<string, unknown>);
     const missing = extractMissingColumn(error);
     if (missing && missing in payload) {
       const next = { ...payload };
@@ -624,12 +643,14 @@ export async function saveSellerReviewReply(
   reviewId: string,
   replyText: string
 ): Promise<ReviewRecord> {
+  const nowIso = new Date().toISOString();
   let payload: Record<string, unknown> = {
     seller_reply: replyText.trim(),
-    seller_reply_date: new Date().toISOString(),
+    replied_at: nowIso,
+    seller_reply_date: nowIso,
   };
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     const { data, error } = await supabase
       .from('reviews')
       .update(payload)
@@ -638,7 +659,7 @@ export async function saveSellerReviewReply(
       .select()
       .single();
 
-    if (!error) return data as ReviewRecord;
+    if (!error) return normalizeReviewRow(data as Record<string, unknown>);
     const missing = extractMissingColumn(error);
     if (missing && missing in payload) {
       const next = { ...payload };
@@ -650,6 +671,39 @@ export async function saveSellerReviewReply(
   }
 
   throw new Error('Could not save review reply.');
+}
+
+export async function insertCustomerStoreNotification(input: {
+  store_id: string;
+  customer_phone?: string | null;
+  title: string;
+  message: string;
+  type: 'order' | 'review_reply';
+}): Promise<void> {
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    customer_phone: input.customer_phone?.trim() || null,
+    title: input.title.trim(),
+    message: input.message.trim(),
+    type: input.type,
+    is_read: false,
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { error } = await supabase.from('store_notifications').insert(payload);
+    if (!error) return;
+    if (isMissingTableError(error)) return;
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    // Non-blocking notification insert
+    return;
+  }
 }
 
 export async function deleteStoreReview(storeId: string, reviewId: string): Promise<void> {
@@ -943,13 +997,11 @@ export async function sendSellerMessageReply(
 // passwords, OTPs, verification codes, or auth tokens.
 // ============================================================================
 
-const SAFE_CUSTOMER_SELECT_COLUMNS = [
+const PRIMARY_CUSTOMER_SELECT_COLUMNS = [
   'id',
   'store_id',
   'full_name',
-  'name',
   'phone',
-  'customer_phone',
   'email',
   'district',
   'address',
@@ -1006,9 +1058,10 @@ function normalizeCustomerRow(raw: Record<string, unknown>): StoreCustomerRecord
 export async function fetchStoreCustomers(
   storeId: string
 ): Promise<{ customers: StoreCustomerRecord[]; tableMissing: boolean }> {
-  let columns: string[] = [...SAFE_CUSTOMER_SELECT_COLUMNS];
+  let columns: string[] = [...PRIMARY_CUSTOMER_SELECT_COLUMNS];
+  const triedFallbackCols = new Set<string>();
 
-  for (let attempt = 0; attempt < SAFE_CUSTOMER_SELECT_COLUMNS.length; attempt++) {
+  for (let attempt = 0; attempt < PRIMARY_CUSTOMER_SELECT_COLUMNS.length + 4; attempt++) {
     if (columns.length === 0) break;
     const { data, error } = await supabase
       .from('store_customers')
@@ -1029,6 +1082,16 @@ export async function fetchStoreCustomers(
     }
 
     const missing = extractMissingColumn(error);
+    if (missing === 'full_name' && !triedFallbackCols.has('name')) {
+      triedFallbackCols.add('name');
+      columns = columns.map((col) => (col === 'full_name' ? 'name' : col));
+      continue;
+    }
+    if (missing === 'phone' && !triedFallbackCols.has('customer_phone')) {
+      triedFallbackCols.add('customer_phone');
+      columns = columns.map((col) => (col === 'phone' ? 'customer_phone' : col));
+      continue;
+    }
     if (missing && columns.includes(missing)) {
       columns = columns.filter((col) => col !== missing);
       continue;
