@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -134,6 +134,21 @@ export function DashboardView({
 
   const [activeReport, setActiveReport] = useState<KpiReportType | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const hasPending12h = useMemo(
+    () => orders.some((o) => o.status === 'pending_12h'),
+    [orders]
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!hasPending12h) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasPending12h]);
 
   useBackLayer(Boolean(activeReport), () => setActiveReport(null));
 
@@ -591,7 +606,7 @@ export function DashboardView({
                   ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending_12h;
                 const pendingInfo =
                   order.status === 'pending_12h'
-                    ? getPending12hRemaining(order.created_at, lang)
+                    ? getPending12hRemaining(order.created_at, lang, nowMs)
                     : null;
                 return (
                   <div
@@ -620,7 +635,9 @@ export function DashboardView({
                         {pendingInfo && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-amber-700 font-medium">{pendingInfo.label}</span>
+                            <span className="text-amber-700 font-mono font-medium tabular-nums">
+                              {pendingInfo.label}
+                            </span>
                           </>
                         )}
                       </div>

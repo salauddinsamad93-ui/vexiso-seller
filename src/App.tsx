@@ -36,6 +36,7 @@ import {
   triggerOrderPushNotification,
 } from './lib/notifications';
 import {
+  autoConfirmPendingOrder,
   deleteStoreNotifications,
   deleteStoreOrder,
   deleteStoreProduct,
@@ -46,6 +47,9 @@ import {
   fetchStoreProducts,
   fetchStoreReviews,
   formatSupabaseError,
+  insertAutomatedSellerOrderMessage,
+  insertCustomerStoreNotification,
+  insertSellerNotificationRecord,
   markNotificationRead,
   normalizeOrderRow,
   normalizeReviewRow,
@@ -114,10 +118,17 @@ export default function App() {
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const knownReviewIdsRef = useRef<Set<string>>(new Set());
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
+  const autoConfirmInFlightRef = useRef<Set<string>>(new Set());
+  const emittedAlertIdsRef = useRef<Set<string>>(new Set());
+  const ordersRef = useRef<OrderRecord[]>(orders);
   const notifPrefsRef = useRef<NotificationPreferences>(notifPrefs);
   const moreLayerTokenRef = useRef<string>('');
 
   useBackLayer(clearDemoConfirmOpen, () => setClearDemoConfirmOpen(false));
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
 
   useEffect(() => {
     notifPrefsRef.current = notifPrefs;
@@ -225,6 +236,7 @@ export default function App() {
 
       const alertId = options?.id || `live-${category}-${Date.now()}`;
       const nowIso = new Date().toISOString();
+      emittedAlertIdsRef.current.add(alertId);
 
       triggerOrderPushNotification(title, message, prefs.sound_enabled);
 
@@ -260,6 +272,95 @@ export default function App() {
     },
     [store?.id]
   );
+
+  // 12-Hour Automatic Confirmation Engine:
+  // Confirms expired Pending (12h) orders atomically in Supabase, notifies customer & seller,
+  // and logs an automated seller chat message in store_messages.
+  const runAutoConfirmSweep = useCallback(async () => {
+    if (!store?.id) return;
+    const storeId = store.id;
+    const storeName = store.name;
+    const now = Date.now();
+    const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+
+    const dueOrders = ordersRef.current.filter((o) => {
+      if (o.store_id !== storeId || o.status !== 'pending_12h') return false;
+      if (autoConfirmInFlightRef.current.has(o.id)) return false;
+      const createdMs = new Date(o.created_at).getTime();
+      return Number.isFinite(createdMs) && now >= createdMs + TWELVE_HOURS_MS;
+    });
+
+    if (dueOrders.length === 0) return;
+
+    for (const pendingOrder of dueOrders) {
+      autoConfirmInFlightRef.current.add(pendingOrder.id);
+      try {
+        const updatedOrder = await autoConfirmPendingOrder(storeId, pendingOrder.id);
+        if (!updatedOrder) continue;
+
+        setOrders((prev) =>
+          prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+        );
+
+        const orderCode =
+          updatedOrder.order_number || updatedOrder.order_code || updatedOrder.id.slice(0, 8);
+        const custPhone = updatedOrder.sender_phone || updatedOrder.customer_phone || null;
+
+        void insertCustomerStoreNotification({
+          store_id: storeId,
+          customer_phone: custPhone,
+          title: 'অর্ডার কনফার্ম হয়েছে!',
+          message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পূর্ণ হওয়ায় স্বয়ংক্রিয়ভাবে কনফার্ম হয়েছে।`,
+          type: 'order',
+        });
+
+        void insertAutomatedSellerOrderMessage({
+          store_id: storeId,
+          customer_name: updatedOrder.customer_name,
+          customer_phone: custPhone,
+          order_id: updatedOrder.id,
+          message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পেন্ডিং সময় শেষে স্বয়ংক্রিয়ভাবে কনফার্ম করা হয়েছে। শীঘ্রই ডেলিভারির জন্য পাঠানো হবে।`,
+        }).then((createdMsg) => {
+          if (createdMsg) {
+            knownMessageIdsRef.current.add(createdMsg.id);
+            setMessages((prev) =>
+              prev.some((m) => m.id === createdMsg.id) ? prev : [createdMsg, ...prev]
+            );
+          }
+        });
+
+        const sellerNotifTitle = storeName;
+        const sellerNotifBody = `অর্ডার #${orderCode} ১২ ঘণ্টা পূর্ণ হওয়ায় অটো-কনফার্ম হয়েছে!`;
+        const persistedNotif = await insertSellerNotificationRecord({
+          store_id: storeId,
+          title: sellerNotifTitle,
+          message: sellerNotifBody,
+          type: 'new_orders',
+        });
+
+        const alertId = persistedNotif?.id || `auto-confirm-${updatedOrder.id}`;
+        emittedAlertIdsRef.current.add(alertId);
+
+        if (persistedNotif) {
+          setNotifications((prev) =>
+            prev.some((n) => n.id === persistedNotif.id)
+              ? prev
+              : [persistedNotif, ...prev].slice(0, 40)
+          );
+        }
+
+        emitLiveAlert('new_orders', sellerNotifTitle, sellerNotifBody, {
+          force: true,
+          id: alertId,
+          skipAddToList: Boolean(persistedNotif),
+        });
+      } catch {
+        // Silent retry on next 15s tick if transient network error
+      } finally {
+        autoConfirmInFlightRef.current.delete(pendingOrder.id);
+      }
+    }
+  }, [store?.id, store?.name, emitLiveAlert]);
 
   useEffect(() => {
     return () => {
@@ -367,6 +468,20 @@ export default function App() {
     if (!store?.id) return;
     loadStoreData(store.id);
   }, [store?.id, loadStoreData]);
+
+  // Run 12-hour auto-confirm sweep immediately on orders load/change AND every 15 seconds
+  useEffect(() => {
+    if (!store?.id) return;
+    void runAutoConfirmSweep();
+  }, [store?.id, orders, runAutoConfirmSweep]);
+
+  useEffect(() => {
+    if (!store?.id) return;
+    const sweepInterval = window.setInterval(() => {
+      void runAutoConfirmSweep();
+    }, 15000);
+    return () => window.clearInterval(sweepInterval);
+  }, [store?.id, runAutoConfirmSweep]);
 
   // Realtime Supabase subscription + gentle 25s polling fallback for live notifications
   useEffect(() => {
@@ -585,10 +700,12 @@ export default function App() {
           setNotifications((prev) =>
             prev.some((n) => n.id === newNotif.id) ? prev : [newNotif, ...prev]
           );
-          emitLiveAlert('new_orders', newNotif.title, newNotif.message, {
-            id: newNotif.id,
-            skipAddToList: true,
-          });
+          if (!emittedAlertIdsRef.current.has(newNotif.id)) {
+            emitLiveAlert('new_orders', newNotif.title, newNotif.message, {
+              id: newNotif.id,
+              skipAddToList: true,
+            });
+          }
         }
       )
       .subscribe();

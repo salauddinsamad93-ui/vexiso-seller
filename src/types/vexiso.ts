@@ -163,6 +163,9 @@ export interface ProductRecord {
   variants?: ProductVariants | null;
   specs?: ProductSpec[] | Record<string, string> | null;
   buying_price?: number | null;
+  cost_price?: number | null;
+  purchase_price?: number | null;
+  cost?: number | null;
   min_price?: number | null;
   description?: string | null;
   created_at?: string;
@@ -172,6 +175,8 @@ export interface OrderItem {
   product_id?: string;
   title: string;
   thumbnail_url?: string | null;
+  image?: string | null;
+  image_url?: string | null;
   quantity: number;
   price: number;
   variant?: string | null;

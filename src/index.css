@@ -46,28 +46,52 @@
 }
 
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    size: auto;
+    margin: 10mm;
   }
-  .vexiso-invoice-print,
-  .vexiso-invoice-print * {
-    visibility: visible;
-  }
-  .vexiso-invoice-overlay {
-    position: absolute !important;
-    inset: 0 !important;
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
     background: #ffffff !important;
+    margin: 0 !important;
     padding: 0 !important;
   }
-  .vexiso-invoice-print {
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
+
+  body > *:not(#printable-invoice-portal) {
+    display: none !important;
+  }
+
+  #printable-invoice-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  #printable-invoice {
+    position: static !important;
     width: 100% !important;
     max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 12px !important;
     box-shadow: none !important;
     border: none !important;
     border-radius: 0 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 }
 

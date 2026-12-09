@@ -458,31 +458,47 @@ export function formatDateTime(iso: string | null | undefined, lang: Language = 
   }).format(d);
 }
 
-export function getPending12hRemaining(createdAt: string, lang: Language): {
+export function getPending12hRemaining(
+  createdAt: string,
+  lang: Language,
+  nowMs: number = Date.now()
+): {
   label: string;
+  compactLabel: string;
   isUrgent: boolean;
   isExpired: boolean;
 } {
   const createdMs = new Date(createdAt).getTime();
   const deadlineMs = createdMs + 12 * 60 * 60 * 1000;
-  const diffMs = deadlineMs - Date.now();
+  const diffMs = deadlineMs - nowMs;
 
-  if (diffMs <= 0) {
+  if (!Number.isFinite(createdMs) || diffMs <= 0) {
     return {
-      label: lang === 'bn' ? '১২ ঘন্টা অতিক্রম করেছে' : '12h window passed',
+      label:
+        lang === 'bn'
+          ? '১২ ঘণ্টা পূর্ণ — অটো-কনফার্ম হচ্ছে...'
+          : '12h complete — auto-confirming...',
+      compactLabel: lang === 'bn' ? 'অটো-কনফার্ম হচ্ছে' : 'Auto-confirming',
       isUrgent: true,
       isExpired: true,
     };
   }
 
-  const hours = Math.floor(diffMs / (1000 * 60 * 60));
-  const mins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const hStr = pad2(hours);
+  const mStr = pad2(mins);
+  const sStr = pad2(secs);
 
   return {
     label:
       lang === 'bn'
-        ? `${hours} ঘন্টা ${mins} মিনিট বাকি`
-        : `${hours}h ${mins}m left to confirm`,
+        ? `অটো-কনফার্ম হতে ${hStr}ঘ ${mStr}মি ${sStr}সে বাকি`
+        : `${hStr}h ${mStr}m ${sStr}s left to auto-confirm`,
+    compactLabel: `${hStr}h ${mStr}m ${sStr}s`,
     isUrgent: hours < 3,
     isExpired: false,
   };

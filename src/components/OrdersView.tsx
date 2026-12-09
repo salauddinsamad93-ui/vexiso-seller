@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -9,6 +10,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Lock,
   MapPin,
   MessageSquare,
   Package,
@@ -17,6 +19,7 @@ import {
   Search,
   Send,
   ShoppingBag,
+  ShoppingCart,
   Star,
   Store,
   Trash2,
@@ -42,6 +45,7 @@ import {
 import {
   getProductImages,
   Language,
+  OrderItem,
   OrderRecord,
   OrderStatus,
   ProductRecord,
@@ -184,12 +188,57 @@ export function OrdersView({
   useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
 
   const hasCustomDateRange = Boolean(startDate || endDate);
+  const hasPending12h = useMemo(
+    () => orders.some((o) => o.status === 'pending_12h'),
+    [orders]
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!hasPending12h) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasPending12h]);
 
   const productById = useMemo(() => {
     const map = new Map<string, ProductRecord>();
     for (const p of products) map.set(p.id, p);
     return map;
   }, [products]);
+
+  const productByTitle = useMemo(() => {
+    const map = new Map<string, ProductRecord>();
+    for (const p of products) {
+      const key = p.title.trim().toLowerCase();
+      if (key && !map.has(key)) map.set(key, p);
+    }
+    return map;
+  }, [products]);
+
+  const resolveProductForItem = (item: OrderItem): ProductRecord | undefined => {
+    if (item.product_id) {
+      const byId = productById.get(item.product_id);
+      if (byId) return byId;
+    }
+    const cleanTitle = (item.title || '').trim().toLowerCase();
+    if (cleanTitle) return productByTitle.get(cleanTitle);
+    return undefined;
+  };
+
+  const resolveItemThumbnail = (item: OrderItem): string | undefined => {
+    const prod = resolveProductForItem(item);
+    return (
+      item.thumbnail_url ||
+      item.image ||
+      item.image_url ||
+      prod?.image_url ||
+      (prod ? getProductImages(prod)[0] : undefined) ||
+      undefined
+    );
+  };
 
   const statusSelectOptions = useMemo(
     () =>
@@ -644,7 +693,7 @@ export function OrdersView({
               ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending_12h;
             const pending12h =
               order.status === 'pending_12h'
-                ? getPending12hRemaining(order.created_at, lang)
+                ? getPending12hRemaining(order.created_at, lang, nowMs)
                 : null;
             const isCod = (order.payment_method || 'cod').toLowerCase() === 'cod';
             const fullBdLocation = [order.upazila, order.district, order.division]
@@ -661,12 +710,41 @@ export function OrdersView({
                 : lang === 'bn'
                   ? 'আইটেম'
                   : 'Items';
+            const singleItemThumb =
+              items.length === 1 ? resolveItemThumbnail(items[0]) : undefined;
 
             const isExpanded = expandedOrderId === order.id;
             const isLongPressed = longPressedOrderId === order.id;
             const matchedOrderReviews =
               isExpanded && order.status === 'delivered' ? getReviewsForOrder(order) : [];
             const reviewsExpanded = expandedReviewsOrderId === order.id;
+
+            // Seller-only private cost & profit math (never exposed to customer storefront or invoice)
+            const itemsSellingSum = items.reduce(
+              (sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1),
+              0
+            );
+            const sellingSubtotal =
+              items.length > 0
+                ? itemsSellingSum
+                : typeof order.subtotal === 'number' && order.subtotal > 0
+                  ? order.subtotal
+                  : Math.max(
+                      0,
+                      order.total_amount -
+                        Number(order.delivery_charge || 0) +
+                        Number(order.discount_amount || 0)
+                    );
+            const totalBuyingCost = items.reduce((sum, it) => {
+              const prod = resolveProductForItem(it);
+              const unitCost = Number(
+                prod?.cost_price || prod?.buying_price || prod?.purchase_price || prod?.cost || 0
+              );
+              return sum + (Number.isFinite(unitCost) ? unitCost : 0) * Number(it.quantity || 1);
+            }, 0);
+            const orderDiscount = Number(order.discount_amount || 0);
+            const netProfit = sellingSubtotal - orderDiscount - totalBuyingCost;
+            const isProfitPositive = netProfit >= 0;
 
             return (
               <div
@@ -693,13 +771,40 @@ export function OrdersView({
                     }
                   }}
                   aria-expanded={isExpanded}
-                  className="px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 select-none cursor-pointer"
+                  className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 select-none cursor-pointer"
                 >
-                  <div className="min-w-0 flex-1 flex items-center gap-2 sm:gap-3">
+                  <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                    {/* Far-Left 36x36px Thumbnail (1 item) or Shopping Cart Icon (multi-item) */}
+                    {items.length > 1 ? (
+                      <div
+                        className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center shrink-0"
+                        title={
+                          lang === 'bn'
+                            ? `${items.length}টি আলাদা পণ্য`
+                            : `${items.length} cart items`
+                        }
+                      >
+                        <ShoppingCart className="w-4 h-4" />
+                      </div>
+                    ) : (
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                        {singleItemThumb ? (
+                          <img
+                            src={singleItemThumb}
+                            alt={items[0]?.title || orderCode}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Package className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
+                    )}
+
                     <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 shrink-0">
                       #{orderCode}
                     </span>
-                    <span className="font-semibold text-xs sm:text-sm text-slate-800 truncate max-w-[110px] sm:max-w-[160px]">
+                    <span className="font-semibold text-xs sm:text-sm text-slate-800 truncate max-w-[95px] sm:max-w-[155px]">
                       {order.customer_name}
                     </span>
                     <span className="hidden sm:inline text-slate-300" aria-hidden="true">
@@ -711,6 +816,19 @@ export function OrdersView({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {pending12h && (
+                      <span
+                        className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold tabular-nums rounded-md border whitespace-nowrap ${
+                          pending12h.isUrgent
+                            ? 'text-rose-700 bg-rose-50 border-rose-200'
+                            : 'text-amber-700 bg-amber-50 border-amber-200'
+                        }`}
+                        title={pending12h.label}
+                      >
+                        <Clock className="w-3 h-3" />
+                        {pending12h.compactLabel}
+                      </span>
+                    )}
                     <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 tabular-nums">
                       {formatTaka(order.total_amount, lang)}
                     </span>
@@ -778,7 +896,7 @@ export function OrdersView({
                         </span>
                         {pending12h && (
                           <span
-                            className={`inline-flex items-center gap-1 font-medium ${
+                            className={`inline-flex items-center gap-1 font-mono font-semibold tabular-nums ${
                               pending12h.isUrgent ? 'text-rose-700' : 'text-amber-700'
                             }`}
                           >
@@ -801,17 +919,19 @@ export function OrdersView({
                           className="min-w-[148px]"
                           buttonClassName="min-h-[38px] rounded-lg"
                         />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCopiedSlip(false);
-                            setInvoiceOrder(order);
-                          }}
-                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>{lang === 'bn' ? 'ইনভয়েস / প্রিন্ট' : 'Invoice'}</span>
-                        </button>
+                        {order.status === 'confirmed' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCopiedSlip(false);
+                              setInvoiceOrder(order);
+                            }}
+                            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>{lang === 'bn' ? 'ইনভয়েস / প্রিন্ট' : 'Invoice'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -820,31 +940,34 @@ export function OrdersView({
                       {/* Product Items */}
                       <div className="lg:col-span-5 space-y-2.5">
                         {items.length > 0 ? (
-                          items.map((item, idx) => (
-                            <div key={idx} className="flex items-center gap-3">
-                              <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                                {item.thumbnail_url ? (
-                                  <img
-                                    src={item.thumbnail_url}
-                                    alt={item.title}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <Package className="w-4 h-4 text-slate-400" />
-                                )}
+                          items.map((item, idx) => {
+                            const itemThumb = resolveItemThumbnail(item);
+                            return (
+                              <div key={idx} className="flex items-center gap-3">
+                                <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                                  {itemThumb ? (
+                                    <img
+                                      src={itemThumb}
+                                      alt={item.title}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <Package className="w-4 h-4 text-slate-400" />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-medium text-slate-900 truncate">
+                                    {item.title}
+                                  </p>
+                                  <p className="text-xs text-slate-500 font-mono tabular-nums">
+                                    {item.quantity} × {formatTaka(item.price, lang)}
+                                    {item.variant ? ` · ${item.variant}` : ''}
+                                  </p>
+                                </div>
                               </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm font-medium text-slate-900 truncate">
-                                  {item.title}
-                                </p>
-                                <p className="text-xs text-slate-500 font-mono tabular-nums">
-                                  {item.quantity} × {formatTaka(item.price, lang)}
-                                  {item.variant ? ` · ${item.variant}` : ''}
-                                </p>
-                              </div>
-                            </div>
-                          ))
+                            );
+                          })
                         ) : (
                           <p className="text-xs text-slate-500">
                             {lang === 'bn' ? 'অর্ডার আইটেম বিস্তারিত নেই' : 'No line-item details'}
@@ -893,6 +1016,62 @@ export function OrdersView({
                         <p className="pt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
                           {t.orders.total}: {formatTaka(order.total_amount, lang)}
                         </p>
+                      </div>
+                    </div>
+
+                    {/* Seller-Only Private Buying Cost & Net Profit Breakdown (NEVER shown to customers or invoices) */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                          <Lock className="w-3.5 h-3.5 text-slate-500" />
+                          <span>সেলার হিসাব (শুধুমাত্র আপনার জন্য)</span>
+                        </p>
+                        {orderDiscount > 0 && (
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                            {lang === 'bn' ? 'ডিসকাউন্ট বাদ:' : 'Discount:'}{' '}
+                            -{formatTaka(orderDiscount, lang)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between">
+                          <p className="text-[11px] font-medium text-slate-500">
+                            বিক্রয় মূল্য (Selling Subtotal)
+                          </p>
+                          <p className="font-mono text-sm font-bold text-slate-900 tabular-nums sm:mt-0.5">
+                            {formatTaka(sellingSubtotal, lang)}
+                          </p>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between">
+                          <p className="text-[11px] font-medium text-slate-500">
+                            আসল ক্রয়মূল্য (Buying Cost)
+                          </p>
+                          <p className="font-mono text-sm font-bold text-slate-700 tabular-nums sm:mt-0.5">
+                            {formatTaka(totalBuyingCost, lang)}
+                          </p>
+                        </div>
+
+                        <div
+                          className={`rounded-lg border px-3 py-2 flex sm:block items-center justify-between ${
+                            isProfitPositive
+                              ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
+                              : 'border-rose-200 bg-rose-50/80 text-rose-800'
+                          }`}
+                        >
+                          <p className="text-[11px] font-semibold">
+                            সব বাদে মোট লাভ (Net Profit)
+                          </p>
+                          <p
+                            className={`font-mono text-sm font-bold tabular-nums sm:mt-0.5 ${
+                              isProfitPositive ? 'text-emerald-700' : 'text-rose-700'
+                            }`}
+                          >
+                            {netProfit < 0 ? '-' : ''}
+                            {formatTaka(Math.abs(netProfit), lang)}
+                          </p>
+                        </div>
                       </div>
                     </div>
 
@@ -1102,298 +1281,297 @@ export function OrdersView({
         onCancel={() => setDeleteTarget(null)}
       />
 
-      {/* 1-Click Printable Order Invoice & Packing Slip Modal */}
-      {invoiceOrder && (() => {
-        const invItems = Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [];
-        const itemsSum = invItems.reduce(
-          (sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1),
-          0
-        );
-        const subtotal =
-          typeof invoiceOrder.subtotal === 'number' && invoiceOrder.subtotal > 0
-            ? invoiceOrder.subtotal
-            : itemsSum || invoiceOrder.total_amount;
-        const deliveryCharge =
-          typeof invoiceOrder.delivery_charge === 'number'
-            ? invoiceOrder.delivery_charge
-            : Math.max(
-                0,
-                invoiceOrder.total_amount - subtotal + Number(invoiceOrder.discount_amount || 0)
-              );
-        const discountAmt = Number(invoiceOrder.discount_amount || 0);
-        const invStatusMeta =
-          ORDER_STATUS_META[invoiceOrder.status] ?? ORDER_STATUS_META.pending_12h;
-        const invIsCod = (invoiceOrder.payment_method || 'cod').toLowerCase() === 'cod';
-        const invCode =
-          invoiceOrder.order_number || invoiceOrder.order_code || invoiceOrder.id.slice(0, 8);
-        const invLocation = [invoiceOrder.upazila, invoiceOrder.district, invoiceOrder.division]
-          .filter(Boolean)
-          .join(', ');
-        const brandColor = store?.primary_color || '#0F766E';
-        const brandText = getContrastTextColor(brandColor);
+      {/* 1-Click Printable Order Invoice & Packing Slip Modal (Portal -> clean 1-page PDF) */}
+      {invoiceOrder &&
+        createPortal(
+          (() => {
+            const invItems = Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [];
+            const itemsSum = invItems.reduce(
+              (sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1),
+              0
+            );
+            const subtotal =
+              typeof invoiceOrder.subtotal === 'number' && invoiceOrder.subtotal > 0
+                ? invoiceOrder.subtotal
+                : itemsSum || invoiceOrder.total_amount;
+            const deliveryCharge =
+              typeof invoiceOrder.delivery_charge === 'number'
+                ? invoiceOrder.delivery_charge
+                : Math.max(
+                    0,
+                    invoiceOrder.total_amount - subtotal + Number(invoiceOrder.discount_amount || 0)
+                  );
+            const discountAmt = Number(invoiceOrder.discount_amount || 0);
+            const invIsCod = (invoiceOrder.payment_method || 'cod').toLowerCase() === 'cod';
+            const invCode =
+              invoiceOrder.order_number || invoiceOrder.order_code || invoiceOrder.id.slice(0, 8);
+            const invLocation = [invoiceOrder.upazila, invoiceOrder.district, invoiceOrder.division]
+              .filter(Boolean)
+              .join(', ');
+            const brandColor = store?.primary_color || '#0F766E';
+            const brandText = getContrastTextColor(brandColor);
 
-        return (
-          <div
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto vexiso-invoice-overlay"
-            role="dialog"
-            aria-modal="true"
-            aria-label={lang === 'bn' ? 'অর্ডার ইনভয়েস' : 'Order Invoice'}
-            onClick={() => setInvoiceOrder(null)}
-          >
-            <div
-              className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto vexiso-invoice-print"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Modal Header (Hidden on Print) */}
-              <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50 print:hidden">
-                <div className="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!stepBack()) setInvoiceOrder(null);
-                    }}
-                    aria-label={lang === 'bn' ? 'পিছনে যান' : 'Back'}
-                    className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                  <div className="min-w-0">
-                    <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
-                      {lang === 'bn' ? 'ইনভয়েস ও প্যাকিং স্লিপ' : 'Invoice & Packing Slip'}
-                    </h2>
-                    <p className="text-[11px] font-mono text-slate-500 truncate">#{invCode}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInvoiceOrder(null)}
-                  aria-label="Close invoice"
-                  className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+            return (
+              <div
+                id="printable-invoice-portal"
+                className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+                role="dialog"
+                aria-modal="true"
+                aria-label={lang === 'bn' ? 'অর্ডার ইনভয়েস' : 'Order Invoice'}
+                onClick={() => setInvoiceOrder(null)}
+              >
+                <div
+                  id="printable-invoice"
+                  className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Printable Sheet Body */}
-              <div className="p-5 sm:p-7 space-y-5 max-h-[72vh] overflow-y-auto print:max-h-none print:overflow-visible">
-                {/* Store Brand Header */}
-                <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {store?.logo_url ? (
-                      <img
-                        src={store.logo_url}
-                        alt={store.name}
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
-                      />
-                    ) : (
-                      <div
-                        className="w-12 h-12 rounded-xl flex items-center justify-center font-display font-bold text-lg shrink-0"
-                        style={{ backgroundColor: brandColor, color: brandText }}
+                  {/* Modal Header (Hidden on Print) */}
+                  <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50 print:hidden">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!stepBack()) setInvoiceOrder(null);
+                        }}
+                        aria-label={lang === 'bn' ? 'পিছনে যান' : 'Back'}
+                        className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                       >
-                        {store?.name?.charAt(0)?.toUpperCase() || <Store className="w-5 h-5" />}
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <div className="min-w-0">
+                        <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                          {lang === 'bn' ? 'ইনভয়েস ও প্যাকিং স্লিপ' : 'Invoice & Packing Slip'}
+                        </h2>
+                        <p className="text-[11px] font-mono text-slate-500 truncate">#{invCode}</p>
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-display text-lg font-bold text-slate-900 truncate">
-                        {store?.name || 'Vexiso Store'}
-                      </p>
-                      {store?.subdomain && (
-                        <p className="text-xs font-mono text-slate-500">
-                          {store.custom_domain || formatStoreSubdomain(store.subdomain, store.name)}
-                        </p>
-                      )}
-                      {store?.whatsapp_number && (
-                        <p className="text-xs font-mono text-slate-500">
-                          WhatsApp: {store.whatsapp_number}
-                        </p>
-                      )}
                     </div>
-                  </div>
-                  <div className="text-right shrink-0 space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      {lang === 'bn' ? 'ইনভয়েস' : 'INVOICE'}
-                    </p>
-                    <p className="font-mono text-sm font-bold text-slate-900">#{invCode}</p>
-                    <p className="text-[11px] text-slate-500 tabular-nums">
-                      {formatDateTime(invoiceOrder.created_at, lang)}
-                    </p>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold rounded border ${invStatusMeta.colorClass}`}
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceOrder(null)}
+                      aria-label="Close invoice"
+                      className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
                     >
-                      {lang === 'bn' ? invStatusMeta.bn : invStatusMeta.en}
-                    </span>
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                </div>
 
-                {/* Ship To & Payment Details */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200/80">
-                  <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      {lang === 'bn' ? 'ক্রেতার তথ্য ও ডেলিভারি ঠিকানা' : 'Bill & Ship To'}
-                    </p>
-                    <p className="text-sm font-bold text-slate-900">{invoiceOrder.customer_name}</p>
-                    {invoiceOrder.customer_phone && (
-                      <p className="text-xs font-mono text-slate-700">{invoiceOrder.customer_phone}</p>
-                    )}
-                    {invLocation && (
-                      <p className="text-xs font-medium text-slate-700">{invLocation}</p>
-                    )}
-                    {invoiceOrder.address_detail && (
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {invoiceOrder.address_detail}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-1 sm:text-right">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      {lang === 'bn' ? 'পেমেন্ট বিবরণ' : 'Payment Details'}
-                    </p>
-                    <p className="text-sm font-semibold text-slate-900">
-                      {invIsCod
-                        ? t.orders.cod
-                        : `${t.orders.advance} (${invoiceOrder.payment_method})`}
-                    </p>
-                    {!invIsCod && invoiceOrder.trx_id && (
-                      <p className="text-xs font-mono text-slate-700">
-                        TrxID: <span className="font-semibold">{invoiceOrder.trx_id}</span>
-                      </p>
-                    )}
-                    {!invIsCod && invoiceOrder.sender_phone && (
-                      <p className="text-xs font-mono text-slate-600">
-                        {t.orders.senderPhone}: {invoiceOrder.sender_phone}
-                      </p>
-                    )}
-                    <p className="text-xs font-semibold text-teal-700 pt-1">
-                      {invIsCod
-                        ? lang === 'bn'
-                          ? 'ডেলিভারির সময় সংগ্রহযোগ্য'
-                          : 'Amount Due on Delivery'
-                        : lang === 'bn'
-                          ? 'অ্যাডভান্স পেমেন্ট প্রদত্ত'
-                          : 'Paid in Advance'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Line Items Table */}
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th className="py-2.5 px-3.5">{lang === 'bn' ? 'পণ্য' : 'Item'}</th>
-                        <th className="py-2.5 px-2.5 text-center">{lang === 'bn' ? 'পরিমাণ' : 'Qty'}</th>
-                        <th className="py-2.5 px-2.5 text-right">{lang === 'bn' ? 'দর' : 'Price'}</th>
-                        <th className="py-2.5 px-3.5 text-right">{lang === 'bn' ? 'মোট' : 'Amount'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-xs">
-                      {invItems.length > 0 ? (
-                        invItems.map((it, i) => (
-                          <tr key={i}>
-                            <td className="py-2.5 px-3.5">
-                              <p className="font-semibold text-slate-900">{it.title}</p>
-                              {it.variant && (
-                                <p className="text-[11px] text-slate-500">{it.variant}</p>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-2.5 text-center font-mono tabular-nums text-slate-700">
-                              {it.quantity}
-                            </td>
-                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                              {formatTaka(it.price, lang)}
-                            </td>
-                            <td className="py-2.5 px-3.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                              {formatTaka(it.price * it.quantity, lang)}
-                            </td>
-                          </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan={4} className="py-4 px-3.5 text-center text-slate-500">
-                            {lang === 'bn' ? 'কোনো পণ্যের বিস্তারিত নেই' : 'No line-item details'}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Totals */}
-                <div className="flex justify-end">
-                  <div className="w-full sm:w-64 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span>{lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
-                      <span className="font-mono tabular-nums">{formatTaka(subtotal, lang)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span>{lang === 'bn' ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
-                      <span className="font-mono tabular-nums">
-                        {deliveryCharge > 0
-                          ? formatTaka(deliveryCharge, lang)
-                          : lang === 'bn'
-                            ? 'ফ্রি'
-                            : 'Free'}
-                      </span>
-                    </div>
-                    {discountAmt > 0 && (
-                      <div className="flex items-center justify-between text-emerald-700">
-                        <span>{lang === 'bn' ? 'ডিসকাউন্ট' : 'Discount'}</span>
-                        <span className="font-mono tabular-nums">
-                          -{formatTaka(discountAmt, lang)}
-                        </span>
+                  {/* Printable Sheet Body (Customer-facing ONLY — no status badge, no cost/profit) */}
+                  <div className="p-5 sm:p-7 space-y-5 max-h-[72vh] overflow-y-auto print:max-h-none print:overflow-visible print:p-0 print:space-y-3">
+                    {/* Store Brand Header */}
+                    <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 print:pb-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {store?.logo_url ? (
+                          <img
+                            src={store.logo_url}
+                            alt={store.name}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div
+                            className="w-12 h-12 rounded-xl flex items-center justify-center font-display font-bold text-lg shrink-0"
+                            style={{ backgroundColor: brandColor, color: brandText }}
+                          >
+                            {store?.name?.charAt(0)?.toUpperCase() || <Store className="w-5 h-5" />}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-display text-lg font-bold text-slate-900 truncate">
+                            {store?.name || 'Vexiso Store'}
+                          </p>
+                          {store?.subdomain && (
+                            <p className="text-xs font-mono text-slate-500">
+                              {store.custom_domain || formatStoreSubdomain(store.subdomain, store.name)}
+                            </p>
+                          )}
+                          {store?.whatsapp_number && (
+                            <p className="text-xs font-mono text-slate-500">
+                              WhatsApp: {store.whatsapp_number}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    )}
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
-                      <span>{lang === 'bn' ? 'সর্বমোট' : 'Grand Total'}</span>
-                      <span className="font-mono tabular-nums">
-                        {formatTaka(invoiceOrder.total_amount, lang)}
-                      </span>
+                      <div className="text-right shrink-0 space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          {lang === 'bn' ? 'ইনভয়েস' : 'INVOICE'}
+                        </p>
+                        <p className="font-mono text-sm font-bold text-slate-900">#{invCode}</p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {formatDateTime(invoiceOrder.created_at, lang)}
+                        </p>
+                      </div>
                     </div>
+
+                    {/* Ship To & Payment Details */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200/80 print:grid-cols-2 print:p-3 print:gap-3">
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          {lang === 'bn' ? 'ক্রেতার তথ্য ও ডেলিভারি ঠিকানা' : 'Bill & Ship To'}
+                        </p>
+                        <p className="text-sm font-bold text-slate-900">{invoiceOrder.customer_name}</p>
+                        {invoiceOrder.customer_phone && (
+                          <p className="text-xs font-mono text-slate-700">{invoiceOrder.customer_phone}</p>
+                        )}
+                        {invLocation && (
+                          <p className="text-xs font-medium text-slate-700">{invLocation}</p>
+                        )}
+                        {invoiceOrder.address_detail && (
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            {invoiceOrder.address_detail}
+                          </p>
+                        )}
+                      </div>
+                      <div className="space-y-1 sm:text-right print:text-right">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          {lang === 'bn' ? 'পেমেন্ট বিবরণ' : 'Payment Details'}
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {invIsCod
+                            ? t.orders.cod
+                            : `${t.orders.advance} (${invoiceOrder.payment_method})`}
+                        </p>
+                        {!invIsCod && invoiceOrder.trx_id && (
+                          <p className="text-xs font-mono text-slate-700">
+                            TrxID: <span className="font-semibold">{invoiceOrder.trx_id}</span>
+                          </p>
+                        )}
+                        {!invIsCod && invoiceOrder.sender_phone && (
+                          <p className="text-xs font-mono text-slate-600">
+                            {t.orders.senderPhone}: {invoiceOrder.sender_phone}
+                          </p>
+                        )}
+                        <p className="text-xs font-semibold text-teal-700 pt-1">
+                          {invIsCod
+                            ? lang === 'bn'
+                              ? 'ডেলিভারির সময় সংগ্রহযোগ্য'
+                              : 'Amount Due on Delivery'
+                            : lang === 'bn'
+                              ? 'অ্যাডভান্স পেমেন্ট প্রদত্ত'
+                              : 'Paid in Advance'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Line Items Table */}
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            <th className="py-2.5 px-3.5">{lang === 'bn' ? 'পণ্য' : 'Item'}</th>
+                            <th className="py-2.5 px-2.5 text-center">{lang === 'bn' ? 'পরিমাণ' : 'Qty'}</th>
+                            <th className="py-2.5 px-2.5 text-right">{lang === 'bn' ? 'দর' : 'Price'}</th>
+                            <th className="py-2.5 px-3.5 text-right">{lang === 'bn' ? 'মোট' : 'Amount'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-xs">
+                          {invItems.length > 0 ? (
+                            invItems.map((it, i) => (
+                              <tr key={i}>
+                                <td className="py-2.5 px-3.5 print:py-2">
+                                  <p className="font-semibold text-slate-900">{it.title}</p>
+                                  {it.variant && (
+                                    <p className="text-[11px] text-slate-500">{it.variant}</p>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-2.5 print:py-2 text-center font-mono tabular-nums text-slate-700">
+                                  {it.quantity}
+                                </td>
+                                <td className="py-2.5 px-2.5 print:py-2 text-right font-mono tabular-nums text-slate-700">
+                                  {formatTaka(it.price, lang)}
+                                </td>
+                                <td className="py-2.5 px-3.5 print:py-2 text-right font-mono font-semibold tabular-nums text-slate-900">
+                                  {formatTaka(it.price * it.quantity, lang)}
+                                </td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={4} className="py-4 px-3.5 text-center text-slate-500">
+                                {lang === 'bn' ? 'কোনো পণ্যের বিস্তারিত নেই' : 'No line-item details'}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Totals */}
+                    <div className="flex justify-end">
+                      <div className="w-full sm:w-64 print:w-64 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>{lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
+                          <span className="font-mono tabular-nums">{formatTaka(subtotal, lang)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>{lang === 'bn' ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
+                          <span className="font-mono tabular-nums">
+                            {deliveryCharge > 0
+                              ? formatTaka(deliveryCharge, lang)
+                              : lang === 'bn'
+                                ? 'ফ্রি'
+                                : 'Free'}
+                          </span>
+                        </div>
+                        {discountAmt > 0 && (
+                          <div className="flex items-center justify-between text-emerald-700">
+                            <span>{lang === 'bn' ? 'ডিসকাউন্ট' : 'Discount'}</span>
+                            <span className="font-mono tabular-nums">
+                              -{formatTaka(discountAmt, lang)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
+                          <span>{lang === 'bn' ? 'সর্বমোট' : 'Grand Total'}</span>
+                          <span className="font-mono tabular-nums">
+                            {formatTaka(invoiceOrder.total_amount, lang)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-dashed border-slate-200">
+                      {lang === 'bn'
+                        ? `${store?.name || 'Vexiso Store'}-এর সাথে কেনাকাটার জন্য ধন্যবাদ!`
+                        : `Thank you for shopping with ${store?.name || 'Vexiso Store'}!`}
+                    </p>
+                  </div>
+
+                  {/* Modal Footer Actions (Hidden on Print) */}
+                  <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPackingSlip(invoiceOrder)}
+                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {copiedSlip ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-emerald-700">
+                            {lang === 'bn' ? 'কপি হয়েছে!' : 'Copied!'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'টেক্সট কপি করুন' : 'Copy Slip'}</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1.5 min-h-[40px] px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'প্রিন্ট / PDF সেভ করুন' : 'Print / Save PDF'}</span>
+                    </button>
                   </div>
                 </div>
-
-                <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-dashed border-slate-200">
-                  {lang === 'bn'
-                    ? `${store?.name || 'Vexiso Store'}-এর সাথে কেনাকাটার জন্য ধন্যবাদ!`
-                    : `Thank you for shopping with ${store?.name || 'Vexiso Store'}!`}
-                </p>
               </div>
-
-              {/* Modal Footer Actions (Hidden on Print) */}
-              <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50 print:hidden">
-                <button
-                  type="button"
-                  onClick={() => handleCopyPackingSlip(invoiceOrder)}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
-                >
-                  {copiedSlip ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="text-emerald-700">
-                        {lang === 'bn' ? 'কপি হয়েছে!' : 'Copied!'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{lang === 'bn' ? 'টেক্সট কপি করুন' : 'Copy Slip'}</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'প্রিন্ট / PDF সেভ করুন' : 'Print / Save PDF'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+            );
+          })(),
+          document.body
+        )}
     </div>
   );
 }

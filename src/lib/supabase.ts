@@ -271,8 +271,21 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
   );
   const code = row.order_code || row.order_number || null;
 
+  let parsedItems: OrderItem[] | null = null;
+  if (Array.isArray(raw.items)) {
+    parsedItems = raw.items as OrderItem[];
+  } else if (typeof raw.items === 'string' && raw.items.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw.items);
+      if (Array.isArray(parsed)) parsedItems = parsed as OrderItem[];
+    } catch {
+      parsedItems = null;
+    }
+  }
+
   return {
     ...row,
+    items: parsedItems,
     order_code: code,
     order_number: code,
     customer_name:
@@ -552,6 +565,54 @@ export async function updateOrderStatus(
   return normalizeOrderRow(data as Record<string, unknown>);
 }
 
+/**
+ * Atomically transitions an expired Pending (12h) order to Confirmed.
+ * Only returns the updated row if this call actually performed the transition,
+ * preventing duplicate customer notifications/messages across concurrent tabs.
+ */
+export async function autoConfirmPendingOrder(
+  storeId: string,
+  orderId: string
+): Promise<OrderRecord | null> {
+  const pendingStatuses = ['pending', 'Pending', 'pending_12h', 'Pending (12h)'];
+  const firstAttempt = await supabase
+    .from('orders')
+    .update({ status: 'Confirmed' })
+    .eq('id', orderId)
+    .eq('store_id', storeId)
+    .in('status', pendingStatuses)
+    .select();
+
+  if (!firstAttempt.error) {
+    if (Array.isArray(firstAttempt.data) && firstAttempt.data.length > 0) {
+      return normalizeOrderRow(firstAttempt.data[0] as Record<string, unknown>);
+    }
+    return null;
+  }
+
+  if (
+    firstAttempt.error.code === '23514' ||
+    firstAttempt.error.code === '22P02' ||
+    /check constraint|enum/i.test(firstAttempt.error.message || '')
+  ) {
+    const fallbackAttempt = await supabase
+      .from('orders')
+      .update({ status: 'confirmed' })
+      .eq('id', orderId)
+      .eq('store_id', storeId)
+      .in('status', pendingStatuses)
+      .select();
+
+    if (fallbackAttempt.error) throw fallbackAttempt.error;
+    if (Array.isArray(fallbackAttempt.data) && fallbackAttempt.data.length > 0) {
+      return normalizeOrderRow(fallbackAttempt.data[0] as Record<string, unknown>);
+    }
+    return null;
+  }
+
+  throw firstAttempt.error;
+}
+
 export async function deleteStoreOrder(storeId: string, orderId: string): Promise<void> {
   const { error } = await supabase
     .from('orders')
@@ -726,6 +787,42 @@ export async function fetchStoreNotifications(storeId: string): Promise<Notifica
 
   if (error) throw error;
   return (data as NotificationRecord[]) ?? [];
+}
+
+export async function insertSellerNotificationRecord(input: {
+  store_id: string;
+  title: string;
+  message: string;
+  type?: string;
+}): Promise<NotificationRecord | null> {
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    title: input.title.trim(),
+    message: input.message.trim(),
+    type: input.type || 'new_orders',
+    is_read: false,
+  };
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error } = await supabase
+      .from('notifications')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error && data) return data as NotificationRecord;
+    if (isMissingTableError(error)) return null;
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    return null;
+  }
+  return null;
 }
 
 export async function markNotificationRead(
@@ -989,6 +1086,70 @@ export async function sendSellerMessageReply(
   }
 
   throw new Error('Could not send reply.');
+}
+
+/**
+ * Inserts an automated seller message into `store_messages` (non-blocking if table/columns differ).
+ */
+export async function insertAutomatedSellerOrderMessage(input: {
+  store_id: string;
+  customer_name: string;
+  customer_phone?: string | null;
+  order_id?: string | null;
+  message: string;
+}): Promise<StoreMessageRecord | null> {
+  const cleanMsg = input.message.trim();
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    customer_name: input.customer_name.trim() || 'Customer',
+    customer_phone: input.customer_phone?.trim() || null,
+    order_id: input.order_id ?? null,
+    sender_role: 'seller',
+    sender_type: 'seller',
+    sender: 'seller',
+    is_from_seller: true,
+    message: cleanMsg,
+    body: cleanMsg,
+    is_read: true,
+  };
+
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const { data, error } = await supabase
+      .from('store_messages')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error && data) {
+      return normalizeStoreMessageRow(data as Record<string, unknown>);
+    }
+    if (isMissingTableError(error)) return null;
+
+    const missing = extractMissingColumn(error);
+    if (!missing) return null;
+
+    if (missing === 'message' && 'body' in payload) {
+      const next = { ...payload };
+      delete next.message;
+      payload = next;
+      continue;
+    }
+    if (missing === 'body' && 'message' in payload) {
+      const next = { ...payload };
+      delete next.body;
+      payload = next;
+      continue;
+    }
+    if (missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    return null;
+  }
+
+  return null;
 }
 
 // ============================================================================
