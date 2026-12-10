@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Globe, Lock, Mail, Store } from
 import { COPY } from '../lib/i18n';
 import { formatSupabaseError, supabase } from '../lib/supabase';
 import { Language } from '../types/vexiso';
+import { VexisoTermsModal } from './VexisoTermsModal';
 
 interface AuthScreenProps {
   lang: Language;
@@ -16,6 +17,8 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -32,6 +35,15 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
 
     if (mode === 'signup' && password !== confirmPassword) {
       setErrorMsg(t.auth.passwordMismatch);
+      return;
+    }
+
+    if (mode === 'signup' && !agreedToTerms) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'অ্যাকাউন্ট তৈরি করতে অবশ্যই Vexiso সেলার শর্তাবলী ও নীতিমালায় সম্মত হতে হবে।'
+          : 'Please agree to the Vexiso Seller Terms & Conditions, Prohibited Items Policy & Privacy Policy to create an account.'
+      );
       return;
     }
 
@@ -255,9 +267,41 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
               </div>
             )}
 
+            {mode === 'signup' && (
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={agreedToTerms}
+                    onChange={(e) => {
+                      setAgreedToTerms(e.target.checked);
+                      if (e.target.checked && errorMsg) setErrorMsg(null);
+                    }}
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0 cursor-pointer"
+                  />
+                  <span className="text-xs text-slate-700 leading-relaxed">
+                    {lang === 'bn' ? 'আমি ' : 'I agree to '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setTermsOpen(true);
+                      }}
+                      className="font-semibold text-teal-700 hover:text-teal-900 underline cursor-pointer text-left"
+                    >
+                      {lang === 'bn'
+                        ? 'Vexiso সেলার শর্তাবলী, নিষিদ্ধ পণ্য নীতি এবং প্রাইভেসি পলিসি'
+                        : 'Vexiso Seller Terms & Conditions, Prohibited Items Policy & Privacy Policy'}
+                    </button>
+                    {lang === 'bn' ? '-তে সম্মত হচ্ছি।' : '.'}
+                  </span>
+                </label>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (mode === 'signup' && !agreedToTerms)}
               className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
               {submitting
@@ -271,10 +315,33 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
           </form>
         </div>
 
-        <div className="text-center text-xs text-slate-400">
-          © {new Date().getFullYear()} Vexiso Commerce Bangladesh
+        <div className="text-center text-xs text-slate-400 flex items-center justify-center gap-2 flex-wrap">
+          <span>© {new Date().getFullYear()} Vexiso Commerce Bangladesh</span>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setTermsOpen(true)}
+            className="text-slate-500 hover:text-teal-700 underline cursor-pointer"
+          >
+            {lang === 'bn' ? 'Vexiso সেলার শর্তাবলী ও নীতিমালা' : 'Vexiso Platform Terms'}
+          </button>
         </div>
       </div>
+
+      <VexisoTermsModal
+        open={termsOpen}
+        lang={lang}
+        onClose={() => setTermsOpen(false)}
+        onAccept={
+          mode === 'signup'
+            ? () => {
+                setAgreedToTerms(true);
+                setErrorMsg(null);
+                setTermsOpen(false);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

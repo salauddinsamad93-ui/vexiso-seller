@@ -44,6 +44,7 @@ import {
   ProductStatus,
 } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ResilientProductImage } from './ResilientProductImage';
 import { SubCategorySelect } from './SubCategorySelect';
 
 interface ProductsViewProps {
@@ -221,6 +222,7 @@ export function ProductsView({
         original_price: product.original_price ?? null,
         stock: Number(product.stock ?? 10),
         image_url: gallery[0] || null,
+        image: gallery[0] || null,
         images: gallery,
         video_url: videoUrl,
         fb_video_url: videoUrl,
@@ -398,6 +400,7 @@ export function ProductsView({
           original_price: originalPrice && Number.isFinite(originalPrice) ? originalPrice : null,
           stock: Number.isFinite(stock) ? stock : 10,
           image_url: form.images[0] || null,
+          image: form.images[0] || null,
           images: form.images,
           video_url: form.video_url.trim() || null,
           fb_video_url: form.video_url.trim() || null,
@@ -547,16 +550,11 @@ export function ProductsView({
                 >
                   <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                     <div className="relative w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                      {cover ? (
-                        <img
-                          src={cover}
-                          alt={product.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Package className="w-5 h-5 text-slate-400" />
-                      )}
+                      <ResilientProductImage
+                        src={cover}
+                        alt={product.title}
+                        iconClassName="w-5 h-5 text-slate-400"
+                      />
                       {gallery.length > 1 && (
                         <span className="absolute bottom-0.5 right-0.5 px-1 text-[10px] font-mono font-semibold bg-slate-900/80 text-white rounded-xs">
                           +{gallery.length - 1}
@@ -761,11 +759,10 @@ export function ProductsView({
                         idx === 0 ? 'border-teal-600 ring-1 ring-teal-600' : 'border-slate-200'
                       }`}
                     >
-                      <img
+                      <ResilientProductImage
                         src={url}
                         alt={`Product photo ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        iconClassName="w-5 h-5 text-slate-400"
                       />
                       {idx === 0 ? (
                         <span className="absolute bottom-1 left-1 px-1.5 py-0.5 text-[10px] font-semibold bg-teal-700 text-white rounded-xs">

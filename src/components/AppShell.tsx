@@ -5,6 +5,7 @@ import {
   CreditCard,
   Database,
   ExternalLink,
+  FileText,
   Globe,
   LayoutDashboard,
   Loader2,
@@ -59,6 +60,7 @@ interface AppShellProps {
   notifications: NotificationRecord[];
   onSelectSection: (section: AdminSection) => void;
   onOpenNotifications: (tab?: 'alerts' | 'settings') => void;
+  onOpenPlatformTerms?: () => void;
   onToggleLang: () => void;
   onOpenStorePreview?: () => void;
   onSignOut: () => void;
@@ -84,12 +86,18 @@ export function AppShell({
   notifications,
   onSelectSection,
   onOpenNotifications,
+  onOpenPlatformTerms,
   onToggleLang,
   onSignOut,
   children,
 }: AppShellProps) {
   const t = COPY[lang];
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  React.useEffect(() => {
+    setLogoImgFailed(false);
+  }, [store.logo_url]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
@@ -215,18 +223,19 @@ export function AppShell({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden ${
-                store.logo_url || brandIsLight ? 'border border-slate-200/90' : ''
+                (store.logo_url && !logoImgFailed) || brandIsLight ? 'border border-slate-200/90' : ''
               }`}
               style={{
-                backgroundColor: store.logo_url ? '#FFFFFF' : brandColor,
+                backgroundColor: store.logo_url && !logoImgFailed ? '#FFFFFF' : brandColor,
                 color: brandContrastText,
               }}
             >
-              {store.logo_url ? (
+              {store.logo_url && !logoImgFailed ? (
                 <img
                   src={store.logo_url}
                   alt={store.name}
                   referrerPolicy="no-referrer"
+                  onError={() => setLogoImgFailed(true)}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -290,7 +299,7 @@ export function AppShell({
                 />
                 {!sidebarCollapsed && <span className="flex-1 text-left truncate">{item.label}</span>}
                 {!sidebarCollapsed && item.badge !== undefined && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums font-bold bg-amber-100 text-amber-800">
+                  <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums font-bold bg-[#EF4444] text-white">
                     {item.badge}
                   </span>
                 )}
@@ -413,6 +422,26 @@ export function AppShell({
             )}
           </button>
 
+          {onOpenPlatformTerms && (
+            <button
+              type="button"
+              onClick={onOpenPlatformTerms}
+              title={
+                sidebarCollapsed
+                  ? lang === 'bn'
+                    ? 'Vexiso প্ল্যাটফর্ম শর্তাবলী'
+                    : 'Vexiso Platform Terms'
+                  : undefined
+              }
+              className="w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && (
+                <span>{lang === 'bn' ? 'Vexiso প্ল্যাটফর্ম শর্তাবলী' : 'Vexiso Platform Terms'}</span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onSignOut}
@@ -443,18 +472,19 @@ export function AppShell({
             ) : (
               <div
                 className={`lg:hidden w-7 h-7 rounded-md flex items-center justify-center shrink-0 overflow-hidden ${
-                  store.logo_url || brandIsLight ? 'border border-slate-200/90' : ''
+                  (store.logo_url && !logoImgFailed) || brandIsLight ? 'border border-slate-200/90' : ''
                 }`}
                 style={{
-                  backgroundColor: store.logo_url ? '#FFFFFF' : brandColor,
+                  backgroundColor: store.logo_url && !logoImgFailed ? '#FFFFFF' : brandColor,
                   color: brandContrastText,
                 }}
               >
-                {store.logo_url ? (
+                {store.logo_url && !logoImgFailed ? (
                   <img
                     src={store.logo_url}
                     alt={store.name}
                     referrerPolicy="no-referrer"
+                    onError={() => setLogoImgFailed(true)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -501,7 +531,7 @@ export function AppShell({
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono tabular-nums font-bold flex items-center justify-center">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-mono tabular-nums font-bold flex items-center justify-center">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -554,7 +584,6 @@ export function AppShell({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  onCloseMobileMore();
                   onSelectSection(item.id);
                 }}
                 style={active ? { color: brandAccentText } : undefined}
@@ -572,7 +601,7 @@ export function AppShell({
                 <div className="relative">
                   <Icon className="w-5 h-5" />
                   {item.badge !== undefined && (
-                    <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-600 text-white text-[9px] font-mono tabular-nums flex items-center justify-center">
+                    <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
                       {item.badge > 9 ? '9+' : item.badge}
                     </span>
                   )}
@@ -584,7 +613,10 @@ export function AppShell({
 
           <button
             type="button"
-            onClick={onOpenMobileMore}
+            onClick={() => {
+              if (mobileMoreOpen) onCloseMobileMore();
+              else onOpenMobileMore();
+            }}
             style={isMoreSectionActive ? { color: brandAccentText } : undefined}
             className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
               isMoreSectionActive ? 'font-semibold' : 'text-slate-500'
@@ -600,7 +632,7 @@ export function AppShell({
             <div className="relative">
               <Menu className="w-5 h-5" />
               {unreadMessagesCount > 0 && (
-                <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-teal-600 text-white text-[9px] font-mono tabular-nums flex items-center justify-center">
+                <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
                   {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
                 </span>
               )}
@@ -688,7 +720,7 @@ export function AppShell({
                 <span className="relative w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
                   <MessageCircle className="w-4 h-4" />
                   {unreadMessagesCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
                       {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
                     </span>
                   )}
@@ -847,11 +879,29 @@ export function AppShell({
               </button>
             </div>
 
-            <div className="pt-3 border-t border-slate-100">
+            <div className="pt-3 border-t border-slate-100 space-y-1">
+              {onOpenPlatformTerms && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobileMore();
+                    onOpenPlatformTerms();
+                  }}
+                  className="w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </span>
+                  <span>
+                    {lang === 'bn' ? 'Vexiso প্ল্যাটফর্ম শর্তাবলী' : 'Vexiso Platform Terms'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onSignOut}
-                className="w-full min-h-[46px] px-3.5 rounded-xl flex items-center gap-3 text-sm font-medium text-rose-700 hover:bg-rose-50"
+                className="w-full min-h-[46px] px-3.5 rounded-xl flex items-center gap-3 text-sm font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
               >
                 <LogOut className="w-5 h-5" />
                 <span>{t.nav.signOut}</span>

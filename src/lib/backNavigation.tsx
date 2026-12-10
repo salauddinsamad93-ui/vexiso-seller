@@ -15,9 +15,12 @@ interface BackLayerEntry {
 
 interface BackNavContextValue {
   canGoBack: boolean;
+  navDepth: number;
   pushLayer: (onBack: () => void) => string;
+  replaceLayer: (token: string, onBack: () => void) => string;
   removeLayer: (token: string) => void;
   stepBack: () => boolean;
+  resetToRoot: () => number;
 }
 
 const BackNavContext = createContext<BackNavContextValue | null>(null);
@@ -27,11 +30,30 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
   const seqRef = useRef(0);
   const alreadyPoppedRef = useRef<Set<string>>(new Set());
   const ignorePopCountRef = useRef(0);
+  const ignoreResetTimerRef = useRef<number | null>(null);
   const pendingFallbackTimerRef = useRef<number | null>(null);
   const [stackLength, setStackLength] = useState(0);
 
   const syncLen = useCallback(() => {
     setStackLength(stackRef.current.length);
+  }, []);
+
+  const scheduleHistoryGo = useCallback((delta: number) => {
+    if (delta >= 0) return;
+    ignorePopCountRef.current += 1;
+    if (ignoreResetTimerRef.current !== null) {
+      window.clearTimeout(ignoreResetTimerRef.current);
+    }
+    ignoreResetTimerRef.current = window.setTimeout(() => {
+      ignoreResetTimerRef.current = null;
+      ignorePopCountRef.current = 0;
+    }, 220);
+
+    try {
+      window.history.go(delta);
+    } catch {
+      ignorePopCountRef.current = Math.max(0, ignorePopCountRef.current - 1);
+    }
   }, []);
 
   useEffect(() => {
@@ -43,11 +65,18 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
 
       if (ignorePopCountRef.current > 0) {
         ignorePopCountRef.current -= 1;
+        if (ignorePopCountRef.current === 0 && ignoreResetTimerRef.current !== null) {
+          window.clearTimeout(ignoreResetTimerRef.current);
+          ignoreResetTimerRef.current = null;
+        }
         return;
       }
 
       const top = stackRef.current.pop();
-      if (!top) return;
+      if (!top) {
+        syncLen();
+        return;
+      }
 
       alreadyPoppedRef.current.add(top.token);
       syncLen();
@@ -60,6 +89,9 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
       if (pendingFallbackTimerRef.current !== null) {
         window.clearTimeout(pendingFallbackTimerRef.current);
       }
+      if (ignoreResetTimerRef.current !== null) {
+        window.clearTimeout(ignoreResetTimerRef.current);
+      }
     };
   }, [syncLen]);
 
@@ -68,16 +100,29 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
       seqRef.current += 1;
       const token = `vx-back-${seqRef.current}`;
       stackRef.current.push({ token, onBack });
+      const newDepth = stackRef.current.length;
       syncLen();
 
       try {
-        window.history.pushState({ vexisoToken: token }, '');
+        window.history.pushState({ vexisoNav: true, vexisoToken: token, vexisoDepth: newDepth }, '');
       } catch {
         // Ignore restricted history API contexts
       }
       return token;
     },
     [syncLen]
+  );
+
+  const replaceLayer = useCallback(
+    (token: string, onBack: () => void): string => {
+      const idx = token ? stackRef.current.findIndex((entry) => entry.token === token) : -1;
+      if (idx !== -1) {
+        stackRef.current[idx] = { token, onBack };
+        return token;
+      }
+      return pushLayer(onBack);
+    },
+    [pushLayer]
   );
 
   const removeLayer = useCallback(
@@ -91,26 +136,19 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
       const idx = stackRef.current.findIndex((entry) => entry.token === token);
       if (idx === -1) return;
 
-      const isTop = idx === stackRef.current.length - 1;
-      stackRef.current.splice(idx, 1);
-      syncLen();
-
-      if (isTop) {
-        try {
-          ignorePopCountRef.current += 1;
-          window.history.back();
-          // Reset ignore count safeguard if sandbox swallows history.back()
-          window.setTimeout(() => {
-            if (ignorePopCountRef.current > 0) {
-              ignorePopCountRef.current = Math.max(0, ignorePopCountRef.current - 1);
-            }
-          }, 150);
-        } catch {
-          ignorePopCountRef.current = Math.max(0, ignorePopCountRef.current - 1);
+      const poppedEntries = stackRef.current.splice(idx);
+      for (const entry of poppedEntries) {
+        if (entry.token !== token) {
+          alreadyPoppedRef.current.add(entry.token);
         }
       }
+      syncLen();
+
+      if (poppedEntries.length > 0) {
+        scheduleHistoryGo(-poppedEntries.length);
+      }
     },
-    [syncLen]
+    [syncLen, scheduleHistoryGo]
   );
 
   const stepBack = useCallback((): boolean => {
@@ -145,14 +183,30 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, [syncLen]);
 
+  const resetToRoot = useCallback((): number => {
+    const depth = stackRef.current.length;
+    if (depth === 0) return 0;
+
+    for (const entry of stackRef.current) {
+      alreadyPoppedRef.current.add(entry.token);
+    }
+    stackRef.current = [];
+    syncLen();
+    scheduleHistoryGo(-depth);
+    return depth;
+  }, [syncLen, scheduleHistoryGo]);
+
   const value = useMemo<BackNavContextValue>(
     () => ({
       canGoBack: stackLength > 0,
+      navDepth: stackLength,
       pushLayer,
+      replaceLayer,
       removeLayer,
       stepBack,
+      resetToRoot,
     }),
-    [stackLength, pushLayer, removeLayer, stepBack]
+    [stackLength, pushLayer, replaceLayer, removeLayer, stepBack, resetToRoot]
   );
 
   return <BackNavContext.Provider value={value}>{children}</BackNavContext.Provider>;
@@ -163,9 +217,12 @@ export function useBackNav(): BackNavContextValue {
   if (!ctx) {
     return {
       canGoBack: false,
+      navDepth: 0,
       pushLayer: () => '',
+      replaceLayer: () => '',
       removeLayer: () => {},
       stepBack: () => false,
+      resetToRoot: () => 0,
     };
   }
   return ctx;
@@ -173,7 +230,8 @@ export function useBackNav(): BackNavContextValue {
 
 /**
  * Registers an open modal, drawer, or expanded detail panel with browser history
- * so hardware Back button and the top-left Back arrow step back cleanly one level.
+ * so hardware Back button and the top-left Back arrow step back cleanly one level,
+ * and closing via × pops the exact history entry cleanly.
  */
 export function useBackLayer(active: boolean, onBack: () => void): void {
   const { pushLayer, removeLayer } = useBackNav();

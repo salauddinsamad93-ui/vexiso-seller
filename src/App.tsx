@@ -19,6 +19,7 @@ import { OrdersView } from './components/OrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { ProductsView } from './components/ProductsView';
 import { ReviewsView } from './components/ReviewsView';
+import { VexisoTermsModal } from './components/VexisoTermsModal';
 import { useBackLayer, useBackNav } from './lib/backNavigation';
 import {
   clearStoreDemoData,
@@ -90,10 +91,11 @@ export default function App() {
   const [storeLoading, setStoreLoading] = useState(false);
   const [storeError, setStoreError] = useState<string | null>(null);
 
-  const { canGoBack, pushLayer, removeLayer, stepBack } = useBackNav();
+  const { canGoBack, pushLayer, replaceLayer, removeLayer, stepBack, resetToRoot } = useBackNav();
 
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [platformTermsOpen, setPlatformTermsOpen] = useState(false);
   const [notifInitialTab, setNotifInitialTab] = useState<'alerts' | 'settings'>('alerts');
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -172,7 +174,27 @@ export default function App() {
     }
   }, [mobileMoreOpen, removeLayer]);
 
-  const handleSelectSection = useCallback(
+  /**
+   * Direct navigation from Bottom Tabs or Desktop Sidebar jumps straight to that section
+   * and clears any accumulated history entries via window.history.go(-navDepth).
+   */
+  const handleJumpToSection = useCallback(
+    (next: AdminSection) => {
+      setMobileMoreOpen(false);
+      setPlatformTermsOpen(false);
+      setClearDemoConfirmOpen(false);
+      moreLayerTokenRef.current = '';
+      resetToRoot();
+      setActiveSection(next);
+    },
+    [resetToRoot]
+  );
+
+  /**
+   * Deeper drill-down navigation from Dashboard quick actions / in-page links / Bell icon
+   * pushes 1 history entry so the top-left Back arrow and hardware Back return cleanly.
+   */
+  const handleDrillDownSection = useCallback(
     (next: AdminSection) => {
       if (next === activeSection) return;
       const previous = activeSection;
@@ -191,16 +213,22 @@ export default function App() {
         return;
       }
       const previous = activeSection;
-      // Visually hide More drawer while preserving its back layer underneath,
-      // then push a step that restores previous section + re-opens More drawer.
       setMobileMoreOpen(false);
-      pushLayer(() => {
-        setActiveSection(previous);
-        setMobileMoreOpen(true);
-      });
+      const existingMoreTok = moreLayerTokenRef.current;
+      moreLayerTokenRef.current = '';
+
+      if (existingMoreTok) {
+        replaceLayer(existingMoreTok, () => {
+          setActiveSection(previous);
+        });
+      } else {
+        pushLayer(() => {
+          setActiveSection(previous);
+        });
+      }
       setActiveSection(next);
     },
-    [activeSection, handleCloseMobileMore, pushLayer]
+    [activeSection, handleCloseMobileMore, pushLayer, replaceLayer]
   );
 
   const handleOpenNotifications = useCallback(
@@ -209,14 +237,16 @@ export default function App() {
       if (mobileMoreOpen) {
         handleSelectFromMore('notifications');
       } else {
-        handleSelectSection('notifications');
+        handleDrillDownSection('notifications');
       }
     },
-    [mobileMoreOpen, handleSelectFromMore, handleSelectSection]
+    [mobileMoreOpen, handleSelectFromMore, handleDrillDownSection]
   );
 
   const handleGoBack = useCallback(() => {
     if (!stepBack()) {
+      setMobileMoreOpen(false);
+      setPlatformTermsOpen(false);
       setActiveSection('dashboard');
     }
   }, [stepBack]);
@@ -570,6 +600,7 @@ export default function App() {
         },
         (payload) => {
           const newReview = normalizeReviewRow(payload.new as Record<string, unknown>);
+          if (newReview.hidden_from_seller) return;
           const isNew = !knownReviewIdsRef.current.has(newReview.id);
           knownReviewIdsRef.current.add(newReview.id);
           setReviews((prev) =>
@@ -596,6 +627,11 @@ export default function App() {
         },
         (payload) => {
           const updatedReview = normalizeReviewRow(payload.new as Record<string, unknown>);
+          if (updatedReview.hidden_from_seller) {
+            knownReviewIdsRef.current.delete(updatedReview.id);
+            setReviews((prev) => prev.filter((r) => r.id !== updatedReview.id));
+            return;
+          }
           setReviews((prev) =>
             prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
           );
@@ -1102,8 +1138,9 @@ export default function App() {
         pendingOrdersCount={pendingOrdersCount}
         unreadMessagesCount={unreadMessagesCount}
         notifications={notifications}
-        onSelectSection={handleSelectSection}
+        onSelectSection={handleJumpToSection}
         onOpenNotifications={handleOpenNotifications}
+        onOpenPlatformTerms={() => setPlatformTermsOpen(true)}
         onToggleLang={handleToggleLang}
         onSignOut={handleSignOut}
       >
@@ -1114,7 +1151,7 @@ export default function App() {
             products={products}
             orders={orders}
             loading={dataLoading}
-            onNavigate={handleSelectSection}
+            onNavigate={handleDrillDownSection}
             onDeleteOrder={handleDeleteOrder}
             onDeleteProduct={handleDeleteProduct}
           />
@@ -1132,7 +1169,7 @@ export default function App() {
             products={products}
             loading={dataLoading}
             onProductsChange={handleProductsChange}
-            onManageStoreCategories={() => handleSelectSection('design')}
+            onManageStoreCategories={() => handleDrillDownSection('design')}
           />
         )}
 
@@ -1159,6 +1196,14 @@ export default function App() {
             products={products}
             loading={dataLoading}
             onReviewsChange={setReviews}
+            onReviewHidden={(msg) =>
+              emitLiveAlert(
+                'new_reviews',
+                lang === 'bn' ? 'প্যানেল থেকে রিভিউ সরানো হয়েছে' : 'Review Hidden from Seller Panel',
+                msg,
+                { force: true, skipAddToList: true }
+              )
+            }
           />
         )}
 
@@ -1259,6 +1304,12 @@ export default function App() {
         loading={demoBusy}
         onConfirm={handleConfirmClearDemoData}
         onCancel={() => setClearDemoConfirmOpen(false)}
+      />
+
+      <VexisoTermsModal
+        open={platformTermsOpen}
+        lang={lang}
+        onClose={() => setPlatformTermsOpen(false)}
       />
     </>
   );

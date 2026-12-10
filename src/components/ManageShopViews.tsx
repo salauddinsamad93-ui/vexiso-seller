@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  FileText,
   Globe,
   Mail,
   MapPin,
@@ -15,6 +16,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -35,6 +37,7 @@ import {
 import {
   BlockedPhoneEntry,
   DEFAULT_MARKETING_CONFIG,
+  getStorefrontSettings,
   Language,
   normalizePaymentConfig,
   normalizePhoneDigits,
@@ -46,6 +49,7 @@ import {
   StoreCustomerAddress,
   StoreCustomerRecord,
   StoreMarketingConfig,
+  StorePoliciesConfig,
   StoreRecord,
   toStorePromoCodeEntries,
 } from '../types/vexiso';
@@ -1305,6 +1309,48 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
 // 4. MARKETING & STORE POLICIES VIEW
 // ============================================================================
 
+export function buildDefaultStorePolicies(
+  store: StoreRecord,
+  lang: Language
+): StorePoliciesConfig {
+  const sf = getStorefrontSettings(store);
+  const storeName = (store.name || 'Our Store').trim();
+  const whatsapp = (sf.whatsapp_number || store.whatsapp_number || '').trim();
+  const email = (store.support_email || '').trim();
+  const insideDhaka = Number(sf.delivery_inside_dhaka ?? 60);
+  const outsideDhaka = Number(sf.delivery_outside_dhaka ?? 120);
+
+  const contactLineEn = [
+    whatsapp ? `WhatsApp/Phone: ${whatsapp}` : '',
+    email ? `Email: ${email}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ') || 'our customer support team';
+
+  const contactLineBn = [
+    whatsapp ? `হোয়াটসঅ্যাপ/ফোন: ${whatsapp}` : '',
+    email ? `ইমেইল: ${email}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ') || 'আমাদের কাস্টমার সাপোর্ট টিম';
+
+  if (lang === 'bn') {
+    return {
+      terms_conditions: `${storeName}-এ কেনাকাটা করার জন্য স্বাগতম। আমাদের স্টোর থেকে অর্ডার করার মাধ্যমে আপনি নিচের শর্তাবলীতে সম্মত হচ্ছেন:\n• পণ্যের দাম ও বিবরণ অর্ডার কনফার্মেশনের আগে স্পষ্টভাবে দেখানো হয়। স্টক থাকা সাপেক্ষে প্রতিটি অর্ডার প্রক্রিয়া করা হয়।\n• প্রতারণা ও ভুয়া অর্ডার এড়াতে সব নতুন অর্ডার ১২ ঘণ্টার রিভিউ উইন্ডোর মধ্যে যাচাই করে কনফার্ম করা হয়।\n• কোনো প্রশ্ন বা পরিবর্তনের প্রয়োজন হলে অনুগ্রহ করে যোগাযোগ করুন: ${contactLineBn}।`,
+      privacy_policy: `${storeName} আপনার ব্যক্তিগত তথ্যের গোপনীয়তাকে সর্বোচ্চ গুরুত্ব দেয়:\n• অর্ডার নেওয়ার সময় সংগৃহীত আপনার নাম, ফোন নম্বর এবং ডেলিভারি ঠিকানা শুধুমাত্র অর্ডার প্রক্রিয়াকরণ, কুরিয়ার ডেলিভারি ও কাস্টমার সাপোর্টের জন্য ব্যবহার করা হয়।\n• আমরা কখনোই আপনার ফোন নম্বর বা ব্যক্তিগত তথ্য তৃতীয় পক্ষের কাছে বিক্রি বা শেয়ার করি না।\n• তথ্য আপডেট বা মুছতে চাইলে যোগাযোগ করুন: ${contactLineBn}।`,
+      return_refund_policy: `${storeName}-এ নিশ্চিন্তে কেনাকাটা করুন:\n• অনুগ্রহ করে ডেলিভারিম্যানের সামনেই পার্সেল খুলে পণ্যটি যাচাই করে নিন।\n• ভুল, ক্ষতিগ্রস্ত বা ত্রুটিপূর্ণ পণ্য পেলে ডেলিভারির ৩ দিনের মধ্যে আনবক্সিং ছবিসহ আমাদের জানান — বিনামূল্যে রিপ্লেসমেন্ট বা রিফান্ড প্রদান করা হবে।\n• রিটার্নকৃত পণ্য অবশ্যই অব্যবহৃত ও মূল প্যাকেজিংসহ থাকতে হবে। সহায়তার জন্য যোগাযোগ করুন: ${contactLineBn}।`,
+      shipping_delivery_policy: `${storeName} সারা বাংলাদেশে দ্রুত হোম ডেলিভারি প্রদান করে:\n• ঢাকার ভেতরে ডেলিভারি চার্জ: ৳${insideDhaka} (সাধারণত ১–২ কর্মদিবস)।\n• ঢাকার বাইরে ডেলিভারি চার্জ: ৳${outsideDhaka} (সাধারণত ২–৫ কর্মদিবস)।\n• ক্যাশ অন ডেলিভারি (COD) এবং ভেরিফাইড অ্যাডভান্স পেমেন্ট উভয় সুবিধাই রয়েছে। ডেলিভারি আপডেটের জন্য যোগাযোগ করুন: ${contactLineBn}।`,
+    };
+  }
+
+  return {
+    terms_conditions: `Welcome to ${storeName}. By placing an order through our storefront, you agree to the following terms:\n• All product prices, specifications, and applicable delivery charges are displayed transparently prior to checkout.\n• Orders are subject to stock availability and enter a 12-hour confirmation review before dispatch to prevent unauthorized orders.\n• For order modifications or inquiries, please contact ${contactLineEn}.`,
+    privacy_policy: `${storeName} respects and safeguards your personal information:\n• Your name, phone number, email, and delivery address are collected strictly to process orders, coordinate courier delivery, and provide customer support.\n• We never sell, rent, or disclose your personal details to unauthorized third parties.\n• To update or request removal of your order contact information, reach us at ${contactLineEn}.`,
+    return_refund_policy: `Shop with confidence at ${storeName}:\n• Please inspect your parcel in front of the delivery rider upon arrival.\n• If you receive a defective, damaged, or incorrect item, notify us within 3 days of delivery for a free exchange or full refund.\n• Returned items must be unused and in their original packaging. Contact ${contactLineEn} to initiate a return.`,
+    shipping_delivery_policy: `${storeName} delivers across Bangladesh via trusted courier partners:\n• Inside Dhaka delivery charge: ৳${insideDhaka} (estimated 1–2 business days).\n• Outside Dhaka delivery charge: ৳${outsideDhaka} (estimated 2–5 business days).\n• Cash on Delivery (COD) and verified advance payments are supported. For tracking help, reach us via ${contactLineEn}.`,
+  };
+}
+
 interface MarketingPoliciesViewProps {
   store: StoreRecord;
   lang: Language;
@@ -1321,37 +1367,82 @@ export function MarketingPoliciesView({
     [store.payment_config]
   );
 
+  const defaultPolicies = useMemo(
+    () => buildDefaultStorePolicies(store, lang),
+    [store, lang]
+  );
+
   const [form, setForm] = useState<StoreMarketingConfig>(() => ({
     ...DEFAULT_MARKETING_CONFIG,
     ...(paymentConfig.marketing || {}),
   }));
+
+  const [policies, setPolicies] = useState<StorePoliciesConfig>(() => {
+    const existing = store.store_policies || paymentConfig.store_policies || {};
+    const legacyReturn = (paymentConfig.marketing?.return_policy || '').trim();
+    return {
+      terms_conditions: existing.terms_conditions?.trim() || defaultPolicies.terms_conditions,
+      privacy_policy: existing.privacy_policy?.trim() || defaultPolicies.privacy_policy,
+      return_refund_policy:
+        existing.return_refund_policy?.trim() ||
+        legacyReturn ||
+        defaultPolicies.return_refund_policy,
+      shipping_delivery_policy:
+        existing.shipping_delivery_policy?.trim() || defaultPolicies.shipping_delivery_policy,
+    };
+  });
+
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  const handleResetDefaultPolicies = () => {
+    const freshDefaults = buildDefaultStorePolicies(store, lang);
+    setPolicies(freshDefaults);
+    setSavedMsg(
+      lang === 'bn'
+        ? 'আপনার দোকানের তথ্য অনুযায়ী ডিফল্ট পলিসি লোড করা হয়েছে। সেভ বাটনে ক্লিক করে সংরক্ষণ করুন।'
+        : 'Default policies regenerated using your store details. Click Save to publish.'
+    );
+    setErrorMsg(null);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
     setSavedMsg(null);
+
+    const cleanedPolicies: StorePoliciesConfig = {
+      terms_conditions: policies.terms_conditions.trim() || defaultPolicies.terms_conditions,
+      privacy_policy: policies.privacy_policy.trim() || defaultPolicies.privacy_policy,
+      return_refund_policy:
+        policies.return_refund_policy.trim() || defaultPolicies.return_refund_policy,
+      shipping_delivery_policy:
+        policies.shipping_delivery_policy.trim() || defaultPolicies.shipping_delivery_policy,
+    };
+
     try {
       const updated = await updateSellerStore(store.id, {
+        store_policies: cleanedPolicies,
         payment_config: {
           ...paymentConfig,
+          store_policies: cleanedPolicies,
           marketing: {
             fb_pixel_id: form.fb_pixel_id.trim(),
             google_tag_id: form.google_tag_id.trim(),
             facebook_url: form.facebook_url.trim(),
             instagram_url: form.instagram_url.trim(),
             youtube_url: form.youtube_url.trim(),
-            return_policy: form.return_policy.trim(),
+            return_policy: cleanedPolicies.return_refund_policy,
           },
         },
       });
+      setPolicies(cleanedPolicies);
       onStoreUpdated(updated);
       setSavedMsg(
         lang === 'bn'
-          ? 'মার্কেটিং ও পলিসি সেটিংস সেভ হয়েছে!'
+          ? 'মার্কেটিং ও সব স্টোর পলিসি সেভ হয়েছে!'
           : 'Marketing & Store Policies saved!'
       );
     } catch (err) {
@@ -1360,6 +1451,48 @@ export function MarketingPoliciesView({
       setSaving(false);
     }
   };
+
+  const policyFields: Array<{
+    key: keyof StorePoliciesConfig;
+    id: string;
+    labelEn: string;
+    labelBn: string;
+    hintEn: string;
+    hintBn: string;
+  }> = [
+    {
+      key: 'terms_conditions',
+      id: 'policy-terms',
+      labelEn: 'Terms & Conditions',
+      labelBn: 'শর্তাবলী (Terms & Conditions)',
+      hintEn: 'Clear purchase, pricing, and order confirmation rules for your storefront buyers.',
+      hintBn: 'ক্রেতাদের জন্য অর্ডার, মূল্য ও কনফার্মেশন সংক্রান্ত স্পষ্ট নিয়মাবলী।',
+    },
+    {
+      key: 'privacy_policy',
+      id: 'policy-privacy',
+      labelEn: 'Privacy Policy',
+      labelBn: 'প্রাইভেসি পলিসি (Privacy Policy)',
+      hintEn: 'Explains how customer names, phone numbers, and delivery addresses are protected.',
+      hintBn: 'ক্রেতার নাম, ফোন নম্বর ও ডেলিভারি ঠিকানা কীভাবে সুরক্ষিত রাখা হয়।',
+    },
+    {
+      key: 'return_refund_policy',
+      id: 'policy-return',
+      labelEn: 'Return & Refund Policy',
+      labelBn: 'রিটার্ন ও রিফান্ড পলিসি',
+      hintEn: 'Displayed in your storefront footer so buyers shop with confidence.',
+      hintBn: 'কাস্টমাররা আপনার দোকানের নিচে Return Policy বাটনে ক্লিক করে এটি পড়তে পারবে।',
+    },
+    {
+      key: 'shipping_delivery_policy',
+      id: 'policy-shipping',
+      labelEn: 'Shipping & Delivery Policy',
+      labelBn: 'শিপিং ও ডেলিভারি পলিসি',
+      hintEn: 'Auto-includes your Dhaka / Outside Dhaka delivery charges and estimated timelines.',
+      hintBn: 'আপনার ঢাকা ও ঢাকার বাইরের ডেলিভারি চার্জ ও সময়সীমা স্বয়ংক্রিয়ভাবে যুক্ত থাকে।',
+    },
+  ];
 
   return (
     <form onSubmit={handleSave} className="max-w-3xl space-y-5">
@@ -1372,8 +1505,8 @@ export function MarketingPoliciesView({
         </h1>
         <p className="text-sm text-slate-500 mt-1">
           {lang === 'bn'
-            ? 'ফেসবুক পিক্সেল, সোশ্যাল মিডিয়া লিংক এবং রিটার্ন/রিফান্ড পলিসি যোগ করুন।'
-            : 'Connect ad tracking pixels, link your social pages, and publish a clear return policy on your storefront.'}
+            ? 'ফেসবুক পিক্সেল, সোশ্যাল মিডিয়া লিংক এবং আপনার দোকানের স্বয়ংক্রিয়ভাবে তৈরি আইনি পলিসি পরিচালনা করুন।'
+            : 'Connect ad tracking pixels, link social pages, and customize your auto-generated storefront policies.'}
         </p>
       </div>
 
@@ -1489,30 +1622,66 @@ export function MarketingPoliciesView({
         </div>
       </div>
 
-      {/* Return & Refund Policy */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
-        <div>
-          <label htmlFor="mkt-policy" className="block text-sm font-bold text-slate-900">
-            {lang === 'bn' ? 'রিটার্ন ও রিফান্ড পলিসি' : 'Return & Refund Policy'}
-          </label>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {lang === 'bn'
-              ? 'কাস্টমাররা আপনার দোকানের নিচে "Return Policy" বাটনে ক্লিক করে এটি পড়তে পারবে।'
-              : 'Displayed cleanly in your storefront footer so buyers shop with confidence.'}
-          </p>
+      {/* Auto-Generated Ready-to-Use Storefront Policies */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-start gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                {lang === 'bn'
+                  ? 'স্টোরফ্রন্ট পলিসি (স্বয়ংক্রিয়ভাবে প্রস্তুত)'
+                  : 'Storefront Legal Policies (Auto-Generated)'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {lang === 'bn'
+                  ? 'আপনার দোকানের নাম, ইমেইল, হোয়াটসঅ্যাপ ও ডেলিভারি চার্জ অনুযায়ী তৈরি করা হয়েছে — প্রয়োজনে এডিট করুন।'
+                  : 'Pre-filled dynamically using your store name, contact details, and delivery charges. Edit anytime.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetDefaultPolicies}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>
+              {lang === 'bn' ? 'ডিফল্ট পলিসিতে রিসেট করুন' : 'Reset to Default Policies'}
+            </span>
+          </button>
         </div>
-        <textarea
-          id="mkt-policy"
-          rows={5}
-          value={form.return_policy}
-          onChange={(e) => setForm((f) => ({ ...f, return_policy: e.target.value }))}
-          placeholder={
-            lang === 'bn'
-              ? 'যেমন: ডেলিভারিম্যানের সামনে পণ্য চেক করে নেবেন। কোনো ত্রুটি থাকলে ৩ দিনের মধ্যে ফ্রি রিপ্লেসমেন্ট পাবেন...'
-              : 'e.g., Check your product in front of the delivery rider. Defective or wrong items can be exchanged free within 3 days...'
-          }
-          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
-        />
+
+        <div className="space-y-4">
+          {policyFields.map((field) => (
+            <div key={field.key} className="space-y-1.5">
+              <div>
+                <label htmlFor={field.id} className="block text-sm font-bold text-slate-900">
+                  {lang === 'bn' ? field.labelBn : field.labelEn}
+                </label>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {lang === 'bn' ? field.hintBn : field.hintEn}
+                </p>
+              </div>
+              <textarea
+                id={field.id}
+                rows={4}
+                value={policies[field.key]}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPolicies((p) => ({ ...p, [field.key]: val }));
+                  if (field.key === 'return_refund_policy') {
+                    setForm((f) => ({ ...f, return_policy: val }));
+                  }
+                }}
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="flex justify-end">

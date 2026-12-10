@@ -5,6 +5,7 @@ import { STOREFRONT_BASE_URL, sanitizeStoreSlug } from '../lib/storeUrl';
 import { createSellerStore, formatSupabaseError } from '../lib/supabase';
 import { Language, StoreRecord } from '../types/vexiso';
 import { CategoryMultiSelect } from './CategoryMultiSelect';
+import { VexisoTermsModal } from './VexisoTermsModal';
 
 interface OnboardingWizardProps {
   userId: string;
@@ -31,6 +32,7 @@ export function OnboardingWizard({
     'Electronics & Gadgets',
   ]);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -227,7 +229,19 @@ export function OnboardingWizard({
                   className="mt-0.5 w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0 cursor-pointer"
                 />
                 <span className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                  {t.onboarding.termsLabel}
+                  {t.onboarding.termsLabel}{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setTermsModalOpen(true);
+                    }}
+                    className="font-semibold text-teal-700 hover:text-teal-900 underline cursor-pointer"
+                  >
+                    {lang === 'bn'
+                      ? '(শর্তাবলী ও নীতিমালা পড়ুন)'
+                      : '(Read Vexiso Platform Terms)'}
+                  </button>
                 </span>
               </label>
             </div>
@@ -243,6 +257,16 @@ export function OnboardingWizard({
           </form>
         </div>
       </main>
+
+      <VexisoTermsModal
+        open={termsModalOpen}
+        lang={lang}
+        onClose={() => setTermsModalOpen(false)}
+        onAccept={() => {
+          setTermsAccepted(true);
+          setTermsModalOpen(false);
+        }}
+      />
     </div>
   );
 }

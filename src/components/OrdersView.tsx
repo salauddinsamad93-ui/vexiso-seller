@@ -13,7 +13,6 @@ import {
   Lock,
   MapPin,
   MessageSquare,
-  Package,
   Phone,
   Printer,
   Search,
@@ -43,6 +42,7 @@ import {
   updateOrderStatus,
 } from '../lib/supabase';
 import {
+  getPrimaryProductImage,
   getProductImages,
   Language,
   OrderItem,
@@ -54,6 +54,7 @@ import {
 } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CustomSelect } from './CustomSelect';
+import { ResilientProductImage } from './ResilientProductImage';
 
 interface OrdersViewProps {
   storeId: string;
@@ -166,6 +167,11 @@ export function OrdersView({
 
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [copiedSlip, setCopiedSlip] = useState(false);
+  const [invoiceLogoFailed, setInvoiceLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setInvoiceLogoFailed(false);
+  }, [store?.logo_url, invoiceOrder?.id]);
 
   // Inline reply state inside Delivered Order -> Product Reviews
   const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
@@ -234,8 +240,7 @@ export function OrdersView({
       item.thumbnail_url ||
       item.image ||
       item.image_url ||
-      prod?.image_url ||
-      (prod ? getProductImages(prod)[0] : undefined) ||
+      getPrimaryProductImage(prod) ||
       undefined
     );
   };
@@ -618,32 +623,39 @@ export function OrdersView({
 
       {/* Status Filter Bar + Search */}
       <div className="space-y-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+        <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-lg overflow-x-auto">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
-            className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
               statusFilter === 'all'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {t.orders.all} ({countsByStatus.all})
+            <span>{t.orders.all}</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+              {countsByStatus.all}
+            </span>
           </button>
           {ALL_STATUSES.map((status) => {
             const meta = ORDER_STATUS_META[status];
+            const count = countsByStatus[status] || 0;
             return (
               <button
                 key={status}
                 type="button"
                 onClick={() => setStatusFilter(status)}
-                className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
                   statusFilter === status
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {lang === 'bn' ? meta.bn : meta.en} ({countsByStatus[status] || 0})
+                <span>{lang === 'bn' ? meta.bn : meta.en}</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                  {count}
+                </span>
               </button>
             );
           })}
@@ -788,16 +800,11 @@ export function OrdersView({
                       </div>
                     ) : (
                       <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                        {singleItemThumb ? (
-                          <img
-                            src={singleItemThumb}
-                            alt={items[0]?.title || orderCode}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Package className="w-4 h-4 text-slate-400" />
-                        )}
+                        <ResilientProductImage
+                          src={singleItemThumb}
+                          alt={items[0]?.title || orderCode}
+                          iconClassName="w-4 h-4 text-slate-400"
+                        />
                       </div>
                     )}
 
@@ -945,16 +952,11 @@ export function OrdersView({
                             return (
                               <div key={idx} className="flex items-center gap-3">
                                 <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                                  {itemThumb ? (
-                                    <img
-                                      src={itemThumb}
-                                      alt={item.title}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover"
-                                    />
-                                  ) : (
-                                    <Package className="w-4 h-4 text-slate-400" />
-                                  )}
+                                  <ResilientProductImage
+                                    src={itemThumb}
+                                    alt={item.title}
+                                    iconClassName="w-4 h-4 text-slate-400"
+                                  />
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <p className="text-sm font-medium text-slate-900 truncate">
@@ -1156,16 +1158,11 @@ export function OrdersView({
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0">
                                       <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                                        {thumb ? (
-                                          <img
-                                            src={thumb}
-                                            alt={prodTitle || 'Product'}
-                                            referrerPolicy="no-referrer"
-                                            className="w-full h-full object-cover"
-                                          />
-                                        ) : (
-                                          <Package className="w-3.5 h-3.5 text-slate-400" />
-                                        )}
+                                        <ResilientProductImage
+                                          src={thumb}
+                                          alt={prodTitle || 'Product'}
+                                          iconClassName="w-3.5 h-3.5 text-slate-400"
+                                        />
                                       </div>
                                       <div className="min-w-0">
                                         <p className="text-xs font-bold text-slate-900 truncate">
@@ -1360,11 +1357,12 @@ export function OrdersView({
                     {/* Store Brand Header */}
                     <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 print:pb-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        {store?.logo_url ? (
+                        {store?.logo_url && !invoiceLogoFailed ? (
                           <img
                             src={store.logo_url}
                             alt={store.name}
                             referrerPolicy="no-referrer"
+                            onError={() => setInvoiceLogoFailed(true)}
                             className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
                           />
                         ) : (

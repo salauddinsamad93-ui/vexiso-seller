@@ -152,6 +152,8 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
 
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [logoLoadFailed, setLogoLoadFailed] = useState(false);
+  const [bannerLoadFailed, setBannerLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -232,8 +234,13 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         targetMaxKB: kind === 'logo' ? 50 : 80,
       });
       const uploaded = await uploadOrEncodeWebP(compressed, store.id, 'branding');
-      if (kind === 'logo') setLogoUrl(uploaded.url);
-      else setBannerUrl(uploaded.url);
+      if (kind === 'logo') {
+        setLogoLoadFailed(false);
+        setLogoUrl(uploaded.url);
+      } else {
+        setBannerLoadFailed(false);
+        setBannerUrl(uploaded.url);
+      }
       setSavedNotice(false);
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
@@ -836,11 +843,12 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
               </label>
               <div className="flex items-center gap-3.5">
                 <div className="w-16 h-16 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
-                  {logoUrl ? (
+                  {logoUrl && !logoLoadFailed ? (
                     <img
                       src={logoUrl}
                       alt="Store logo"
                       referrerPolicy="no-referrer"
+                      onError={() => setLogoLoadFailed(true)}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -892,6 +900,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                       type="text"
                       value={logoUrl}
                       onChange={(e) => {
+                        setLogoLoadFailed(false);
                         setLogoUrl(e.target.value);
                         setSavedNotice(false);
                       }}
@@ -914,9 +923,18 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
               </label>
               <div className="aspect-video w-full rounded-xl border border-slate-200 bg-slate-100 overflow-hidden relative">
                 <img
-                  src={bannerUrl || '/src/assets/images/default_store_banner_1796274738958.jpg'}
+                  src={
+                    bannerUrl && !bannerLoadFailed
+                      ? bannerUrl
+                      : '/src/assets/images/default_store_banner_1796274738958.jpg'
+                  }
                   alt="Store hero banner preview"
                   referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (bannerUrl && !bannerLoadFailed) {
+                      setBannerLoadFailed(true);
+                    }
+                  }}
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-950/70 to-transparent flex items-center justify-end gap-2">
@@ -964,6 +982,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                   type="text"
                   value={bannerUrl}
                   onChange={(e) => {
+                    setBannerLoadFailed(false);
                     setBannerUrl(e.target.value);
                     setSavedNotice(false);
                   }}

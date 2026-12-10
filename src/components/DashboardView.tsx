@@ -134,6 +134,11 @@ export function DashboardView({
 
   const [activeReport, setActiveReport] = useState<KpiReportType | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoImgFailed(false);
+  }, [store.logo_url]);
 
   const hasPending12h = useMemo(
     () => orders.some((o) => o.status === 'pending_12h'),
@@ -339,18 +344,19 @@ export function DashboardView({
         <div className="flex items-center gap-3 min-w-0">
           <div
             className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs overflow-hidden ${
-              store.logo_url || brandIsLight ? 'border border-slate-200/90' : ''
+              (store.logo_url && !logoImgFailed) || brandIsLight ? 'border border-slate-200/90' : ''
             }`}
             style={{
-              backgroundColor: store.logo_url ? '#FFFFFF' : brandColor,
+              backgroundColor: store.logo_url && !logoImgFailed ? '#FFFFFF' : brandColor,
               color: brandContrastText,
             }}
           >
-            {store.logo_url ? (
+            {store.logo_url && !logoImgFailed ? (
               <img
                 src={store.logo_url}
                 alt={store.name}
                 referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
                 className="w-full h-full object-cover"
               />
             ) : (

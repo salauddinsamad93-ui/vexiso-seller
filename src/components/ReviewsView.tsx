@@ -4,7 +4,6 @@ import {
   Calendar,
   Check,
   MessageSquare,
-  Package,
   Pencil,
   Send,
   Star,
@@ -19,12 +18,13 @@ import {
   saveSellerReviewReply,
 } from '../lib/supabase';
 import {
-  getProductImages,
+  getPrimaryProductImage,
   Language,
   ProductRecord,
   ReviewRecord,
 } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ResilientProductImage } from './ResilientProductImage';
 
 interface ReviewsViewProps {
   storeId: string;
@@ -34,6 +34,7 @@ interface ReviewsViewProps {
   products?: ProductRecord[];
   loading: boolean;
   onReviewsChange: (next: ReviewRecord[]) => void;
+  onReviewHidden?: (message: string) => void;
 }
 
 export function ReviewsView({
@@ -44,6 +45,7 @@ export function ReviewsView({
   products = [],
   loading,
   onReviewsChange,
+  onReviewHidden,
 }: ReviewsViewProps) {
   const t = COPY[lang];
   const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
@@ -120,14 +122,24 @@ export function ReviewsView({
     }
   };
 
+  const [hiddenNotice, setHiddenNotice] = useState<string | null>(null);
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     setErrorMsg(null);
+    setHiddenNotice(null);
     try {
       await deleteStoreReview(storeId, deleteTarget.id);
       onReviewsChange(reviews.filter((r) => r.id !== deleteTarget.id));
       setDeleteTarget(null);
+      const toastMsg =
+        'Review removed from your panel (genuine customer reviews remain visible on the product page)';
+      if (onReviewHidden) {
+        onReviewHidden(toastMsg);
+      } else {
+        setHiddenNotice(toastMsg);
+      }
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
@@ -166,6 +178,13 @@ export function ReviewsView({
         </div>
       )}
 
+      {hiddenNotice && (
+        <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
+          <Check className="w-4 h-4 shrink-0" />
+          <span>{hiddenNotice}</span>
+        </div>
+      )}
+
       {loading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
@@ -194,8 +213,7 @@ export function ReviewsView({
               (rawTitle ? productByTitle.get(rawTitle.toLowerCase()) : undefined);
             const displayProductName = rawTitle || matchedProduct?.title || '';
             const displayProductImage =
-              review.product_image ||
-              (matchedProduct ? getProductImages(matchedProduct)[0] : undefined);
+              review.product_image || getPrimaryProductImage(matchedProduct) || undefined;
 
             const commentText = (review.comment || '').trim();
             const isLongComment = commentText.length > 95 || commentText.includes('\n');
@@ -211,16 +229,11 @@ export function ReviewsView({
                 {(displayProductName || displayProductImage) && (
                   <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-100">
                     <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                      {displayProductImage ? (
-                        <img
-                          src={displayProductImage}
-                          alt={displayProductName || 'Product'}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Package className="w-4 h-4 text-slate-400" />
-                      )}
+                      <ResilientProductImage
+                        src={displayProductImage}
+                        alt={displayProductName || 'Product'}
+                        iconClassName="w-4 h-4 text-slate-400"
+                      />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
@@ -385,13 +398,13 @@ export function ReviewsView({
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title={lang === 'bn' ? 'রিভিউ মুছে ফেলবেন?' : 'Delete Review?'}
+        title={lang === 'bn' ? 'প্যানেল থেকে রিভিউ সরাবেন?' : 'Remove Review from Panel?'}
         message={
           lang === 'bn'
-            ? `আপনি কি নিশ্চিতভাবে ${deleteTarget?.customer_name}-এর এই রিভিউটি স্থায়ীভাবে মুছে ফেলতে চান?`
-            : `Are you sure you want to permanently delete this review by ${deleteTarget?.customer_name}?`
+            ? `এতে ${deleteTarget?.customer_name}-এর রিভিউটি শুধু আপনার সেলার প্যানেল থেকে সরে যাবে (ক্রেতাদের আসল রিভিউ প্রোডাক্ট পেজে সুরক্ষিত থাকবে)।`
+            : `This will remove ${deleteTarget?.customer_name}'s review from your Seller Panel only. Genuine customer reviews remain visible on the public product page.`
         }
-        confirmLabel={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete Review'}
+        confirmLabel={lang === 'bn' ? 'প্যানেল থেকে সরান' : 'Remove from Panel'}
         cancelLabel={t.products.cancel}
         loading={deleting}
         onConfirm={handleConfirmDelete}

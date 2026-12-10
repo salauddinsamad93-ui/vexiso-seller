@@ -60,6 +60,13 @@ export interface StoreMarketingConfig {
   return_policy: string;
 }
 
+export interface StorePoliciesConfig {
+  terms_conditions: string;
+  privacy_policy: string;
+  return_refund_policy: string;
+  shipping_delivery_policy: string;
+}
+
 export const DEFAULT_MARKETING_CONFIG: StoreMarketingConfig = {
   fb_pixel_id: '',
   google_tag_id: '',
@@ -95,6 +102,7 @@ export interface PaymentConfig {
   coupons?: PromoCoupon[];
   blocked_phones?: BlockedPhoneEntry[];
   marketing?: Partial<StoreMarketingConfig>;
+  store_policies?: Partial<StorePoliciesConfig>;
 }
 
 export interface StoreRecord {
@@ -123,6 +131,7 @@ export interface StoreRecord {
   delivery_inside_dhaka?: number | null;
   delivery_outside_dhaka?: number | null;
   payment_config?: Partial<PaymentConfig> | null;
+  store_policies?: Partial<StorePoliciesConfig> | null;
   promo_codes?: StorePromoCodeEntry[] | null;
   created_at?: string;
 }
@@ -156,6 +165,7 @@ export interface ProductRecord {
   warranty?: string | null;
   sold_count?: number | null;
   image_url?: string | null;
+  image?: string | null;
   images?: string[] | null;
   video_url?: string | null;
   fb_video_url?: string | null;
@@ -222,6 +232,7 @@ export interface ReviewRecord {
   seller_reply?: string | null;
   seller_reply_date?: string | null;
   replied_at?: string | null;
+  hidden_from_seller?: boolean | null;
   created_at: string;
 }
 
@@ -418,6 +429,7 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
       youtube_url: raw?.marketing?.youtube_url ?? '',
       return_policy: raw?.marketing?.return_policy ?? '',
     },
+    store_policies: raw?.store_policies ?? undefined,
   };
 }
 
@@ -483,20 +495,37 @@ export function parseCustomCategoriesField(
   return unique;
 }
 
-export function getProductImages(product: ProductRecord): string[] {
-  const collected: string[] = [];
+export function getPrimaryProductImage(product?: ProductRecord | null): string {
+  if (!product) return '';
+  const direct = (product.image_url || product.image || '').trim();
+  if (direct) return direct;
   if (Array.isArray(product.images)) {
-    for (const u of product.images) {
-      if (u && typeof u === 'string' && !collected.includes(u)) collected.push(u);
-    }
+    const first = product.images.find((u) => typeof u === 'string' && u.trim().length > 0);
+    if (first) return first.trim();
   }
   if (Array.isArray(product.variants?._gallery)) {
-    for (const u of product.variants._gallery) {
-      if (u && typeof u === 'string' && !collected.includes(u)) collected.push(u);
-    }
+    const first = product.variants._gallery.find((u) => typeof u === 'string' && u.trim().length > 0);
+    if (first) return first.trim();
   }
-  if (product.image_url && !collected.includes(product.image_url)) {
-    collected.unshift(product.image_url);
+  return '';
+}
+
+export function getProductImages(product: ProductRecord): string[] {
+  const collected: string[] = [];
+  const pushUnique = (u: unknown) => {
+    if (typeof u !== 'string') return;
+    const clean = u.trim();
+    if (clean && !collected.includes(clean)) collected.push(clean);
+  };
+
+  pushUnique(product.image_url);
+  pushUnique(product.image);
+
+  if (Array.isArray(product.images)) {
+    for (const u of product.images) pushUnique(u);
+  }
+  if (Array.isArray(product.variants?._gallery)) {
+    for (const u of product.variants._gallery) pushUnique(u);
   }
   return collected;
 }

@@ -85,10 +85,17 @@ export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
   const row = raw as unknown as StoreRecord;
   const resolvedTheme = (row.theme_id || row.theme || 'daraz_modern_v1') as StoreThemeId;
   const promoCodes = parsePromoCodesColumn(row.promo_codes);
+  const rawPolicies =
+    row.store_policies && typeof row.store_policies === 'object'
+      ? row.store_policies
+      : row.payment_config?.store_policies && typeof row.payment_config.store_policies === 'object'
+        ? row.payment_config.store_policies
+        : null;
   return {
     ...row,
     theme: resolvedTheme,
     theme_id: resolvedTheme,
+    store_policies: rawPolicies,
     promo_codes: promoCodes ?? row.promo_codes ?? null,
   };
 }
@@ -218,7 +225,15 @@ export async function updateSellerStore(
 export function normalizeProductRow(raw: Record<string, unknown>): ProductRecord {
   const row = raw as unknown as ProductRecord;
   const numericPrice = Number(row.selling_price ?? row.price ?? 0);
-  const imagesArr = Array.isArray(row.images) ? row.images.filter(Boolean) : [];
+  const imagesArr = Array.isArray(row.images)
+    ? row.images.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+    : [];
+  const primaryImage =
+    (row.image_url && row.image_url.trim()) ||
+    (row.image && row.image.trim()) ||
+    imagesArr[0] ||
+    (Array.isArray(row.variants?._gallery) ? row.variants._gallery[0] : undefined) ||
+    null;
   const statusVal =
     row.status === 'draft' || row.variants?._status === 'draft' ? 'draft' : 'active';
   const skuVal = row.sku ?? row.variants?._sku ?? null;
@@ -232,8 +247,9 @@ export function normalizeProductRow(raw: Record<string, unknown>): ProductRecord
     sku: skuVal,
     warranty: warrantyVal,
     sold_count: Number.isFinite(soldVal) ? soldVal : 0,
-    image_url: row.image_url ?? imagesArr[0] ?? null,
-    images: imagesArr.length > 0 ? imagesArr : row.image_url ? [row.image_url] : [],
+    image_url: primaryImage,
+    image: primaryImage,
+    images: imagesArr.length > 0 ? imagesArr : primaryImage ? [primaryImage] : [],
   };
 }
 
@@ -337,10 +353,13 @@ export async function upsertStoreProduct(
   productId?: string
 ): Promise<ProductRecord> {
   const gallery = Array.isArray(input.images)
-    ? input.images.filter(Boolean)
+    ? input.images.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
     : input.image_url
       ? [input.image_url]
-      : [];
+      : input.image
+        ? [input.image]
+        : [];
+  const primaryImage = gallery[0] ?? input.image_url ?? input.image ?? null;
 
   const videoLink = (input.video_url || input.fb_video_url || '').trim() || null;
   const numericPrice = Number(input.price ?? input.selling_price ?? 0);
@@ -364,7 +383,8 @@ export async function upsertStoreProduct(
     warranty: warrantyVal ?? null,
     sold_count: soldVal,
     description: input.description ?? null,
-    image_url: gallery[0] ?? null,
+    image_url: primaryImage,
+    image: primaryImage,
     images: gallery,
     video_url: videoLink,
     is_flash_sale: Boolean(input.is_flash_sale),
@@ -639,18 +659,40 @@ export function normalizeReviewRow(raw: Record<string, unknown>): ReviewRecord {
     product_image: row.product_image ? String(row.product_image) : null,
     seller_reply_date: replyDate,
     replied_at: replyDate,
+    hidden_from_seller: Boolean(row.hidden_from_seller),
   };
 }
 
 export async function fetchStoreReviews(storeId: string): Promise<ReviewRecord[]> {
-  const { data, error } = await supabase
+  const filtered = await supabase
     .from('reviews')
     .select('*')
     .eq('store_id', storeId)
+    .or('hidden_from_seller.is.null,hidden_from_seller.eq.false')
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
-  return ((data as Record<string, unknown>[]) ?? []).map(normalizeReviewRow);
+  if (!filtered.error) {
+    return ((filtered.data as Record<string, unknown>[]) ?? [])
+      .filter((r) => r.hidden_from_seller !== true)
+      .map(normalizeReviewRow);
+  }
+
+  // Graceful fallback if hidden_from_seller column does not exist yet in older DB
+  const missing = extractMissingColumn(filtered.error);
+  if (missing === 'hidden_from_seller' || /hidden_from_seller/i.test(filtered.error.message || '')) {
+    const fallback = await supabase
+      .from('reviews')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false });
+
+    if (fallback.error) throw fallback.error;
+    return ((fallback.data as Record<string, unknown>[]) ?? [])
+      .filter((r) => r.hidden_from_seller !== true)
+      .map(normalizeReviewRow);
+  }
+
+  throw filtered.error;
 }
 
 export async function createStoreReview(
@@ -768,9 +810,10 @@ export async function insertCustomerStoreNotification(input: {
 }
 
 export async function deleteStoreReview(storeId: string, reviewId: string): Promise<void> {
+  // NEVER hard-delete customer reviews from the reviews table — only hide from seller panel
   const { error } = await supabase
     .from('reviews')
-    .delete()
+    .update({ hidden_from_seller: true })
     .eq('id', reviewId)
     .eq('store_id', storeId);
 

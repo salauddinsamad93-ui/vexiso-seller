@@ -88,18 +88,19 @@ export async function uploadOrEncodeWebP(
   storeId: string,
   folder: 'products' | 'branding'
 ): Promise<{ url: string; viaStorage: boolean }> {
+  const bucket = folder === 'products' ? 'product-images' : 'store-assets';
   const filePath = `${storeId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
 
   try {
     const { error } = await supabase.storage
-      .from('store-assets')
+      .from(bucket)
       .upload(filePath, compressed.blob, {
         contentType: 'image/webp',
         upsert: true,
       });
 
     if (!error) {
-      const { data } = supabase.storage.from('store-assets').getPublicUrl(filePath);
+      const { data } = supabase.storage.from(bucket).getPublicUrl(filePath);
       if (data?.publicUrl) {
         return { url: data.publicUrl, viaStorage: true };
       }
