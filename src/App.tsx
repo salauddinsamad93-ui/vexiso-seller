@@ -46,6 +46,7 @@ import {
   fetchStoreNotifications,
   fetchStoreOrders,
   fetchStoreProducts,
+  fetchStoreReturnRequests,
   fetchStoreReviews,
   formatSupabaseError,
   insertAutomatedSellerOrderMessage,
@@ -53,6 +54,7 @@ import {
   insertSellerNotificationRecord,
   markNotificationRead,
   normalizeOrderRow,
+  normalizeReturnRequestRow,
   normalizeReviewRow,
   normalizeStoreMessageRow,
   normalizeStoreRow,
@@ -69,6 +71,7 @@ import {
   OrderRecord,
   parseCustomCategoriesField,
   ProductRecord,
+  ReturnRequestRecord,
   ReviewRecord,
   StoreMessageRecord,
   StoreRecord,
@@ -103,6 +106,8 @@ export default function App() {
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [messages, setMessages] = useState<StoreMessageRecord[]>([]);
   const [messagesTableMissing, setMessagesTableMissing] = useState(false);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequestRecord[]>([]);
+  const [returnRequestsTableMissing, setReturnRequestsTableMissing] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -120,6 +125,7 @@ export default function App() {
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const knownReviewIdsRef = useRef<Set<string>>(new Set());
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
+  const knownReturnIdsRef = useRef<Set<string>>(new Set());
   const autoConfirmInFlightRef = useRef<Set<string>>(new Set());
   const emittedAlertIdsRef = useRef<Set<string>>(new Set());
   const ordersRef = useRef<OrderRecord[]>(orders);
@@ -424,10 +430,13 @@ export default function App() {
         setReviews([]);
         setMessages([]);
         setMessagesTableMissing(false);
+        setReturnRequests([]);
+        setReturnRequestsTableMissing(false);
         setNotifications([]);
         knownOrderIdsRef.current.clear();
         knownReviewIdsRef.current.clear();
         knownMessageIdsRef.current.clear();
+        knownReturnIdsRef.current.clear();
       }
     });
 
@@ -464,12 +473,13 @@ export default function App() {
   const loadStoreData = useCallback(async (storeId: string) => {
     setDataLoading(true);
     try {
-      const [prodsRes, ordersRes, reviewsRes, messagesRes, notifRes] =
+      const [prodsRes, ordersRes, reviewsRes, messagesRes, returnsRes, notifRes] =
         await Promise.allSettled([
           fetchStoreProducts(storeId),
           fetchStoreOrders(storeId),
           fetchStoreReviews(storeId),
           fetchStoreMessages(storeId),
+          fetchStoreReturnRequests(storeId),
           fetchStoreNotifications(storeId),
         ]);
 
@@ -487,6 +497,12 @@ export default function App() {
         setMessages(loadedMessages);
         setMessagesTableMissing(tableMissing);
         knownMessageIdsRef.current = new Set(loadedMessages.map((m) => m.id));
+      }
+      if (returnsRes.status === 'fulfilled') {
+        const { requests, tableMissing } = returnsRes.value;
+        setReturnRequests(requests);
+        setReturnRequestsTableMissing(tableMissing);
+        knownReturnIdsRef.current = new Set(requests.map((r) => r.id));
       }
       if (notifRes.status === 'fulfilled') setNotifications(notifRes.value);
     } finally {
@@ -713,6 +729,66 @@ export default function App() {
       .on(
         'postgres_changes',
         {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'return_requests',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const incoming = normalizeReturnRequestRow(payload.new as Record<string, unknown>);
+          const isNew = !knownReturnIdsRef.current.has(incoming.id);
+          knownReturnIdsRef.current.add(incoming.id);
+          setReturnRequestsTableMissing(false);
+          setReturnRequests((prev) =>
+            prev.some((r) => r.id === incoming.id) ? prev : [incoming, ...prev]
+          );
+
+          if (isNew) {
+            emitLiveAlert(
+              'cancellations_returns',
+              lang === 'bn'
+                ? `নতুন রিটার্ন অনুরোধ — ${incoming.customer_name}`
+                : `New Return Request — ${incoming.customer_name}`,
+              incoming.reason.slice(0, 80) ||
+                `#${incoming.order_number || incoming.order_id?.slice(0, 8) || incoming.id.slice(0, 8)}`,
+              { id: `ret-in-${incoming.id}` }
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'return_requests',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updatedReq = normalizeReturnRequestRow(payload.new as Record<string, unknown>);
+          setReturnRequests((prev) =>
+            prev.map((r) => (r.id === updatedReq.id ? updatedReq : r))
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'return_requests',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          knownReturnIdsRef.current.delete(deletedId);
+          setReturnRequests((prev) => prev.filter((r) => r.id !== deletedId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
           event: 'UPDATE',
           schema: 'public',
           table: 'stores',
@@ -749,10 +825,11 @@ export default function App() {
     // Gentle polling fallback (25s) so live alerts & bidirectional sync work even if WebSockets are blocked
     const pollInterval = window.setInterval(async () => {
       try {
-        const [ordersRes, reviewsRes, messagesRes] = await Promise.allSettled([
+        const [ordersRes, reviewsRes, messagesRes, returnsRes] = await Promise.allSettled([
           fetchStoreOrders(storeId),
           fetchStoreReviews(storeId),
           fetchStoreMessages(storeId),
+          fetchStoreReturnRequests(storeId),
         ]);
 
         if (ordersRes.status === 'fulfilled') {
@@ -806,6 +883,26 @@ export default function App() {
             );
           }
           setMessages(latestMessages);
+        }
+
+        if (returnsRes.status === 'fulfilled') {
+          const { requests: latestReturns, tableMissing } = returnsRes.value;
+          setReturnRequestsTableMissing(tableMissing);
+          const brandNewReturns = latestReturns.filter((r) => !knownReturnIdsRef.current.has(r.id));
+          latestReturns.forEach((r) => knownReturnIdsRef.current.add(r.id));
+          if (brandNewReturns.length > 0) {
+            const newest = brandNewReturns[0];
+            emitLiveAlert(
+              'cancellations_returns',
+              lang === 'bn'
+                ? `নতুন রিটার্ন অনুরোধ — ${newest.customer_name}`
+                : `New Return Request — ${newest.customer_name}`,
+              newest.reason.slice(0, 80) ||
+                `#${newest.order_number || newest.order_id?.slice(0, 8) || newest.id.slice(0, 8)}`,
+              { id: `ret-poll-${newest.id}` }
+            );
+          }
+          setReturnRequests(latestReturns);
         }
       } catch {
         // Silent fallback
@@ -1181,9 +1278,12 @@ export default function App() {
             orders={orders}
             products={products}
             reviews={reviews}
+            returnRequests={returnRequests}
+            returnRequestsTableMissing={returnRequestsTableMissing}
             loading={dataLoading}
             onOrdersChange={setOrders}
             onReviewsChange={setReviews}
+            onReturnRequestsChange={setReturnRequests}
           />
         )}
 

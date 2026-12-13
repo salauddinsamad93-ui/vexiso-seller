@@ -1,12 +1,17 @@
 import { createClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PAYMENT_CONFIG,
+  normalizeCourierConfig,
+  normalizeCustomDeliveryAreas,
   normalizeOrderStatus,
+  normalizeSupportLinks,
   NotificationRecord,
   OrderItem,
   OrderRecord,
   OrderStatus,
   ProductRecord,
+  ReturnRequestRecord,
+  ReturnRequestStatus,
   ReviewRecord,
   StoreCustomerAddress,
   StoreCustomerRecord,
@@ -83,7 +88,11 @@ function parsePromoCodesColumn(raw: unknown): StorePromoCodeEntry[] | null {
 
 export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
   const row = raw as unknown as StoreRecord;
-  const resolvedTheme = (row.theme_id || row.theme || 'daraz_modern_v1') as StoreThemeId;
+  const rawTheme = String(row.theme_id || row.theme || 'vexiso_commerce_v1');
+  const resolvedTheme: StoreThemeId =
+    rawTheme === 'minimal_fashion_v2' || rawTheme === 'dark_gadget_v3'
+      ? rawTheme
+      : 'vexiso_commerce_v1';
   const promoCodes = parsePromoCodesColumn(row.promo_codes);
   const rawPolicies =
     row.store_policies && typeof row.store_policies === 'object'
@@ -91,11 +100,46 @@ export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
       : row.payment_config?.store_policies && typeof row.payment_config.store_policies === 'object'
         ? row.payment_config.store_policies
         : null;
+  const topAreas = normalizeCustomDeliveryAreas(row.custom_delivery_areas);
+  const nestedAreas = normalizeCustomDeliveryAreas(row.payment_config?.storefront?.custom_delivery_areas);
+  const resolvedCourier = normalizeCourierConfig(
+    (row.courier_config as StoreRecord['courier_config']) ?? row.payment_config?.courier_config
+  );
+  const resolvedSupportLinks = normalizeSupportLinks({
+    support_links: row.support_links,
+    whatsapp_number: row.whatsapp_number,
+    support_email: row.support_email,
+    payment_config: row.payment_config,
+  });
+
   return {
     ...row,
     theme: resolvedTheme,
     theme_id: resolvedTheme,
-    store_policies: rawPolicies,
+    delivery_time_inside:
+      row.delivery_time_inside ?? row.payment_config?.storefront?.delivery_time_inside ?? '',
+    delivery_time_outside:
+      row.delivery_time_outside ?? row.payment_config?.storefront?.delivery_time_outside ?? '',
+    custom_delivery_areas: topAreas.length > 0 ? topAreas : nestedAreas,
+    courier_config: resolvedCourier,
+    support_links: resolvedSupportLinks,
+    return_policy_enabled:
+      row.return_policy_enabled ?? rawPolicies?.return_policy_enabled ?? false,
+    custom_return_policy:
+      row.custom_return_policy ?? rawPolicies?.custom_return_policy ?? '',
+    custom_refund_policy:
+      row.custom_refund_policy ?? rawPolicies?.custom_refund_policy ?? '',
+    store_policies: rawPolicies
+      ? {
+          ...rawPolicies,
+          return_policy_enabled:
+            row.return_policy_enabled ?? rawPolicies.return_policy_enabled ?? false,
+          custom_return_policy:
+            row.custom_return_policy ?? rawPolicies.custom_return_policy ?? '',
+          custom_refund_policy:
+            row.custom_refund_policy ?? rawPolicies.custom_refund_policy ?? '',
+        }
+      : null,
     promo_codes: promoCodes ?? row.promo_codes ?? null,
   };
 }
@@ -157,8 +201,8 @@ export async function createSellerStore(input: CreateStoreInput): Promise<StoreR
     trial_ends_at: trialEndsAt,
     terms_accepted: input.termsAccepted,
     primary_color: '#0F766E',
-    theme: 'daraz_modern_v1',
-    theme_id: 'daraz_modern_v1',
+    theme: 'vexiso_commerce_v1',
+    theme_id: 'vexiso_commerce_v1',
     delivery_inside_dhaka: 60,
     delivery_outside_dhaka: 120,
     payment_config: DEFAULT_PAYMENT_CONFIG,
@@ -905,7 +949,7 @@ export async function deleteStoreNotifications(
 
 export function normalizeStoreMessageRow(raw: Record<string, unknown>): StoreMessageRecord {
   const rawSender = String(
-    raw.sender_type ?? raw.sender ?? raw.direction ?? raw.role ?? ''
+    raw.sender_role ?? raw.sender_type ?? raw.sender ?? raw.direction ?? raw.role ?? ''
   )
     .trim()
     .toLowerCase();
@@ -945,7 +989,11 @@ export function normalizeStoreMessageRow(raw: Record<string, unknown>): StoreMes
     created_at: String(raw.created_at || new Date().toISOString()),
     has_seller_reply_col: 'seller_reply' in raw,
     has_sender_type_col:
-      'sender_type' in raw || 'sender' in raw || 'is_from_seller' in raw || 'direction' in raw,
+      'sender_role' in raw ||
+      'sender_type' in raw ||
+      'sender' in raw ||
+      'is_from_seller' in raw ||
+      'direction' in raw,
   };
 }
 
@@ -1036,6 +1084,7 @@ export async function sendSellerMessageReply(
     subject: targetMessage.subject ?? null,
     message: cleanReply,
     body: cleanReply,
+    sender_role: 'seller',
     sender_type: 'seller',
     sender: 'seller',
     is_from_seller: true,
@@ -1049,6 +1098,7 @@ export async function sendSellerMessageReply(
 
   for (let attempt = 0; attempt < 18; attempt++) {
     if (
+      !('sender_role' in insertPayload) &&
       !('sender_type' in insertPayload) &&
       !('sender' in insertPayload) &&
       !('is_from_seller' in insertPayload)
@@ -1305,4 +1355,125 @@ export async function fetchStoreCustomers(
   }
 
   return { customers: [], tableMissing: false };
+}
+
+// ============================================================================
+// RETURN & REFUND REQUESTS (`return_requests`)
+// ============================================================================
+
+function parsePhotoArray(raw: unknown): string[] {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = trimmed ? [trimmed] : [];
+      }
+    } else if (trimmed) {
+      list = trimmed.split(',').map((s) => s.trim());
+    }
+  }
+  return list.filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+}
+
+export function normalizeReturnRequestRow(raw: Record<string, unknown>): ReturnRequestRecord {
+  const rawStatus = String(raw.status || 'pending').trim().toLowerCase();
+  const status: ReturnRequestStatus =
+    rawStatus === 'approved' || rawStatus === 'accepted'
+      ? 'approved'
+      : rawStatus === 'rejected' || rawStatus === 'declined'
+        ? 'rejected'
+        : 'pending';
+
+  const photos = [
+    ...parsePhotoArray(raw.photos),
+    ...parsePhotoArray(raw.images),
+    ...parsePhotoArray(raw.photo_urls),
+    ...parsePhotoArray(raw.evidence_photos),
+  ];
+  const uniquePhotos = Array.from(new Set(photos));
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    order_id: raw.order_id ? String(raw.order_id) : null,
+    order_number:
+      raw.order_number || raw.order_code
+        ? String(raw.order_number || raw.order_code)
+        : null,
+    customer_name:
+      String(raw.customer_name || raw.full_name || raw.name || '').trim() || 'Customer',
+    customer_phone:
+      raw.customer_phone || raw.phone
+        ? String(raw.customer_phone || raw.phone)
+        : null,
+    reason: String(raw.reason ?? raw.description ?? raw.message ?? '').trim(),
+    photos: uniquePhotos,
+    status,
+    seller_note: raw.seller_note ? String(raw.seller_note) : null,
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchStoreReturnRequests(
+  storeId: string
+): Promise<{ requests: ReturnRequestRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('return_requests')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { requests: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    requests: ((data as Record<string, unknown>[]) ?? []).map(normalizeReturnRequestRow),
+    tableMissing: false,
+  };
+}
+
+export async function updateReturnRequestStatus(
+  storeId: string,
+  requestId: string,
+  status: ReturnRequestStatus,
+  sellerNote?: string
+): Promise<ReturnRequestRecord> {
+  let payload: Record<string, unknown> = {
+    status,
+    ...(sellerNote !== undefined ? { seller_note: sellerNote.trim() || null } : {}),
+    reviewed_at: new Date().toISOString(),
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await supabase
+      .from('return_requests')
+      .update(payload)
+      .eq('id', requestId)
+      .eq('store_id', storeId)
+      .select()
+      .single();
+
+    if (!error) return normalizeReturnRequestRow(data as Record<string, unknown>);
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not update return request.');
 }

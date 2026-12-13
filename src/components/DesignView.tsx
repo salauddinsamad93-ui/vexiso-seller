@@ -14,8 +14,10 @@ import {
   Megaphone,
   MessageCircle,
   Palette,
+  Phone,
   Plus,
   Save,
+  Send,
   Sparkles,
   Store,
   Truck,
@@ -45,9 +47,11 @@ import {
   getStorefrontSettings,
   Language,
   normalizePaymentConfig,
+  normalizeSupportLinks,
   parseCustomCategoriesField,
   StoreRecord,
   StoreThemeId,
+  SupportLinksConfig,
 } from '../types/vexiso';
 import { CategoryMultiSelect } from './CategoryMultiSelect';
 
@@ -76,10 +80,10 @@ const THEMES: Array<{
   previewAccent: string;
 }> = [
   {
-    id: 'daraz_modern_v1',
-    name: 'Daraz Modern v1',
-    descEn: 'High-conversion Bangladeshi marketplace grid with flash sale strip & fast COD checkout.',
-    descBn: 'হাই-কনভার্শন বাংলাদেশি মার্কেটপ্লেস গ্রিড, ফ্ল্যাশ সেল ও দ্রুত COD চেকআউট।',
+    id: 'vexiso_commerce_v1',
+    name: 'Vexiso Commerce v1',
+    descEn: 'High-conversion Bangladeshi storefront grid with flash deals & fast checkout.',
+    descBn: 'ফ্ল্যাশ ডিল ও দ্রুত চেকআউটসহ হাই-কনভার্শন বাংলাদেশি স্টোরফ্রন্ট গ্রিড।',
     requiresUpgrade: false,
     previewBg: 'bg-slate-50',
     previewAccent: 'bg-orange-500',
@@ -130,17 +134,29 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
   const [bannerUrl, setBannerUrl] = useState(store.banner_url || '');
   const [primaryColor, setPrimaryColor] = useState(store.primary_color || '#0F766E');
   const [customDomain, setCustomDomain] = useState(store.custom_domain || '');
-  const [theme, setTheme] = useState<StoreThemeId>(
-    store.theme_id || store.theme || 'daraz_modern_v1'
-  );
+  const initialSupport = normalizeSupportLinks(store);
+  const [theme, setTheme] = useState<StoreThemeId>(() => {
+    const raw = store.theme_id || store.theme;
+    return raw === 'minimal_fashion_v2' || raw === 'dark_gadget_v3'
+      ? raw
+      : 'vexiso_commerce_v1';
+  });
 
   const [announcementEnabled, setAnnouncementEnabled] = useState(
     initialSf.announcement_enabled && Boolean(initialSf.announcement_text.trim())
   );
   const [announcementText, setAnnouncementText] = useState(initialSf.announcement_text);
 
-  const [whatsappNumber, setWhatsappNumber] = useState(initialSf.whatsapp_number);
-  const [supportEmail, setSupportEmail] = useState(store.support_email || '');
+  const [supportPhone, setSupportPhone] = useState(initialSupport.support_phone);
+  const [whatsappNumber, setWhatsappNumber] = useState(
+    initialSupport.whatsapp || initialSf.whatsapp_number
+  );
+  const [facebookUrl, setFacebookUrl] = useState(initialSupport.facebook);
+  const [messengerLink, setMessengerLink] = useState(initialSupport.messenger);
+  const [supportEmail, setSupportEmail] = useState(
+    initialSupport.support_email || store.support_email || ''
+  );
+  const [telegramLink, setTelegramLink] = useState(initialSupport.telegram);
   const [address, setAddress] = useState(store.address || '');
 
   const [deliveryInsideDhaka, setDeliveryInsideDhaka] = useState(
@@ -173,7 +189,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
     const cleaned = raw
       .toLowerCase()
       .replace(/^https?:\/\//i, '')
-      .replace(/\.(vexiso|myshopbd)\.com$/i, '')
+      .replace(/\.vexiso\.com$/i, '')
       .replace(/[\s_]+/g, '-')
       .replace(/[^a-z0-9-]/g, '')
       .replace(/-{2,}/g, '-')
@@ -297,7 +313,17 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
     const insideVal = Math.max(0, Math.round(Number(deliveryInsideDhaka || 0)));
     const outsideVal = Math.max(0, Math.round(Number(deliveryOutsideDhaka || 0)));
     const cleanAnnouncement = announcementEnabled ? announcementText.trim() : '';
+    const cleanSupportPhone = supportPhone.replace(/[^\d+\-\s]/g, '').trim();
     const cleanWhatsapp = whatsappNumber.replace(/[^\d+]/g, '');
+    const resolvedCareWhatsapp = cleanWhatsapp || cleanSupportPhone.replace(/[^\d+]/g, '');
+    const cleanSupportLinks: SupportLinksConfig = {
+      support_phone: cleanSupportPhone,
+      whatsapp: cleanWhatsapp,
+      facebook: facebookUrl.trim(),
+      messenger: messengerLink.trim(),
+      support_email: cleanEmail,
+      telegram: telegramLink.trim(),
+    };
 
     // Deduplicate categories preserving order
     const cleanCategories: string[] = [];
@@ -311,11 +337,16 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
     const existingPayCfg = normalizePaymentConfig(store.payment_config);
     const updatedPayCfg = {
       ...existingPayCfg,
+      support_links: cleanSupportLinks,
+      marketing: {
+        ...existingPayCfg.marketing,
+        facebook_url: cleanSupportLinks.facebook || existingPayCfg.marketing?.facebook_url || '',
+      },
       storefront: {
         ...existingPayCfg.storefront,
         announcement_enabled: announcementEnabled,
         announcement_text: announcementText.trim(),
-        whatsapp_number: cleanWhatsapp,
+        whatsapp_number: resolvedCareWhatsapp,
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
       },
@@ -334,15 +365,16 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         primary_color: primaryColor,
         category: serializeStoreCategories(cleanCategories),
         custom_categories: cleanCategories,
-        whatsapp_number: cleanWhatsapp || null,
+        whatsapp_number: resolvedCareWhatsapp || null,
         support_email: cleanEmail || null,
+        support_links: cleanSupportLinks,
         address: address.trim() || null,
         announcement_text: cleanAnnouncement || null,
         announcement_bar: cleanAnnouncement,
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
-        theme: isStarter ? 'daraz_modern_v1' : theme,
-        theme_id: isStarter ? 'daraz_modern_v1' : theme,
+        theme: isStarter ? 'vexiso_commerce_v1' : theme,
+        theme_id: isStarter ? 'vexiso_commerce_v1' : theme,
         payment_config: updatedPayCfg,
       };
 
@@ -999,7 +1031,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         </div>
       </div>
 
-      {/* 4. Customer Care Contact & Store Footer Address */}
+      {/* 4. Customer Support & Social Links (For Storefront Footer) */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
@@ -1007,29 +1039,52 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
           </div>
           <div>
             <h2 className="font-display text-base font-bold text-slate-900">
-              {lang === 'bn' ? 'কাস্টমার কেয়ার ও দোকানের ঠিকানা' : 'Customer Care & Store Address'}
+              {lang === 'bn'
+                ? 'কাস্টমার সাপোর্ট ও সোশ্যাল চ্যানেল'
+                : 'Customer Support & Social Links'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {lang === 'bn'
-                ? 'কাস্টমার স্টোরফ্রন্টের হোয়াটসঅ্যাপ বাটন ও ফুটারে দেখানো হবে'
-                : 'Shown in your storefront WhatsApp support button and footer contact details'}
+                ? 'আপনার স্টোরফ্রন্টের ফুটার ও হেল্প বাটনে দেখানোর জন্য সাপোর্ট ও সোশ্যাল লিংক যোগ করুন'
+                : 'Displayed on your customer storefront footer and quick support buttons'}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* WhatsApp / Phone */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Customer Care Phone Number */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-support-phone"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Phone className="w-4 h-4 text-teal-600" />
+              <span>
+                {lang === 'bn' ? 'কাস্টমার কেয়ার ফোন নম্বর' : 'Customer Care Phone Number'}
+              </span>
+            </label>
+            <input
+              id="design-support-phone"
+              type="tel"
+              inputMode="tel"
+              value={supportPhone}
+              onChange={(e) => {
+                setSupportPhone(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="017XXXXXXXX"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          {/* WhatsApp Number */}
           <div className="space-y-1.5">
             <label
               htmlFor="design-whatsapp"
               className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
             >
               <MessageCircle className="w-4 h-4 text-emerald-600" />
-              <span>
-                {lang === 'bn'
-                  ? 'হোয়াটসঅ্যাপ / কাস্টমার কেয়ার নম্বর'
-                  : 'WhatsApp / Customer Care Phone'}
-              </span>
+              <span>{lang === 'bn' ? 'হোয়াটসঅ্যাপ নম্বর' : 'WhatsApp Number'}</span>
             </label>
             <input
               id="design-whatsapp"
@@ -1045,6 +1100,50 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
             />
           </div>
 
+          {/* Facebook Page URL */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-facebook"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Globe className="w-4 h-4 text-blue-600" />
+              <span>{lang === 'bn' ? 'ফেসবুক পেজ লিংক' : 'Facebook Page URL'}</span>
+            </label>
+            <input
+              id="design-facebook"
+              type="url"
+              value={facebookUrl}
+              onChange={(e) => {
+                setFacebookUrl(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="https://facebook.com/yourpage"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          {/* Messenger Link */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-messenger"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4 text-indigo-600" />
+              <span>{lang === 'bn' ? 'মেসেঞ্জার লিংক' : 'Messenger Link'}</span>
+            </label>
+            <input
+              id="design-messenger"
+              type="text"
+              value={messengerLink}
+              onChange={(e) => {
+                setMessengerLink(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="https://m.me/yourpage"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
           {/* Support Email */}
           <div className="space-y-1.5">
             <label
@@ -1052,9 +1151,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
               className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
             >
               <Mail className="w-4 h-4 text-sky-600" />
-              <span>
-                {lang === 'bn' ? 'কাস্টমার কেয়ার ইমেইল' : 'Customer Care Support Email'}
-              </span>
+              <span>{lang === 'bn' ? 'সাপোর্ট ইমেইল' : 'Support Email'}</span>
             </label>
             <input
               id="design-support-email"
@@ -1065,6 +1162,28 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
                 setSavedNotice(false);
               }}
               placeholder="support@yourstore.com"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          {/* Telegram Username / Link */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-telegram"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Send className="w-4 h-4 text-cyan-600" />
+              <span>{lang === 'bn' ? 'টেলিগ্রাম ইউজারনেম / লিংক' : 'Telegram Username / Link'}</span>
+            </label>
+            <input
+              id="design-telegram"
+              type="text"
+              value={telegramLink}
+              onChange={(e) => {
+                setTelegramLink(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder="https://t.me/yourusername or @username"
               className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
             />
           </div>

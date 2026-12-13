@@ -2,7 +2,10 @@ export type Language = 'en' | 'bn';
 
 export type PlanTier = 'starter' | 'business' | 'pro' | 'vip_free';
 
-export type StoreThemeId = 'daraz_modern_v1' | 'minimal_fashion_v2' | 'dark_gadget_v3';
+export type StoreThemeId =
+  | 'vexiso_commerce_v1'
+  | 'minimal_fashion_v2'
+  | 'dark_gadget_v3';
 
 export type OrderStatus =
   | 'pending_12h'
@@ -17,12 +20,56 @@ export type AdvancePaymentMode = 'manual_mfs' | 'personal_auto' | 'official_gate
 
 export type DiscountType = 'none' | 'fixed' | 'percentage';
 
+export interface CustomDeliveryArea {
+  area: string;
+  charge: number;
+}
+
+export type CourierProviderId = 'steadfast' | 'pathao' | 'redx' | 'paperfly' | 'ecourier';
+
+export interface CourierCredentialConfig {
+  enabled: boolean;
+  api_key: string;
+  secret_key: string;
+}
+
+export type StoreCourierConfig = Record<CourierProviderId, CourierCredentialConfig>;
+
+export const DEFAULT_COURIER_CONFIG: StoreCourierConfig = {
+  steadfast: { enabled: false, api_key: '', secret_key: '' },
+  pathao: { enabled: false, api_key: '', secret_key: '' },
+  redx: { enabled: false, api_key: '', secret_key: '' },
+  paperfly: { enabled: false, api_key: '', secret_key: '' },
+  ecourier: { enabled: false, api_key: '', secret_key: '' },
+};
+
+export interface SupportLinksConfig {
+  support_phone: string;
+  whatsapp: string;
+  facebook: string;
+  messenger: string;
+  support_email: string;
+  telegram: string;
+}
+
+export const DEFAULT_SUPPORT_LINKS: SupportLinksConfig = {
+  support_phone: '',
+  whatsapp: '',
+  facebook: '',
+  messenger: '',
+  support_email: '',
+  telegram: '',
+};
+
 export interface StorefrontSettings {
   announcement_enabled: boolean;
   announcement_text: string;
   whatsapp_number: string;
   delivery_inside_dhaka: number;
   delivery_outside_dhaka: number;
+  delivery_time_inside?: string;
+  delivery_time_outside?: string;
+  custom_delivery_areas?: CustomDeliveryArea[];
 }
 
 export type ProductStatus = 'active' | 'draft';
@@ -63,8 +110,11 @@ export interface StoreMarketingConfig {
 export interface StorePoliciesConfig {
   terms_conditions: string;
   privacy_policy: string;
-  return_refund_policy: string;
-  shipping_delivery_policy: string;
+  return_policy_enabled?: boolean;
+  custom_return_policy?: string;
+  custom_refund_policy?: string;
+  return_refund_policy?: string;
+  shipping_delivery_policy?: string;
 }
 
 export const DEFAULT_MARKETING_CONFIG: StoreMarketingConfig = {
@@ -103,6 +153,8 @@ export interface PaymentConfig {
   blocked_phones?: BlockedPhoneEntry[];
   marketing?: Partial<StoreMarketingConfig>;
   store_policies?: Partial<StorePoliciesConfig>;
+  courier_config?: Partial<StoreCourierConfig>;
+  support_links?: Partial<SupportLinksConfig>;
 }
 
 export interface StoreRecord {
@@ -130,6 +182,14 @@ export interface StoreRecord {
   address?: string | null;
   delivery_inside_dhaka?: number | null;
   delivery_outside_dhaka?: number | null;
+  delivery_time_inside?: string | null;
+  delivery_time_outside?: string | null;
+  custom_delivery_areas?: CustomDeliveryArea[] | null;
+  courier_config?: Partial<StoreCourierConfig> | null;
+  support_links?: Partial<SupportLinksConfig> | null;
+  return_policy_enabled?: boolean | null;
+  custom_return_policy?: string | null;
+  custom_refund_policy?: string | null;
   payment_config?: Partial<PaymentConfig> | null;
   store_policies?: Partial<StorePoliciesConfig> | null;
   promo_codes?: StorePromoCodeEntry[] | null;
@@ -293,6 +353,22 @@ export interface NotificationRecord {
   created_at: string;
 }
 
+export type ReturnRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ReturnRequestRecord {
+  id: string;
+  store_id: string;
+  order_id?: string | null;
+  order_number?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  reason: string;
+  photos: string[];
+  status: ReturnRequestStatus;
+  seller_note?: string | null;
+  created_at: string;
+}
+
 export type NotificationCategory =
   | 'new_orders'
   | 'cancellations_returns'
@@ -381,6 +457,75 @@ export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   storefront: DEFAULT_STOREFRONT_SETTINGS,
 };
 
+export function normalizeCustomDeliveryAreas(raw: unknown): CustomDeliveryArea[] {
+  if (!raw) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        return [];
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const result: CustomDeliveryArea[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const area = String(obj.area ?? obj.name ?? '').trim();
+    const charge = Math.max(0, Math.round(Number(obj.charge ?? obj.fee ?? 0) || 0));
+    if (!area) continue;
+    const key = area.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ area, charge });
+  }
+  return result;
+}
+
+export function normalizeCourierConfig(
+  raw?: Partial<StoreCourierConfig> | null
+): StoreCourierConfig {
+  const providers: CourierProviderId[] = [
+    'steadfast',
+    'pathao',
+    'redx',
+    'paperfly',
+    'ecourier',
+  ];
+  const out = { ...DEFAULT_COURIER_CONFIG };
+  for (const p of providers) {
+    const entry = raw?.[p];
+    out[p] = {
+      enabled: Boolean(entry?.enabled),
+      api_key: String(entry?.api_key ?? '').trim(),
+      secret_key: String(entry?.secret_key ?? '').trim(),
+    };
+  }
+  return out;
+}
+
+export function normalizeSupportLinks(
+  store: Pick<StoreRecord, 'support_links' | 'whatsapp_number' | 'support_email' | 'payment_config'>
+): SupportLinksConfig {
+  const rawLinks = store.support_links || store.payment_config?.support_links || {};
+  const fbLegacy = store.payment_config?.marketing?.facebook_url || '';
+  return {
+    support_phone: String(rawLinks.support_phone ?? store.whatsapp_number ?? '').trim(),
+    whatsapp: String(rawLinks.whatsapp ?? store.whatsapp_number ?? '').trim(),
+    facebook: String(rawLinks.facebook ?? fbLegacy ?? '').trim(),
+    messenger: String(rawLinks.messenger ?? '').trim(),
+    support_email: String(rawLinks.support_email ?? store.support_email ?? '').trim(),
+    telegram: String(rawLinks.telegram ?? '').trim(),
+  };
+}
+
 export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {
   return {
     cod_enabled: raw?.cod_enabled ?? true,
@@ -418,6 +563,9 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
         raw?.storefront?.delivery_outside_dhaka ??
           DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
       ),
+      delivery_time_inside: String(raw?.storefront?.delivery_time_inside ?? '').trim(),
+      delivery_time_outside: String(raw?.storefront?.delivery_time_outside ?? '').trim(),
+      custom_delivery_areas: normalizeCustomDeliveryAreas(raw?.storefront?.custom_delivery_areas),
     },
     coupons: Array.isArray(raw?.coupons) ? raw.coupons : [],
     blocked_phones: Array.isArray(raw?.blocked_phones) ? raw.blocked_phones : [],
@@ -430,6 +578,8 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
       return_policy: raw?.marketing?.return_policy ?? '',
     },
     store_policies: raw?.store_policies ?? undefined,
+    courier_config: raw?.courier_config ? normalizeCourierConfig(raw.courier_config) : undefined,
+    support_links: raw?.support_links ?? undefined,
   };
 }
 
@@ -441,6 +591,8 @@ export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
     store.announcement_bar ??
     sf.announcement_text ??
     DEFAULT_STOREFRONT_SETTINGS.announcement_text;
+  const topLevelAreas = normalizeCustomDeliveryAreas(store.custom_delivery_areas);
+  const nestedAreas = normalizeCustomDeliveryAreas(sf.custom_delivery_areas);
   return {
     announcement_enabled:
       sf.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
@@ -456,6 +608,13 @@ export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
         sf.delivery_outside_dhaka ??
         DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
     ),
+    delivery_time_inside: String(
+      store.delivery_time_inside ?? sf.delivery_time_inside ?? ''
+    ).trim(),
+    delivery_time_outside: String(
+      store.delivery_time_outside ?? sf.delivery_time_outside ?? ''
+    ).trim(),
+    custom_delivery_areas: topLevelAreas.length > 0 ? topLevelAreas : nestedAreas,
   };
 }
 

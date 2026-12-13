@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -15,6 +16,7 @@ import {
   MessageSquare,
   Phone,
   Printer,
+  RotateCcw,
   Search,
   Send,
   ShoppingBag,
@@ -22,7 +24,10 @@ import {
   Star,
   Store,
   Trash2,
+  Truck,
   X,
+  XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { getContrastTextColor } from '../lib/colorUtils';
@@ -37,18 +42,24 @@ import { formatStoreSubdomain } from '../lib/storeUrl';
 import {
   deleteStoreOrder,
   formatSupabaseError,
+  insertAutomatedSellerOrderMessage,
   insertCustomerStoreNotification,
   saveSellerReviewReply,
   updateOrderStatus,
+  updateReturnRequestStatus,
 } from '../lib/supabase';
 import {
+  CourierProviderId,
   getPrimaryProductImage,
   getProductImages,
   Language,
+  normalizeCourierConfig,
   OrderItem,
   OrderRecord,
   OrderStatus,
   ProductRecord,
+  ReturnRequestRecord,
+  ReturnRequestStatus,
   ReviewRecord,
   StoreRecord,
 } from '../types/vexiso';
@@ -63,10 +74,21 @@ interface OrdersViewProps {
   orders: OrderRecord[];
   products?: ProductRecord[];
   reviews?: ReviewRecord[];
+  returnRequests?: ReturnRequestRecord[];
+  returnRequestsTableMissing?: boolean;
   loading: boolean;
   onOrdersChange: (next: OrderRecord[]) => void;
   onReviewsChange?: (next: ReviewRecord[]) => void;
+  onReturnRequestsChange?: (next: ReturnRequestRecord[]) => void;
 }
+
+const COURIER_LABELS: Record<CourierProviderId, { en: string; bn: string }> = {
+  steadfast: { en: 'Steadfast Courier', bn: 'Steadfast কুরিয়ার' },
+  pathao: { en: 'Pathao Courier', bn: 'Pathao কুরিয়ার' },
+  redx: { en: 'RedX', bn: 'RedX কুরিয়ার' },
+  paperfly: { en: 'Paperfly', bn: 'Paperfly কুরিয়ার' },
+  ecourier: { en: 'eCourier', bn: 'eCourier কুরিয়ার' },
+};
 
 type DateFilterKey = 'all' | 'today' | '7d' | '30d';
 
@@ -143,13 +165,20 @@ export function OrdersView({
   orders,
   products = [],
   reviews = [],
+  returnRequests = [],
+  returnRequestsTableMissing = false,
   loading,
   onOrdersChange,
   onReviewsChange,
+  onReturnRequestsChange,
 }: OrdersViewProps) {
   const t = COPY[lang];
   const { stepBack } = useBackNav();
 
+  const dynamicStoreName =
+    (store?.name || formatStoreSubdomain(store?.subdomain, '') || 'Store').trim();
+
+  const [sectionTab, setSectionTab] = useState<'orders' | 'returns'>('orders');
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [dateFilter, setDateFilter] = useState<DateFilterKey>('all');
   const [startDate, setStartDate] = useState<string>('');
@@ -157,6 +186,7 @@ export function OrdersView({
   const [search, setSearch] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [expandedReviewsOrderId, setExpandedReviewsOrderId] = useState<string | null>(null);
@@ -168,6 +198,17 @@ export function OrdersView({
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [copiedSlip, setCopiedSlip] = useState(false);
   const [invoiceLogoFailed, setInvoiceLogoFailed] = useState(false);
+
+  // Send to Courier Modal state
+  const [courierOrder, setCourierOrder] = useState<OrderRecord | null>(null);
+  const [selectedCourierId, setSelectedCourierId] = useState<CourierProviderId>('steadfast');
+  const [courierNote, setCourierNote] = useState('');
+  const [courierSending, setCourierSending] = useState(false);
+
+  // Return Requests state
+  const [returnUpdatingId, setReturnUpdatingId] = useState<string | null>(null);
+  const [returnSellerNotes, setReturnSellerNotes] = useState<Record<string, string>>({});
+  const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
 
   useEffect(() => {
     setInvoiceLogoFailed(false);
@@ -191,7 +232,30 @@ export function OrdersView({
   useBackLayer(Boolean(expandedReviewsOrderId), () => setExpandedReviewsOrderId(null));
   useBackLayer(Boolean(longPressedOrderId), () => setLongPressedOrderId(null));
   useBackLayer(Boolean(invoiceOrder), () => setInvoiceOrder(null));
+  useBackLayer(Boolean(courierOrder), () => setCourierOrder(null));
+  useBackLayer(Boolean(lightboxPhoto), () => setLightboxPhoto(null));
   useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+
+  const courierConfig = useMemo(
+    () => normalizeCourierConfig(store?.courier_config ?? store?.payment_config?.courier_config),
+    [store?.courier_config, store?.payment_config?.courier_config]
+  );
+
+  const activeCouriers = useMemo(() => {
+    const ids: CourierProviderId[] = ['steadfast', 'pathao', 'redx', 'paperfly', 'ecourier'];
+    return ids
+      .filter((id) => courierConfig[id].enabled && courierConfig[id].api_key.trim().length > 0)
+      .map((id) => ({
+        id,
+        label: lang === 'bn' ? COURIER_LABELS[id].bn : COURIER_LABELS[id].en,
+        labelEn: COURIER_LABELS[id].en,
+      }));
+  }, [courierConfig, lang]);
+
+  const pendingReturnCount = useMemo(
+    () => returnRequests.filter((r) => r.status === 'pending').length,
+    [returnRequests]
+  );
 
   const hasCustomDateRange = Boolean(startDate || endDate);
   const hasPending12h = useMemo(
@@ -452,6 +516,123 @@ export function OrdersView({
     }
   };
 
+  const handleOpenCourierModal = (order: OrderRecord) => {
+    if (activeCouriers.length === 0) return;
+    setSelectedCourierId(activeCouriers[0].id);
+    setCourierNote('');
+    setErrorMsg(null);
+    setCourierOrder(order);
+  };
+
+  const handleDispatchToCourier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!courierOrder || courierSending) return;
+    const providerMeta = COURIER_LABELS[selectedCourierId];
+    const orderCode =
+      courierOrder.order_number || courierOrder.order_code || courierOrder.id.slice(0, 8);
+
+    setCourierSending(true);
+    setErrorMsg(null);
+    try {
+      const updated = await updateOrderStatus(storeId, courierOrder.id, 'shipped');
+      onOrdersChange(orders.map((o) => (o.id === courierOrder.id ? updated : o)));
+
+      const cleanNote = courierNote.trim();
+      const trackingInfo = cleanNote ? ` (${cleanNote})` : '';
+
+      void insertCustomerStoreNotification({
+        store_id: storeId,
+        customer_phone: updated.customer_phone || updated.sender_phone || null,
+        title: `${providerMeta.en} — #${orderCode}`,
+        message: `${dynamicStoreName} আপনার অর্ডার #${orderCode} ${providerMeta.en}-এর মাধ্যমে ডেলিভারিতে পাঠিয়েছে${trackingInfo}।`,
+        type: 'order',
+      });
+
+      void insertAutomatedSellerOrderMessage({
+        store_id: storeId,
+        customer_name: updated.customer_name,
+        customer_phone: updated.customer_phone || updated.sender_phone || null,
+        order_id: updated.id,
+        message: `আপনার অর্ডার #${orderCode} ${providerMeta.en}-এ বুকিং করা হয়েছে${trackingInfo}। শীঘ্রই ডেলিভারিম্যান যোগাযোগ করবে।`,
+      });
+
+      setCourierOrder(null);
+      setCourierNote('');
+      setBannerMsg(
+        lang === 'bn'
+          ? `অর্ডার #${orderCode} ${providerMeta.bn}-এ পাঠানো হয়েছে এবং Shipped হিসেবে আপডেট হয়েছে!`
+          : `Order #${orderCode} dispatched via ${providerMeta.en} and marked Shipped!`
+      );
+    } catch (err) {
+      setErrorMsg(formatSupabaseError(err, lang));
+    } finally {
+      setCourierSending(false);
+    }
+  };
+
+  const handleUpdateReturnStatus = async (
+    req: ReturnRequestRecord,
+    nextStatus: ReturnRequestStatus
+  ) => {
+    if (returnUpdatingId) return;
+    setReturnUpdatingId(req.id);
+    setErrorMsg(null);
+    setBannerMsg(null);
+    const note = (returnSellerNotes[req.id] || '').trim();
+    const orderCode = req.order_number || req.order_id?.slice(0, 8) || req.id.slice(0, 8);
+
+    try {
+      const updatedReq = await updateReturnRequestStatus(storeId, req.id, nextStatus, note);
+      onReturnRequestsChange?.(
+        returnRequests.map((r) => (r.id === req.id ? updatedReq : r))
+      );
+
+      if (nextStatus === 'approved' && req.order_id) {
+        const matchedOrder = orders.find((o) => o.id === req.order_id);
+        if (matchedOrder && matchedOrder.status !== 'returned') {
+          try {
+            const updatedOrder = await updateOrderStatus(storeId, matchedOrder.id, 'returned');
+            onOrdersChange(orders.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+          } catch {
+            // Keep return request approval even if order status update fails
+          }
+        }
+      }
+
+      void insertCustomerStoreNotification({
+        store_id: storeId,
+        customer_phone: req.customer_phone || null,
+        title:
+          nextStatus === 'approved'
+            ? lang === 'bn'
+              ? `রিটার্ন অনুরোধ অনুমোদিত হয়েছে (#${orderCode})`
+              : `Return Request Approved (#${orderCode})`
+            : lang === 'bn'
+              ? `রিটার্ন অনুরোধ বাতিল হয়েছে (#${orderCode})`
+              : `Return Request Rejected (#${orderCode})`,
+        message:
+          nextStatus === 'approved'
+            ? `${dynamicStoreName} আপনার রিটার্ন/রিফান্ড অনুরোধ (#${orderCode}) অনুমোদন করেছে।${note ? ` নোট: ${note}` : ''}`
+            : `${dynamicStoreName} আপনার রিটার্ন অনুরোধ (#${orderCode}) গ্রহণ করেনি।${note ? ` কারণ: ${note}` : ''}`,
+        type: 'order',
+      });
+
+      setBannerMsg(
+        nextStatus === 'approved'
+          ? lang === 'bn'
+            ? `রিটার্ন অনুরোধ (#${orderCode}) অনুমোদিত হয়েছে।`
+            : `Return request (#${orderCode}) approved.`
+          : lang === 'bn'
+            ? `রিটার্ন অনুরোধ (#${orderCode}) প্রত্যাখ্যান করা হয়েছে।`
+            : `Return request (#${orderCode}) rejected.`
+      );
+    } catch (err) {
+      setErrorMsg(formatSupabaseError(err, lang));
+    } finally {
+      setReturnUpdatingId(null);
+    }
+  };
+
   const handleCopyPackingSlip = async (order: OrderRecord) => {
     const items = Array.isArray(order.items) ? order.items : [];
     const orderCode = order.order_number || order.order_code || order.id.slice(0, 8);
@@ -459,7 +640,7 @@ export function OrdersView({
       .filter(Boolean)
       .join(', ');
     const lines = [
-      `${store?.name || 'Vexiso Store'} — ${lang === 'bn' ? 'অর্ডার ইনভয়েস' : 'Order Invoice'}`,
+      `${dynamicStoreName} — ${lang === 'bn' ? 'অর্ডার ইনভয়েস' : 'Order Invoice'}`,
       `Order: #${orderCode}`,
       `Date: ${formatDateTime(order.created_at, lang)}`,
       `Customer: ${order.customer_name}${order.customer_phone ? ` (${order.customer_phone})` : ''}`,
@@ -512,166 +693,102 @@ export function OrdersView({
             {t.orders.title}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            {lang === 'bn'
-              ? 'যেকোনো অর্ডারে ক্লিক করে বিস্তারিত দেখুন · মুছতে চাইলে চেপে ধরে রাখুন'
-              : 'Tap any order row to view details · Press & hold row to delete'}
+            {sectionTab === 'returns'
+              ? lang === 'bn'
+                ? 'কাস্টমারদের পাঠানো রিটার্ন ও রিফান্ড অনুরোধ, কারণ এবং ছবি যাচাই করে সিদ্ধান্ত নিন'
+                : 'Review customer return & refund reasons, inspect photos, and approve or reject requests'
+              : lang === 'bn'
+                ? 'যেকোনো অর্ডারে ক্লিক করে বিস্তারিত দেখুন · মুছতে চাইলে চেপে ধরে রাখুন'
+                : 'Tap any order row to view details · Press & hold row to delete'}
           </p>
         </div>
 
-        {/* Date Filter Segmented Control */}
-        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-xs self-start sm:self-auto">
-          {(
-            [
-              { key: 'today', en: 'Today', bn: 'আজ' },
-              { key: '7d', en: '7 Days', bn: '৭ দিন' },
-              { key: '30d', en: '30 Days', bn: '৩০ দিন' },
-              { key: 'all', en: 'All Time', bn: 'সব সময়' },
-            ] as Array<{ key: DateFilterKey; en: string; bn: string }>
-          ).map((d) => {
-            const isSelected = !hasCustomDateRange && dateFilter === d.key;
-            return (
-              <button
-                key={d.key}
-                type="button"
-                onClick={() => {
-                  setStartDate('');
-                  setEndDate('');
-                  setDateFilter(d.key);
-                }}
-                className={`min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer ${
-                  isSelected
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                {lang === 'bn' ? d.bn : d.en}
-              </button>
-            );
-          })}
+        {/* Orders vs Return Requests Top Switcher + Date Filter */}
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setSectionTab('orders')}
+              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                sectionTab === 'orders'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'অর্ডার' : 'Orders'}</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                {orders.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSectionTab('returns')}
+              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                sectionTab === 'returns'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return Requests'}</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                {pendingReturnCount}
+              </span>
+            </button>
+          </div>
+
+          {sectionTab === 'orders' && (
+            <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-xs">
+              {(
+                [
+                  { key: 'today', en: 'Today', bn: 'আজ' },
+                  { key: '7d', en: '7 Days', bn: '৭ দিন' },
+                  { key: '30d', en: '30 Days', bn: '৩০ দিন' },
+                  { key: 'all', en: 'All Time', bn: 'সব সময়' },
+                ] as Array<{ key: DateFilterKey; en: string; bn: string }>
+              ).map((d) => {
+                const isSelected = !hasCustomDateRange && dateFilter === d.key;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => {
+                      setStartDate('');
+                      setEndDate('');
+                      setDateFilter(d.key);
+                    }}
+                    className={`min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer ${
+                      isSelected
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    }`}
+                  >
+                    {lang === 'bn' ? d.bn : d.en}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Start Date & End Date Filter Bar */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5">
-        <div className="grid grid-cols-2 gap-2.5 flex-1">
-          <label
-            htmlFor="orders-start-date"
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer"
-          >
-            <span className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <Calendar className="w-3.5 h-3.5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {lang === 'bn' ? 'শুরুর তারিখ' : 'Start Date'}
-              </span>
-              <input
-                id="orders-start-date"
-                type="date"
-                value={startDate}
-                max={endDate || undefined}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  setDateFilter('all');
-                }}
-                className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer"
-              />
-            </span>
-          </label>
-
-          <label
-            htmlFor="orders-end-date"
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer"
-          >
-            <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-              <Calendar className="w-3.5 h-3.5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {lang === 'bn' ? 'শেষ তারিখ' : 'End Date'}
-              </span>
-              <input
-                id="orders-end-date"
-                type="date"
-                value={endDate}
-                min={startDate || undefined}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
-                  setDateFilter('all');
-                }}
-                className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer"
-              />
-            </span>
-          </label>
-        </div>
-
-        {(hasCustomDateRange || dateFilter !== 'all') && (
+      {bannerMsg && (
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{bannerMsg}</span>
+          </div>
           <button
             type="button"
-            onClick={() => {
-              setStartDate('');
-              setEndDate('');
-              setDateFilter('all');
-            }}
-            className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 border border-slate-200/80 hover:border-rose-200 rounded-xl active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setBannerMsg(null)}
+            className="p-1 text-emerald-700 hover:bg-emerald-100 rounded cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'মুছুন' : 'Clear'}</span>
           </button>
-        )}
-      </div>
-
-      {/* Status Filter Bar + Search */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-lg overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
-              statusFilter === 'all'
-                ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <span>{t.orders.all}</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
-              {countsByStatus.all}
-            </span>
-          </button>
-          {ALL_STATUSES.map((status) => {
-            const meta = ORDER_STATUS_META[status];
-            const count = countsByStatus[status] || 0;
-            return (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setStatusFilter(status)}
-                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
-                  statusFilter === status
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span>{lang === 'bn' ? meta.bn : meta.en}</span>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
-                  {count}
-                </span>
-              </button>
-            );
-          })}
         </div>
-
-        <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.orders.searchPlaceholder}
-            className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-          />
-        </div>
-      </div>
+      )}
 
       {errorMsg && (
         <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
@@ -680,17 +797,327 @@ export function OrdersView({
         </div>
       )}
 
-      {/* Compact Line-by-Line Orders List */}
-      {loading ? (
-        <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="p-4 flex items-center justify-between gap-3 animate-pulse">
-              <div className="h-4 w-48 bg-slate-200/80 rounded" />
-              <div className="h-4 w-24 bg-slate-100 rounded" />
+      {sectionTab === 'returns' ? (
+        returnRequestsTableMissing ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+              <RotateCcw className="w-6 h-6" />
             </div>
-          ))}
-        </div>
-      ) : filteredOrders.length === 0 ? (
+            <p className="text-base font-semibold text-slate-900">
+              {lang === 'bn' ? 'রিটার্ন রিকোয়েস্ট ইনবক্স প্রস্তুত' : 'Return Requests Ready'}
+            </p>
+            <p className="text-sm text-slate-500 max-w-md mx-auto">
+              {lang === 'bn'
+                ? 'কাস্টমাররা স্টোরফ্রন্ট থেকে কোনো পণ্যের রিটার্ন বা রিফান্ড আবেদন করলেই এখানে ছবি ও কারণসহ দেখাবে।'
+                : 'When shoppers submit a return or refund request from your storefront, their reason and verification photos will appear here.'}
+            </p>
+          </div>
+        ) : returnRequests.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+              <RotateCcw className="w-6 h-6" />
+            </div>
+            <p className="text-base font-semibold text-slate-900">
+              {lang === 'bn' ? 'এখনো কোনো রিটার্ন অনুরোধ আসেনি' : 'No return requests yet'}
+            </p>
+            <p className="text-sm text-slate-500 max-w-sm mx-auto">
+              {lang === 'bn'
+                ? 'কোনো ক্রেতা রিটার্ন/রিফান্ড আবেদন করলে এখানে বিস্তারিত ও ছবি দেখা যাবে।'
+                : 'Any return or refund request submitted by customers will sync here automatically.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {returnRequests.map((req) => {
+              const reqCode = req.order_number || req.order_id?.slice(0, 8) || req.id.slice(0, 8);
+              const isPending = req.status === 'pending';
+              const isBusy = returnUpdatingId === req.id;
+
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-sm text-slate-900">
+                          #{reqCode}
+                        </span>
+                        <span className="text-sm font-semibold text-slate-800">
+                          {req.customer_name}
+                        </span>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border ${
+                            req.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : req.status === 'rejected'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-[#EF4444] text-white border-[#EF4444]'
+                          }`}
+                        >
+                          {req.status === 'approved'
+                            ? lang === 'bn'
+                              ? 'অনুমোদিত'
+                              : 'Approved'
+                            : req.status === 'rejected'
+                              ? lang === 'bn'
+                                ? 'বাতিল'
+                                : 'Rejected'
+                              : lang === 'bn'
+                                ? 'অপেক্ষমাণ'
+                                : 'Pending Review'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
+                        {req.customer_phone && (
+                          <a
+                            href={`tel:${req.customer_phone}`}
+                            className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>{req.customer_phone}</span>
+                          </a>
+                        )}
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Clock className="w-3 h-3" />
+                          <span>{formatDateTime(req.created_at, lang)}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Customer's Written Reason */}
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      {lang === 'bn' ? 'ক্রেতার রিটার্ন কারণ' : 'Customer Return Reason'}
+                    </p>
+                    <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                      {req.reason || (lang === 'bn' ? 'কোনো লিখিত কারণ দেওয়া হয়নি।' : 'No written reason provided.')}
+                    </p>
+                  </div>
+
+                  {/* Multi-angle Photo Verification */}
+                  {req.photos.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        {lang === 'bn'
+                          ? `যাচাইকরণ ছবি (${req.photos.length}টি)`
+                          : `Verification Photos (${req.photos.length})`}
+                      </p>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        {req.photos.map((photoUrl, idx) => (
+                          <button
+                            key={`${req.id}-photo-${idx}`}
+                            type="button"
+                            onClick={() => setLightboxPhoto(photoUrl)}
+                            className="group relative w-20 h-20 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden cursor-pointer hover:border-teal-500 transition-colors"
+                            aria-label={lang === 'bn' ? 'ছবি বড় করে দেখুন' : 'Zoom verification photo'}
+                          >
+                            <ResilientProductImage
+                              src={photoUrl}
+                              alt={`Return proof ${idx + 1}`}
+                              iconClassName="w-5 h-5 text-slate-400"
+                            />
+                            <span className="absolute inset-0 bg-slate-900/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                              <ZoomIn className="w-4 h-4" />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {req.seller_note && !isPending && (
+                    <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                      <span className="font-semibold">
+                        {lang === 'bn' ? 'আপনার নোট: ' : 'Seller Note: '}
+                      </span>
+                      {req.seller_note}
+                    </p>
+                  )}
+
+                  {isPending && (
+                    <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={returnSellerNotes[req.id] ?? ''}
+                        onChange={(e) =>
+                          setReturnSellerNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        placeholder={
+                          lang === 'bn'
+                            ? 'ঐচ্ছিক নোট লিখুন (যেমন: কুরিয়ারে পিকআপ হবে)...'
+                            : 'Optional note to customer (e.g., pickup schedule or reason)...'
+                        }
+                        className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateReturnStatus(req, 'rejected')}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'প্রত্যাখ্যান (Reject)' : 'Reject'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateReturnStatus(req, 'approved')}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'bn'
+                              ? 'রিটার্ন/রিফান্ড অনুমোদন'
+                              : 'Approve Return/Refund'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <>
+          {/* Start Date & End Date Filter Bar */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 flex-1">
+              <label
+                htmlFor="orders-start-date"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer"
+              >
+                <span className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {lang === 'bn' ? 'শুরুর তারিখ' : 'Start Date'}
+                  </span>
+                  <input
+                    id="orders-start-date"
+                    type="date"
+                    value={startDate}
+                    max={endDate || undefined}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      setDateFilter('all');
+                    }}
+                    className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer"
+                  />
+                </span>
+              </label>
+
+              <label
+                htmlFor="orders-end-date"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer"
+              >
+                <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {lang === 'bn' ? 'শেষ তারিখ' : 'End Date'}
+                  </span>
+                  <input
+                    id="orders-end-date"
+                    type="date"
+                    value={endDate}
+                    min={startDate || undefined}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setDateFilter('all');
+                    }}
+                    className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer"
+                  />
+                </span>
+              </label>
+            </div>
+
+            {(hasCustomDateRange || dateFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                  setDateFilter('all');
+                }}
+                className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 border border-slate-200/80 hover:border-rose-200 rounded-xl active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'মুছুন' : 'Clear'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Status Filter Bar + Search */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-lg overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
+                  statusFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>{t.orders.all}</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                  {countsByStatus.all}
+                </span>
+              </button>
+              {ALL_STATUSES.map((status) => {
+                const meta = ORDER_STATUS_META[status];
+                const count = countsByStatus[status] || 0;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setStatusFilter(status)}
+                    className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
+                      statusFilter === status
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>{lang === 'bn' ? meta.bn : meta.en}</span>
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t.orders.searchPlaceholder}
+                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+              />
+            </div>
+          </div>
+
+          {/* Compact Line-by-Line Orders List */}
+          {loading ? (
+            <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="p-4 flex items-center justify-between gap-3 animate-pulse">
+                  <div className="h-4 w-48 bg-slate-200/80 rounded" />
+                  <div className="h-4 w-24 bg-slate-100 rounded" />
+                </div>
+              ))}
+            </div>
+          ) : filteredOrders.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
           <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
             <ShoppingBag className="w-6 h-6" />
@@ -927,17 +1354,32 @@ export function OrdersView({
                           buttonClassName="min-h-[38px] rounded-lg"
                         />
                         {order.status === 'confirmed' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCopiedSlip(false);
-                              setInvoiceOrder(order);
-                            }}
-                            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            <span>{lang === 'bn' ? 'ইনভয়েস / প্রিন্ট' : 'Invoice'}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCopiedSlip(false);
+                                setInvoiceOrder(order);
+                              }}
+                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>{lang === 'bn' ? 'ইনভয়েস / প্রিন্ট' : 'Invoice'}</span>
+                            </button>
+
+                            {activeCouriers.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCourierModal(order)}
+                                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
+                              >
+                                <Truck className="w-3.5 h-3.5" />
+                                <span>
+                                  {lang === 'bn' ? 'কুরিয়ারে পাঠান' : 'Send to Courier'}
+                                </span>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -1261,6 +1703,8 @@ export function OrdersView({
             );
           })}
         </div>
+          )}
+        </>
       )}
 
       <ConfirmDialog
@@ -1375,7 +1819,7 @@ export function OrdersView({
                         )}
                         <div className="min-w-0">
                           <p className="font-display text-lg font-bold text-slate-900 truncate">
-                            {store?.name || 'Vexiso Store'}
+                            {dynamicStoreName}
                           </p>
                           {store?.subdomain && (
                             <p className="text-xs font-mono text-slate-500">
@@ -1529,8 +1973,8 @@ export function OrdersView({
 
                     <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-dashed border-slate-200">
                       {lang === 'bn'
-                        ? `${store?.name || 'Vexiso Store'}-এর সাথে কেনাকাটার জন্য ধন্যবাদ!`
-                        : `Thank you for shopping with ${store?.name || 'Vexiso Store'}!`}
+                        ? `${dynamicStoreName}-এর সাথে কেনাকাটার জন্য ধন্যবাদ!`
+                        : `Thank you for shopping with ${dynamicStoreName}!`}
                     </p>
                   </div>
 
@@ -1568,6 +2012,169 @@ export function OrdersView({
               </div>
             );
           })(),
+          document.body
+        )}
+
+      {/* Send to Courier Quick Dispatch Modal */}
+      {courierOrder &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setCourierOrder(null)}
+          >
+            <form
+              onSubmit={handleDispatchToCourier}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                    <Truck className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-900">
+                      {lang === 'bn' ? 'কুরিয়ারে পার্সেল পাঠান' : 'Send Order to Courier'}
+                    </h2>
+                    <p className="text-[11px] font-mono text-slate-500">
+                      #{courierOrder.order_number || courierOrder.order_code || courierOrder.id.slice(0, 8)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCourierOrder(null)}
+                  className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs space-y-1">
+                  <p className="font-bold text-slate-900">{courierOrder.customer_name}</p>
+                  {courierOrder.customer_phone && (
+                    <p className="font-mono text-slate-600">{courierOrder.customer_phone}</p>
+                  )}
+                  <p className="text-slate-600">
+                    {[courierOrder.address_detail, courierOrder.upazila, courierOrder.district, courierOrder.division]
+                      .filter(Boolean)
+                      .join(', ') || '—'}
+                  </p>
+                  <p className="font-mono font-bold text-teal-700 pt-1">
+                    {(courierOrder.payment_method || 'cod').toLowerCase() === 'cod'
+                      ? `COD: ${formatTaka(courierOrder.total_amount, lang)}`
+                      : `Paid (${courierOrder.payment_method}) · ${formatTaka(courierOrder.total_amount, lang)}`}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    {lang === 'bn' ? 'কুরিয়ার পার্টনার নির্বাচন করুন' : 'Select Active Courier'}
+                  </label>
+                  <div className="grid grid-cols-1 gap-2">
+                    {activeCouriers.map((c) => {
+                      const active = selectedCourierId === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedCourierId(c.id)}
+                          className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                            active
+                              ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>{c.label}</span>
+                          </span>
+                          {active && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="courier-parcel-note" className="block text-xs font-medium text-slate-700">
+                    {lang === 'bn'
+                      ? 'কনসাইনমেন্ট / ট্র্যাকিং নোট (ঐচ্ছিক)'
+                      : 'Consignment / Tracking Note (Optional)'}
+                  </label>
+                  <input
+                    id="courier-parcel-note"
+                    type="text"
+                    value={courierNote}
+                    onChange={(e) => setCourierNote(e.target.value)}
+                    placeholder={
+                      lang === 'bn'
+                        ? 'যেমন: Parcel ID #SF-10293 বা ফ্র্যাজাইল'
+                        : 'e.g., Consignment ID or delivery instruction'
+                    }
+                    className="w-full min-h-[40px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCourierOrder(null)}
+                  className="min-h-[40px] px-4 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 cursor-pointer"
+                >
+                  {t.products.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={courierSending}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl disabled:opacity-50 cursor-pointer"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>
+                    {courierSending
+                      ? lang === 'bn'
+                        ? 'পাঠানো হচ্ছে...'
+                        : 'Dispatching...'
+                      : lang === 'bn'
+                        ? 'কুরিয়ারে পাঠান ও Shipped করুন'
+                        : 'Dispatch & Mark Shipped'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* Return Proof Photo Lightbox */}
+      {lightboxPhoto &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setLightboxPhoto(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxPhoto(null)}
+              aria-label="Close photo"
+              className="fixed top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxPhoto}
+              alt="Return verification proof"
+              referrerPolicy="no-referrer"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl border border-white/10"
+            />
+          </div>,
           document.body
         )}
     </div>

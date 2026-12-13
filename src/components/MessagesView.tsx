@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -52,9 +52,9 @@ interface MessageThread {
 }
 
 function getThreadKey(msg: StoreMessageRecord): string {
-  if (msg.customer_id) return `id:${msg.customer_id}`;
   const digits = normalizePhoneDigits(msg.customer_phone);
   if (digits) return `phone:${digits}`;
+  if (msg.customer_id) return `id:${msg.customer_id}`;
   if (msg.customer_email) return `email:${msg.customer_email.trim().toLowerCase()}`;
   return `name:${msg.customer_name.trim().toLowerCase() || msg.id}`;
 }
@@ -75,8 +75,22 @@ export function MessagesView({
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const pollBusyRef = useRef(false);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   useBackLayer(Boolean(selectedKey), () => setSelectedKey(null));
+
+  // Auto-refresh every 5 seconds for live Messenger-style inbox sync
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (pollBusyRef.current) return;
+      pollBusyRef.current = true;
+      void onRefresh().finally(() => {
+        pollBusyRef.current = false;
+      });
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [onRefresh]);
 
   const brandColor = store.primary_color || '#0F766E';
   const brandText = getContrastTextColor(brandColor);
@@ -151,6 +165,26 @@ export function MessagesView({
     [threads, selectedKey]
   );
 
+  // Auto-mark newly arrived customer messages read while thread is open + auto-scroll to newest bubble
+  useEffect(() => {
+    if (!activeThread) return;
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+    const unreadIds = activeThread.items
+      .filter((m) => m.sender_type === 'customer' && !m.is_read)
+      .map((m) => m.id);
+    if (unreadIds.length > 0) {
+      const idSet = new Set(unreadIds);
+      onMessagesChange(
+        messages.map((m) => (idSet.has(m.id) ? { ...m, is_read: true } : m))
+      );
+      for (const id of unreadIds) {
+        markStoreMessageRead(store.id, id).catch(() => {});
+      }
+    }
+  }, [activeThread?.key, activeThread?.items.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const totalUnread = useMemo(
     () => threads.reduce((sum, th) => sum + th.unreadCount, 0),
     [threads]
@@ -176,20 +210,21 @@ export function MessagesView({
   };
 
   const handleRefresh = async () => {
-    if (refreshing) return;
+    if (refreshing || pollBusyRef.current) return;
     setRefreshing(true);
+    pollBusyRef.current = true;
     setErrorMsg(null);
     try {
       await onRefresh();
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
+      pollBusyRef.current = false;
       setRefreshing(false);
     }
   };
 
-  const handleSendReply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitReply = async () => {
     if (!activeThread || !replyText.trim() || sending) return;
     const target =
       activeThread.latestCustomerMessage ?? activeThread.items[activeThread.items.length - 1];
@@ -218,6 +253,11 @@ export function MessagesView({
     }
   };
 
+  const handleSendReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitReply();
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -226,7 +266,7 @@ export function MessagesView({
           <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
             <span>{lang === 'bn' ? 'কাস্টমার মেসেজ' : 'Customer Messages'}</span>
             {totalUnread > 0 && (
-              <span className="px-2 py-0.5 text-xs font-mono tabular-nums font-bold rounded-md bg-rose-100 text-rose-700">
+              <span className="px-2 py-0.5 text-xs font-mono tabular-nums font-bold rounded-full bg-[#EF4444] text-white">
                 {totalUnread} {lang === 'bn' ? 'নতুন' : 'unread'}
               </span>
             )}
@@ -359,7 +399,7 @@ export function MessagesView({
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-xs text-slate-500 truncate">{th.lastPreview}</p>
                           {th.unreadCount > 0 && (
-                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center shrink-0">
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center shrink-0">
                               {th.unreadCount}
                             </span>
                           )}
@@ -444,23 +484,31 @@ export function MessagesView({
                 </div>
 
                 {/* Thread Messages */}
-                <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[380px]">
+                <div
+                  ref={chatScrollRef}
+                  className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[380px]"
+                >
                   {activeThread.items.map((msg) => {
                     const isSeller = msg.sender_type === 'seller';
                     return (
                       <React.Fragment key={msg.id}>
                         <div className={`flex ${isSeller ? 'justify-end' : 'justify-start'}`}>
                           <div
-                            className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm space-y-1 ${
+                            style={
                               isSeller
-                                ? 'bg-slate-900 text-white rounded-br-sm'
+                                ? { backgroundColor: brandColor, color: brandText }
+                                : undefined
+                            }
+                            className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm space-y-1 shadow-2xs ${
+                              isSeller
+                                ? 'rounded-br-sm'
                                 : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
                             }`}
                           >
                             {msg.subject && (
                               <p
                                 className={`text-xs font-bold ${
-                                  isSeller ? 'text-slate-200' : 'text-slate-900'
+                                  isSeller ? 'opacity-90' : 'text-slate-900'
                                 }`}
                               >
                                 {msg.subject}
@@ -469,7 +517,7 @@ export function MessagesView({
                             <p className="leading-relaxed whitespace-pre-wrap">{msg.message}</p>
                             <p
                               className={`text-[10px] inline-flex items-center gap-1 tabular-nums ${
-                                isSeller ? 'text-slate-300' : 'text-slate-400'
+                                isSeller ? 'opacity-80' : 'text-slate-400'
                               }`}
                             >
                               <Clock className="w-3 h-3" />
@@ -481,12 +529,15 @@ export function MessagesView({
                         {/* Inline seller_reply if the table uses single-row inquiry replies */}
                         {!isSeller && msg.seller_reply && (
                           <div className="flex justify-end">
-                            <div className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm bg-slate-900 text-white space-y-1">
+                            <div
+                              style={{ backgroundColor: brandColor, color: brandText }}
+                              className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm space-y-1 shadow-2xs"
+                            >
                               <p className="leading-relaxed whitespace-pre-wrap">
                                 {msg.seller_reply}
                               </p>
                               {msg.seller_reply_at && (
-                                <p className="text-[10px] text-slate-300 inline-flex items-center gap-1 tabular-nums">
+                                <p className="text-[10px] opacity-80 inline-flex items-center gap-1 tabular-nums">
                                   <Clock className="w-3 h-3" />
                                   {formatDateTime(msg.seller_reply_at, lang)}
                                 </p>
@@ -508,10 +559,16 @@ export function MessagesView({
                     rows={2}
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void submitReply();
+                      }
+                    }}
                     placeholder={
                       lang === 'bn'
-                        ? 'কাস্টমারকে উত্তর লিখুন...'
-                        : 'Write your reply to this customer...'
+                        ? 'কাস্টমারকে উত্তর লিখুন... (Enter চাপুন পাঠাতে)'
+                        : 'Write your reply... (Press Enter to send)'
                     }
                     className="flex-1 min-w-0 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 resize-none"
                   />

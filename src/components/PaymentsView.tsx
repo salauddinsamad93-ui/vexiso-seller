@@ -2,29 +2,101 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   CreditCard,
   Lock,
+  MapPin,
+  PackageCheck,
   Percent,
+  Plus,
   Save,
   ShieldAlert,
   Smartphone,
   Truck,
   Webhook,
+  X,
 } from 'lucide-react';
 import { COPY, formatTaka } from '../lib/i18n';
 import { formatSupabaseError, updateSellerStore } from '../lib/supabase';
 import {
   AdvancePaymentMode,
+  CourierProviderId,
+  CustomDeliveryArea,
   DiscountType,
   getStorefrontSettings,
   isValidBdPhone,
   Language,
+  normalizeCourierConfig,
+  normalizeCustomDeliveryAreas,
   normalizePaymentConfig,
   PaymentConfig,
+  StoreCourierConfig,
   StoreRecord,
   validateAdvancePaymentMode,
 } from '../types/vexiso';
 import { CustomSelect } from './CustomSelect';
+
+const COURIER_PROVIDERS: Array<{
+  id: CourierProviderId;
+  name: string;
+  taglineEn: string;
+  taglineBn: string;
+  accentBg: string;
+  accentText: string;
+  secretLabelEn: string;
+  secretLabelBn: string;
+}> = [
+  {
+    id: 'steadfast',
+    name: 'Steadfast Courier',
+    taglineEn: 'Nationwide COD & rapid merchant hub pickup',
+    taglineBn: 'সারা দেশে COD ও দ্রুত মার্চেন্ট হাব পিকআপ',
+    accentBg: 'bg-emerald-50 border-emerald-200',
+    accentText: 'text-emerald-700',
+    secretLabelEn: 'Secret Key',
+    secretLabelBn: 'Secret Key',
+  },
+  {
+    id: 'pathao',
+    name: 'Pathao Courier',
+    taglineEn: 'Express city & inter-district parcel delivery',
+    taglineBn: 'দ্রুত সিটি ও আন্তঃজেলা পার্সেল ডেলিভারি',
+    accentBg: 'bg-rose-50 border-rose-200',
+    accentText: 'text-rose-700',
+    secretLabelEn: 'Secret Key / Store ID',
+    secretLabelBn: 'Secret Key / Store ID',
+  },
+  {
+    id: 'redx',
+    name: 'RedX',
+    taglineEn: 'Smart doorstep delivery & live parcel tracking',
+    taglineBn: 'স্মার্ট ডোরস্টেপ ডেলিভারি ও লাইভ ট্র্যাকিং',
+    accentBg: 'bg-red-50 border-red-200',
+    accentText: 'text-red-700',
+    secretLabelEn: 'Secret Key / Merchant ID',
+    secretLabelBn: 'Secret Key / Merchant ID',
+  },
+  {
+    id: 'paperfly',
+    name: 'Paperfly',
+    taglineEn: 'Doorstep delivery across 64 districts of Bangladesh',
+    taglineBn: 'বাংলাদেশের ৬৪ জেলায় হোম ডেলিভারি নেটওয়ার্ক',
+    accentBg: 'bg-sky-50 border-sky-200',
+    accentText: 'text-sky-700',
+    secretLabelEn: 'Secret Key / Merchant ID',
+    secretLabelBn: 'Secret Key / Merchant ID',
+  },
+  {
+    id: 'ecourier',
+    name: 'eCourier',
+    taglineEn: 'Automated merchant booking & cash settlement',
+    taglineBn: 'অটোমেটেড বুকিং ও দ্রুত পেমেন্ট সেটেলমেন্ট',
+    accentBg: 'bg-amber-50 border-amber-200',
+    accentText: 'text-amber-700',
+    secretLabelEn: 'User ID / Secret Key',
+    secretLabelBn: 'User ID / Secret Key',
+  },
+];
 
 interface PaymentsViewProps {
   store: StoreRecord;
@@ -41,6 +113,22 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
   );
   const [insideDhaka, setInsideDhaka] = useState(String(initialSf.delivery_inside_dhaka));
   const [outsideDhaka, setOutsideDhaka] = useState(String(initialSf.delivery_outside_dhaka));
+  const [deliveryTimeInside, setDeliveryTimeInside] = useState(
+    initialSf.delivery_time_inside || ''
+  );
+  const [deliveryTimeOutside, setDeliveryTimeOutside] = useState(
+    initialSf.delivery_time_outside || ''
+  );
+  const [customAreas, setCustomAreas] = useState<CustomDeliveryArea[]>(() =>
+    normalizeCustomDeliveryAreas(initialSf.custom_delivery_areas)
+  );
+  const [draftAreaName, setDraftAreaName] = useState('');
+  const [draftAreaCharge, setDraftAreaCharge] = useState('');
+
+  const [courierConfig, setCourierConfig] = useState<StoreCourierConfig>(() =>
+    normalizeCourierConfig(store.courier_config ?? store.payment_config?.courier_config)
+  );
+  const [expandedCourier, setExpandedCourier] = useState<CourierProviderId | null>('steadfast');
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -74,6 +162,60 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
     }
   };
 
+  const handleAddCustomArea = () => {
+    const cleanArea = draftAreaName.trim();
+    const numericCharge = Math.max(0, Math.round(Number(draftAreaCharge || 0)));
+    if (!cleanArea) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'এলাকা বা জেলার নাম লিখুন (যেমন: ফেনী সদর, উত্তরা)।'
+          : 'Enter an area or district name (e.g., Feni Sadar, Uttara).'
+      );
+      return;
+    }
+    if (!Number.isFinite(numericCharge) || draftAreaCharge.trim() === '') {
+      setErrorMsg(
+        lang === 'bn' ? 'সঠিক ডেলিভারি চার্জ (৳) লিখুন।' : 'Enter a valid delivery charge (৳).'
+      );
+      return;
+    }
+
+    setErrorMsg(null);
+    setCustomAreas((prev) => {
+      const existingIdx = prev.findIndex(
+        (item) => item.area.toLowerCase() === cleanArea.toLowerCase()
+      );
+      if (existingIdx >= 0) {
+        return prev.map((item, idx) =>
+          idx === existingIdx ? { area: cleanArea, charge: numericCharge } : item
+        );
+      }
+      return [...prev, { area: cleanArea, charge: numericCharge }];
+    });
+    setDraftAreaName('');
+    setDraftAreaCharge('');
+    setSavedNotice(false);
+  };
+
+  const handleRemoveCustomArea = (areaName: string) => {
+    setCustomAreas((prev) => prev.filter((item) => item.area !== areaName));
+    setSavedNotice(false);
+  };
+
+  const handleUpdateCourier = (
+    providerId: CourierProviderId,
+    patch: Partial<{ enabled: boolean; api_key: string; secret_key: string }>
+  ) => {
+    setCourierConfig((prev) => ({
+      ...prev,
+      [providerId]: {
+        ...prev[providerId],
+        ...patch,
+      },
+    }));
+    setSavedNotice(false);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -86,6 +228,10 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
 
     const insideVal = Math.max(0, Math.round(Number(insideDhaka || 0)));
     const outsideVal = Math.max(0, Math.round(Number(outsideDhaka || 0)));
+    const cleanTimeInside = deliveryTimeInside.trim();
+    const cleanTimeOutside = deliveryTimeOutside.trim();
+    const cleanAreas = normalizeCustomDeliveryAreas(customAreas);
+    const cleanCouriers = normalizeCourierConfig(courierConfig);
 
     const latestCfg = normalizePaymentConfig(store.payment_config);
     const cleanConfig: PaymentConfig = {
@@ -106,10 +252,16 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
         ...config.storefront,
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
+        delivery_time_inside: cleanTimeInside,
+        delivery_time_outside: cleanTimeOutside,
+        custom_delivery_areas: cleanAreas,
       },
+      courier_config: cleanCouriers,
       coupons: latestCfg.coupons,
       blocked_phones: latestCfg.blocked_phones,
       marketing: latestCfg.marketing,
+      support_links: latestCfg.support_links,
+      store_policies: latestCfg.store_policies,
     };
 
     setSaving(true);
@@ -117,10 +269,16 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
       const updated = await updateSellerStore(store.id, {
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
+        delivery_time_inside: cleanTimeInside || null,
+        delivery_time_outside: cleanTimeOutside || null,
+        custom_delivery_areas: cleanAreas,
+        courier_config: cleanCouriers,
         payment_config: cleanConfig,
       });
       onStoreUpdated(updated);
       setConfig(cleanConfig);
+      setCustomAreas(cleanAreas);
+      setCourierConfig(cleanCouriers);
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3500);
     } catch (err) {
@@ -219,24 +377,27 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
         </div>
       )}
 
-      {/* 0. Delivery Charges (Inside Dhaka / Outside Dhaka) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+      {/* 0. Delivery Charges, Timelines & Custom Area Charges */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
             <Truck className="w-5 h-5" />
           </div>
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900">
-              {lang === 'bn' ? 'ডেলিভারি চার্জ সেটিংস (৳)' : 'Delivery Charges (৳)'}
+              {lang === 'bn'
+                ? 'ডেলিভারি চার্জ, সময় ও এলাকাভিত্তিক রেট'
+                : 'Delivery Charges, Timelines & Area Rates'}
             </h2>
             <p className="text-sm text-slate-500">
               {lang === 'bn'
-                ? 'কাস্টমার চেকআউটে জেলা নির্বাচন করলেই অটোমেটিক সঠিক ডেলিভারি চার্জ যুক্ত হবে।'
-                : 'Automatically applied at checkout based on whether the customer selects Dhaka District or Outside Dhaka.'}
+                ? 'ঢাকা, ঢাকার বাইরে এবং যেকোনো নির্দিষ্ট এলাকা/জেলার জন্য কাস্টম ডেলিভারি চার্জ ও সময় নির্ধারণ করুন।'
+                : 'Configure Inside/Outside Dhaka charges, delivery timelines, and unlimited custom area charges.'}
             </p>
           </div>
         </div>
 
+        {/* Standard Inside / Outside Dhaka Charges + Delivery Times */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
           <div className="space-y-1.5">
             <label htmlFor="del-inside" className="block text-sm font-medium text-slate-700">
@@ -273,7 +434,322 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
               className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
             />
           </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="del-time-inside"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>
+                {lang === 'bn' ? 'ঢাকার ভেতরে ডেলিভারি সময়' : 'Inside Dhaka Delivery Time'}
+              </span>
+            </label>
+            <input
+              id="del-time-inside"
+              type="text"
+              value={deliveryTimeInside}
+              onChange={(e) => {
+                setDeliveryTimeInside(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder={
+                lang === 'bn' ? 'যেমন: ২৪–৪৮ ঘণ্টার মধ্যে' : 'e.g., Within 24–48 hours'
+              }
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="del-time-outside"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>
+                {lang === 'bn' ? 'ঢাকার বাইরে ডেলিভারি সময়' : 'Outside Dhaka Delivery Time'}
+              </span>
+            </label>
+            <input
+              id="del-time-outside"
+              type="text"
+              value={deliveryTimeOutside}
+              onChange={(e) => {
+                setDeliveryTimeOutside(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder={
+                lang === 'bn' ? 'যেমন: ৩–৫ কর্মদিবস' : 'e.g., 3–5 working days'
+              }
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+          </div>
         </div>
+
+        {/* Custom Area-Wise Delivery Charges Builder */}
+        <div className="pt-4 border-t border-slate-100 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-teal-700" />
+                <span>
+                  {lang === 'bn'
+                    ? 'কাস্টম এলাকা ভিত্তিক ডেলিভারি চার্জ'
+                    : 'Custom Area Delivery Charges'}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {lang === 'bn'
+                  ? 'নির্দিষ্ট জেলা বা থানার নাম ও চার্জ লিখে + বাটনে চাপুন'
+                  : 'Add custom rates for specific areas or districts (e.g., Feni Sadar, Uttara)'}
+              </p>
+            </div>
+            <span className="text-xs font-mono tabular-nums text-slate-500">
+              {customAreas.length} {lang === 'bn' ? 'টি এলাকা' : 'areas'}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              value={draftAreaName}
+              onChange={(e) => setDraftAreaName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustomArea();
+                }
+              }}
+              placeholder={
+                lang === 'bn' ? 'এলাকা / জেলার নাম (যেমন: ফেনী সদর)' : 'Area / District Name (e.g., Feni Sadar)'
+              }
+              className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+            />
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                value={draftAreaCharge}
+                onChange={(e) => setDraftAreaCharge(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomArea();
+                  }
+                }}
+                placeholder={lang === 'bn' ? 'চার্জ (৳)' : 'Charge (৳)'}
+                className="w-32 sm:w-36 min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomArea}
+                aria-label={lang === 'bn' ? 'এলাকা যোগ করুন' : 'Add delivery area'}
+                className="min-w-[44px] min-h-[42px] px-3.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'যোগ' : 'Add'}</span>
+              </button>
+            </div>
+          </div>
+
+          {customAreas.length > 0 && (
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+              {customAreas.map((item) => (
+                <div
+                  key={item.area}
+                  className="px-3.5 py-2.5 bg-slate-50/70 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="text-sm font-medium text-slate-900 truncate">{item.area}</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="font-mono text-sm font-bold text-teal-800 tabular-nums">
+                      {formatTaka(item.charge, lang)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCustomArea(item.area)}
+                      aria-label={`Remove ${item.area}`}
+                      className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 0.5 Pre-Built Bangladeshi Courier Services Hub (All-in-One Vexiso Logistics) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+            <PackageCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-semibold text-slate-900">
+              {lang === 'bn'
+                ? 'বাংলাদেশি কুরিয়ার সার্ভিস হাব (Vexiso Logistics)'
+                : 'Bangladeshi Courier Services Hub (Vexiso Logistics)'}
+            </h2>
+            <p className="text-sm text-slate-500">
+              {lang === 'bn'
+                ? 'আপনার ব্যবহৃত কুরিয়ারে ক্লিক করে API Key ও Secret Key যুক্ত করুন এবং অর্ডার থেকে সরাসরি কুরিয়ারে পাঠান।'
+                : 'Connect your merchant courier accounts below to dispatch Confirmed orders straight from Orders.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {COURIER_PROVIDERS.map((cp) => {
+            const entry = courierConfig[cp.id];
+            const isSelected = expandedCourier === cp.id;
+            const isActive = entry.enabled && entry.api_key.trim().length > 0;
+
+            return (
+              <div
+                key={cp.id}
+                onClick={() => setExpandedCourier(cp.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setExpandedCourier(cp.id);
+                  }
+                }}
+                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                  isSelected
+                    ? 'border-teal-600 ring-1 ring-teal-600 bg-teal-50/20'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`px-2 py-0.5 text-xs font-bold rounded-md border ${cp.accentBg} ${cp.accentText}`}
+                  >
+                    {cp.name}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={entry.enabled}
+                    aria-label={`Toggle ${cp.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpandedCourier(cp.id);
+                      handleUpdateCourier(cp.id, { enabled: !entry.enabled });
+                    }}
+                    className={`relative w-10 h-5 rounded-full transition-colors shrink-0 cursor-pointer ${
+                      entry.enabled ? 'bg-teal-700' : 'bg-slate-200'
+                    }`}
+                  >
+                    <span
+                      className={`block w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                        entry.enabled ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <p className="text-xs text-slate-600 leading-snug">
+                  {lang === 'bn' ? cp.taglineBn : cp.taglineEn}
+                </p>
+
+                <p className="text-[11px] font-medium">
+                  {isActive ? (
+                    <span className="text-emerald-700 inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      {lang === 'bn' ? 'সক্রিয় ও প্রস্তুত' : 'Active & ready'}
+                    </span>
+                  ) : entry.enabled ? (
+                    <span className="text-amber-700">
+                      {lang === 'bn' ? 'API Key দিন' : 'Paste API credentials below'}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">
+                      {lang === 'bn' ? 'সংযুক্ত করতে ক্লিক করুন' : 'Click to configure'}
+                    </span>
+                  )}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Selected Courier Credential Inputs */}
+        {expandedCourier && (() => {
+          const activeMeta = COURIER_PROVIDERS.find((p) => p.id === expandedCourier)!;
+          const activeEntry = courierConfig[expandedCourier];
+          return (
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/80 space-y-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">{activeMeta.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {lang === 'bn'
+                      ? 'আপনার মার্চেন্ট ড্যাশবোর্ড থেকে API Key ও Secret Key কপি করে বসান'
+                      : 'Paste your API Key and Secret Key / Merchant ID from your courier merchant portal'}
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={activeEntry.enabled}
+                    onChange={(e) =>
+                      handleUpdateCourier(expandedCourier, { enabled: e.target.checked })
+                    }
+                    className="w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer"
+                  />
+                  <span>{lang === 'bn' ? 'চালু রাখুন' : 'Enable Courier'}</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1">
+                  <label
+                    htmlFor={`courier-api-${expandedCourier}`}
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    API Key
+                  </label>
+                  <input
+                    id={`courier-api-${expandedCourier}`}
+                    type="text"
+                    value={activeEntry.api_key}
+                    onChange={(e) =>
+                      handleUpdateCourier(expandedCourier, { api_key: e.target.value })
+                    }
+                    placeholder={`${activeMeta.id}_api_key...`}
+                    className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor={`courier-secret-${expandedCourier}`}
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    {lang === 'bn' ? activeMeta.secretLabelBn : activeMeta.secretLabelEn}
+                  </label>
+                  <input
+                    id={`courier-secret-${expandedCourier}`}
+                    type="password"
+                    value={activeEntry.secret_key}
+                    onChange={(e) =>
+                      handleUpdateCourier(expandedCourier, { secret_key: e.target.value })
+                    }
+                    placeholder="secret_key_or_merchant_id"
+                    className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* 1. Cash on Delivery (Enabled by Default) */}
