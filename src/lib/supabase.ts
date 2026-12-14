@@ -1,6 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PAYMENT_CONFIG,
+  LandingPageFaq,
+  LandingPagePackage,
+  LandingPageRecord,
   normalizeCourierConfig,
   normalizeCustomDeliveryAreas,
   normalizeOrderStatus,
@@ -1477,3 +1480,206 @@ export async function updateReturnRequestStatus(
 
   throw new Error('Could not update return request.');
 }
+
+// ============================================================================
+// PRODUCT LANDING PAGES (`landing_pages`)
+// ============================================================================
+
+function parseJsonArrayField(raw: unknown): unknown[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        return [];
+      }
+    }
+  }
+  return [];
+}
+
+function normalizeLandingBenefits(raw: unknown): string[] {
+  return parseJsonArrayField(raw)
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+}
+
+function normalizeLandingPackages(raw: unknown): LandingPagePackage[] {
+  return parseJsonArrayField(raw)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((entry, idx) => {
+      const qty = Number(entry.quantity ?? 1);
+      const price = Number(entry.price ?? 0);
+      return {
+        id: String(entry.id || `pkg-${idx}-${Date.now()}`),
+        name: String(entry.name || '').trim(),
+        quantity: Number.isFinite(qty) && qty >= 1 ? Math.round(qty) : 1,
+        price: Number.isFinite(price) && price >= 0 ? price : 0,
+        badge: entry.badge ? String(entry.badge).trim() : '',
+      };
+    })
+    .filter((pkg) => pkg.name.length > 0);
+}
+
+function normalizeLandingFaqs(raw: unknown): LandingPageFaq[] {
+  return parseJsonArrayField(raw)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((entry, idx) => ({
+      id: String(entry.id || `faq-${idx}-${Date.now()}`),
+      question: String(entry.question || '').trim(),
+      answer: String(entry.answer || '').trim(),
+    }))
+    .filter((faq) => faq.question.length > 0 || faq.answer.length > 0);
+}
+
+export function normalizeLandingPageRow(raw: Record<string, unknown>): LandingPageRecord {
+  const countdownMins = Number(raw.countdown_minutes ?? 30);
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    product_id: raw.product_id ? String(raw.product_id) : null,
+    slug: String(raw.slug || '').trim() || 'offer',
+    title: String(raw.title || '').trim() || 'Untitled Landing Page',
+    headline: String(raw.headline || '').trim(),
+    subheadline: String(raw.subheadline || '').trim(),
+    hero_image: raw.hero_image ? String(raw.hero_image) : null,
+    video_url: raw.video_url ? String(raw.video_url) : null,
+    accent_color: String(raw.accent_color || '#0F766E').trim() || '#0F766E',
+    cta_text: String(raw.cta_text || 'অর্ডার করতে চাই').trim() || 'অর্ডার করতে চাই',
+    countdown_minutes:
+      Number.isFinite(countdownMins) && countdownMins > 0 ? Math.round(countdownMins) : 30,
+    show_countdown: Boolean(raw.show_countdown ?? true),
+    benefits: normalizeLandingBenefits(raw.benefits),
+    packages: normalizeLandingPackages(raw.packages),
+    faqs: normalizeLandingFaqs(raw.faqs),
+    fb_pixel_id: raw.fb_pixel_id ? String(raw.fb_pixel_id).trim() : null,
+    is_active: raw.is_active !== false,
+    created_at: String(raw.created_at || new Date().toISOString()),
+    updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
+  };
+}
+
+export async function fetchStoreLandingPages(
+  storeId: string
+): Promise<{ landingPages: LandingPageRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('landing_pages')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { landingPages: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    landingPages: ((data as Record<string, unknown>[]) ?? []).map(normalizeLandingPageRow),
+    tableMissing: false,
+  };
+}
+
+export interface UpsertLandingPageInput {
+  product_id: string | null;
+  slug: string;
+  title: string;
+  headline: string;
+  subheadline: string;
+  hero_image: string | null;
+  video_url: string | null;
+  accent_color: string;
+  cta_text: string;
+  countdown_minutes: number;
+  show_countdown: boolean;
+  benefits: string[];
+  packages: LandingPagePackage[];
+  faqs: LandingPageFaq[];
+  fb_pixel_id: string | null;
+  is_active: boolean;
+}
+
+export async function upsertStoreLandingPage(
+  storeId: string,
+  input: UpsertLandingPageInput,
+  editingId?: string
+): Promise<LandingPageRecord> {
+  let payload: Record<string, unknown> = {
+    store_id: storeId,
+    product_id: input.product_id || null,
+    slug: input.slug.trim(),
+    title: input.title.trim(),
+    headline: input.headline.trim(),
+    subheadline: input.subheadline.trim(),
+    hero_image: input.hero_image?.trim() || null,
+    video_url: input.video_url?.trim() || null,
+    accent_color: input.accent_color.trim() || '#0F766E',
+    cta_text: input.cta_text.trim() || 'অর্ডার করতে চাই',
+    countdown_minutes: Math.max(1, Math.round(Number(input.countdown_minutes || 30))),
+    show_countdown: Boolean(input.show_countdown),
+    benefits: input.benefits,
+    packages: input.packages,
+    faqs: input.faqs,
+    fb_pixel_id: input.fb_pixel_id?.trim() || null,
+    is_active: Boolean(input.is_active),
+  };
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const query = editingId
+      ? supabase
+          .from('landing_pages')
+          .update(payload)
+          .eq('id', editingId)
+          .eq('store_id', storeId)
+          .select()
+          .single()
+      : supabase.from('landing_pages').insert(payload).select().single();
+
+    const { data, error } = await query;
+    if (!error) return normalizeLandingPageRow(data as Record<string, unknown>);
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not save landing page.');
+}
+
+export async function toggleLandingPageActive(
+  storeId: string,
+  pageId: string,
+  isActive: boolean
+): Promise<LandingPageRecord> {
+  const { data, error } = await supabase
+    .from('landing_pages')
+    .update({ is_active: isActive })
+    .eq('id', pageId)
+    .eq('store_id', storeId)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return normalizeLandingPageRow(data as Record<string, unknown>);
+}
+
+export async function deleteStoreLandingPage(storeId: string, pageId: string): Promise<void> {
+  const { error } = await supabase
+    .from('landing_pages')
+    .delete()
+    .eq('id', pageId)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+}
+

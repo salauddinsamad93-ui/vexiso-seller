@@ -8,6 +8,7 @@ import {
   FileText,
   Globe,
   LayoutDashboard,
+  LayoutTemplate,
   Loader2,
   LogOut,
   Megaphone,
@@ -159,6 +160,12 @@ export function AppShell({
     iconTint: string;
   }> = [
     {
+      id: 'landing_pages',
+      label: lang === 'bn' ? 'ল্যান্ডিং পেজ বিল্ডার' : 'Landing Page Builder',
+      icon: LayoutTemplate,
+      iconTint: 'text-teal-700 bg-teal-50',
+    },
+    {
       id: 'coupons',
       label: lang === 'bn' ? 'প্রোমো কোড ও কুপন' : 'Promo Codes',
       icon: Tag,
@@ -187,6 +194,7 @@ export function AppShell({
   const allSectionLabels: Record<AdminSection, string> = {
     dashboard: t.nav.dashboard,
     products: t.nav.products,
+    landing_pages: lang === 'bn' ? 'ল্যান্ডিং পেজ বিল্ডার' : 'Landing Page Builder',
     orders: t.nav.orders,
     reviews: t.nav.reviews,
     messages: lang === 'bn' ? 'কাস্টমার মেসেজ' : 'Customer Messages',
@@ -565,10 +573,15 @@ export function AppShell({
 
       {/* Mobile Bottom Tab Bar (< lg) */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-        <div className="grid grid-cols-5 h-[56px] items-center">
+        <div className="grid grid-cols-6 h-[56px] items-center">
           {[
             { id: 'dashboard' as const, label: t.nav.dashboard, icon: LayoutDashboard },
             { id: 'products' as const, label: t.nav.products, icon: Package },
+            {
+              id: 'landing_pages' as const,
+              label: lang === 'bn' ? 'ল্যান্ডিং পেজ' : 'Landing Page',
+              icon: LayoutTemplate,
+            },
             {
               id: 'orders' as const,
               label: t.nav.orders,
@@ -587,13 +600,13 @@ export function AppShell({
                   onSelectSection(item.id);
                 }}
                 style={active ? { color: brandAccentText } : undefined}
-                className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
+                className={`relative min-w-0 min-h-[48px] px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] tracking-[-0.02em] leading-none font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
                   active ? 'font-semibold' : 'text-slate-500'
                 }`}
               >
                 {active && (
                   <span
-                    className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                    className="absolute top-0 inset-x-2.5 h-[2.5px] rounded-b-full"
                     style={{ backgroundColor: brandColor }}
                     aria-hidden="true"
                   />
@@ -606,7 +619,7 @@ export function AppShell({
                     </span>
                   )}
                 </div>
-                <span className="truncate max-w-[68px]">{item.label}</span>
+                <span className="truncate max-w-full">{item.label}</span>
               </button>
             );
           })}
@@ -618,13 +631,13 @@ export function AppShell({
               else onOpenMobileMore();
             }}
             style={isMoreSectionActive ? { color: brandAccentText } : undefined}
-            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
+            className={`relative min-w-0 min-h-[48px] px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] tracking-[-0.02em] leading-none font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
               isMoreSectionActive ? 'font-semibold' : 'text-slate-500'
             }`}
           >
             {isMoreSectionActive && (
               <span
-                className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                className="absolute top-0 inset-x-2.5 h-[2.5px] rounded-b-full"
                 style={{ backgroundColor: brandColor }}
                 aria-hidden="true"
               />
@@ -637,7 +650,7 @@ export function AppShell({
                 </span>
               )}
             </div>
-            <span>{t.nav.more}</span>
+            <span className="truncate max-w-full">{t.nav.more}</span>
           </button>
         </div>
       </nav>

@@ -6,6 +6,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DashboardView } from './components/DashboardView';
 import { DesignView } from './components/DesignView';
+import { LandingPagesView } from './components/LandingPagesView';
 import {
   BlockListView,
   CouponsView,
@@ -42,6 +43,7 @@ import {
   deleteStoreOrder,
   deleteStoreProduct,
   fetchSellerStore,
+  fetchStoreLandingPages,
   fetchStoreMessages,
   fetchStoreNotifications,
   fetchStoreOrders,
@@ -53,6 +55,7 @@ import {
   insertCustomerStoreNotification,
   insertSellerNotificationRecord,
   markNotificationRead,
+  normalizeLandingPageRow,
   normalizeOrderRow,
   normalizeReturnRequestRow,
   normalizeReviewRow,
@@ -63,6 +66,7 @@ import {
 import {
   AdminSection,
   DEFAULT_NOTIFICATION_PREFS,
+  LandingPageRecord,
   Language,
   LiveToastAlert,
   NotificationCategory,
@@ -108,6 +112,8 @@ export default function App() {
   const [messagesTableMissing, setMessagesTableMissing] = useState(false);
   const [returnRequests, setReturnRequests] = useState<ReturnRequestRecord[]>([]);
   const [returnRequestsTableMissing, setReturnRequestsTableMissing] = useState(false);
+  const [landingPages, setLandingPages] = useState<LandingPageRecord[]>([]);
+  const [landingPagesTableMissing, setLandingPagesTableMissing] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -432,6 +438,8 @@ export default function App() {
         setMessagesTableMissing(false);
         setReturnRequests([]);
         setReturnRequestsTableMissing(false);
+        setLandingPages([]);
+        setLandingPagesTableMissing(false);
         setNotifications([]);
         knownOrderIdsRef.current.clear();
         knownReviewIdsRef.current.clear();
@@ -473,13 +481,14 @@ export default function App() {
   const loadStoreData = useCallback(async (storeId: string) => {
     setDataLoading(true);
     try {
-      const [prodsRes, ordersRes, reviewsRes, messagesRes, returnsRes, notifRes] =
+      const [prodsRes, ordersRes, reviewsRes, messagesRes, returnsRes, landingRes, notifRes] =
         await Promise.allSettled([
           fetchStoreProducts(storeId),
           fetchStoreOrders(storeId),
           fetchStoreReviews(storeId),
           fetchStoreMessages(storeId),
           fetchStoreReturnRequests(storeId),
+          fetchStoreLandingPages(storeId),
           fetchStoreNotifications(storeId),
         ]);
 
@@ -503,6 +512,10 @@ export default function App() {
         setReturnRequests(requests);
         setReturnRequestsTableMissing(tableMissing);
         knownReturnIdsRef.current = new Set(requests.map((r) => r.id));
+      }
+      if (landingRes.status === 'fulfilled') {
+        setLandingPages(landingRes.value.landingPages);
+        setLandingPagesTableMissing(landingRes.value.tableMissing);
       }
       if (notifRes.status === 'fulfilled') setNotifications(notifRes.value);
     } finally {
@@ -784,6 +797,51 @@ export default function App() {
           if (!deletedId) return;
           knownReturnIdsRef.current.delete(deletedId);
           setReturnRequests((prev) => prev.filter((r) => r.id !== deletedId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'landing_pages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const incoming = normalizeLandingPageRow(payload.new as Record<string, unknown>);
+          setLandingPagesTableMissing(false);
+          setLandingPages((prev) =>
+            prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'landing_pages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updated = normalizeLandingPageRow(payload.new as Record<string, unknown>);
+          setLandingPages((prev) =>
+            prev.map((p) => (p.id === updated.id ? updated : p))
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'landing_pages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          setLandingPages((prev) => prev.filter((p) => p.id !== deletedId));
         }
       )
       .on(
@@ -1267,6 +1325,18 @@ export default function App() {
             loading={dataLoading}
             onProductsChange={handleProductsChange}
             onManageStoreCategories={() => handleDrillDownSection('design')}
+          />
+        )}
+
+        {activeSection === 'landing_pages' && (
+          <LandingPagesView
+            store={store}
+            lang={lang}
+            products={products}
+            landingPages={landingPages}
+            tableMissing={landingPagesTableMissing}
+            loading={dataLoading}
+            onLandingPagesChange={setLandingPages}
           />
         )}
 

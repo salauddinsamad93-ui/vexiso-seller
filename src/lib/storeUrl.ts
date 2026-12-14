@@ -72,3 +72,30 @@ export function getSellerStorefrontUrl(
   const slug = extractStoreSlug(store.subdomain, store.name);
   return `${STOREFRONT_BASE_URL}/?store=${encodeURIComponent(slug)}&from=seller`;
 }
+
+/**
+ * Sanitizes a landing page title or custom URL slug into a clean slug.
+ */
+export function sanitizeLandingPageSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+/**
+ * Returns the live customer URL for a specific landing page:
+ * `https://vexiso-store.vercel.app/?store=<store_slug>&lp=<page_slug>`
+ */
+export function getLandingPageUrl(
+  store: Pick<StoreRecord, 'subdomain' | 'name'>,
+  pageSlug: string
+): string {
+  const storeSlug = extractStoreSlug(store.subdomain, store.name);
+  const lpSlug = sanitizeLandingPageSlug(pageSlug) || 'offer';
+  return `${STOREFRONT_BASE_URL}/?store=${encodeURIComponent(storeSlug)}&lp=${encodeURIComponent(lpSlug)}`;
+}

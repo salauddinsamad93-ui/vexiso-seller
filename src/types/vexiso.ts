@@ -402,9 +402,47 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   },
 };
 
+export interface LandingPagePackage {
+  id: string;
+  name: string;
+  quantity: number;
+  price: number;
+  badge?: string;
+}
+
+export interface LandingPageFaq {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface LandingPageRecord {
+  id: string;
+  store_id: string;
+  product_id?: string | null;
+  slug: string;
+  title: string;
+  headline: string;
+  subheadline: string;
+  hero_image?: string | null;
+  video_url?: string | null;
+  accent_color: string;
+  cta_text: string;
+  countdown_minutes: number;
+  show_countdown: boolean;
+  benefits: string[];
+  packages: LandingPagePackage[];
+  faqs: LandingPageFaq[];
+  fb_pixel_id?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
 export type AdminSection =
   | 'dashboard'
   | 'products'
+  | 'landing_pages'
   | 'orders'
   | 'reviews'
   | 'messages'
