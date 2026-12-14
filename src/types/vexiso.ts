@@ -416,6 +416,8 @@ export interface LandingPageFaq {
   answer: string;
 }
 
+export type LandingCountdownMode = 'date' | 'duration';
+
 export interface LandingPageRecord {
   id: string;
   store_id: string;
@@ -428,6 +430,10 @@ export interface LandingPageRecord {
   video_url?: string | null;
   accent_color: string;
   cta_text: string;
+  countdown_mode?: LandingCountdownMode;
+  countdown_end_at?: string | null;
+  countdown_days?: number;
+  countdown_hours?: number;
   countdown_minutes: number;
   show_countdown: boolean;
   benefits: string[];

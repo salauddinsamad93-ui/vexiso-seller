@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +23,7 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
+  Timer,
   Trash2,
   Video,
   X,
@@ -42,6 +46,7 @@ import {
 } from '../lib/supabase';
 import {
   getPrimaryProductImage,
+  LandingCountdownMode,
   LandingPageFaq,
   LandingPagePackage,
   LandingPageRecord,
@@ -103,6 +108,10 @@ interface BuilderFormState {
   accent_color: string;
   cta_text: string;
   show_countdown: boolean;
+  countdown_mode: LandingCountdownMode;
+  countdown_end_at: string; // local datetime string `YYYY-MM-DDTHH:mm`
+  countdown_days: string;
+  countdown_hours: string;
   countdown_minutes: string;
   benefits: string[];
   packages: LandingPagePackage[];
@@ -113,6 +122,84 @@ interface BuilderFormState {
 
 function makeUid(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function pad2(n: number): string {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+function toDateTimeLocalValue(isoOrRaw?: string | null): string {
+  if (!isoOrRaw) return '';
+  const d = new Date(isoOrRaw);
+  if (Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = pad2(d.getMonth() + 1);
+  const day = pad2(d.getDate());
+  const hrs = pad2(d.getHours());
+  const mins = pad2(d.getMinutes());
+  return `${year}-${month}-${day}T${hrs}:${mins}`;
+}
+
+function defaultEndDateTimeLocal(): string {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  tomorrow.setSeconds(0, 0);
+  return toDateTimeLocalValue(tomorrow.toISOString());
+}
+
+function moveArrayItem<T>(list: T[], fromIdx: number, toIdx: number): T[] {
+  if (toIdx < 0 || toIdx >= list.length || fromIdx === toIdx) return list;
+  const copy = [...list];
+  const [moved] = copy.splice(fromIdx, 1);
+  copy.splice(toIdx, 0, moved);
+  return copy;
+}
+
+type VideoPreviewInfo =
+  | { kind: 'empty' }
+  | { kind: 'invalid' }
+  | { kind: 'youtube'; embedUrl: string }
+  | { kind: 'mp4'; directUrl: string }
+  | { kind: 'external'; directUrl: string };
+
+function parseVideoPreview(rawUrl: string): VideoPreviewInfo {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return { kind: 'empty' };
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { kind: 'invalid' };
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { kind: 'invalid' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname;
+
+  if (host.includes('youtube.com') || host.includes('youtu.be')) {
+    let ytId = '';
+    if (host.includes('youtu.be')) {
+      ytId = path.replace(/^\/+/, '').split('/')[0] || '';
+    } else if (path.startsWith('/shorts/')) {
+      ytId = path.split('/')[2] || '';
+    } else if (path.startsWith('/embed/')) {
+      ytId = path.split('/')[2] || '';
+    } else {
+      ytId = parsed.searchParams.get('v') || '';
+    }
+    if (ytId && /^[a-zA-Z0-9_-]{6,20}$/.test(ytId)) {
+      return { kind: 'youtube', embedUrl: `https://www.youtube.com/embed/${ytId}` };
+    }
+  }
+
+  if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(path)) {
+    return { kind: 'mp4', directUrl: trimmed };
+  }
+
+  return { kind: 'external', directUrl: trimmed };
 }
 
 export function LandingPagesView({
@@ -149,9 +236,27 @@ export function LandingPagesView({
   const [loadingPickerProducts, setLoadingPickerProducts] = useState(false);
   const [offlinePreviewProduct, setOfflinePreviewProduct] = useState<ProductRecord | null>(null);
 
+  // Live ticking countdown clock for builder preview
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [durationElapsedSecs, setDurationElapsedSecs] = useState(0);
+
   useEffect(() => {
     setAllStoreProducts(products);
   }, [products]);
+
+  useEffect(() => {
+    setDurationElapsedSecs(0);
+  }, [form.countdown_mode, form.countdown_days, form.countdown_hours, form.countdown_minutes]);
+
+  useEffect(() => {
+    if (mode !== 'editor' || !form.show_countdown) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+      setDurationElapsedSecs((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [mode, form.show_countdown]);
 
   // Keep untouched starter defaults aligned if seller switches language in the header while creating
   useEffect(() => {
@@ -286,6 +391,12 @@ export function LandingPagesView({
       ? [...DEFAULT_STARTER_BENEFITS_BN]
       : [...DEFAULT_STARTER_BENEFITS_EN];
 
+    const cMode: LandingCountdownMode =
+      page.countdown_mode === 'date' || Boolean(page.countdown_end_at)
+        ? 'date'
+        : 'duration';
+    const localEnd = toDateTimeLocalValue(page.countdown_end_at) || defaultEndDateTimeLocal();
+
     setForm({
       product_id: page.product_id || '',
       title: page.title,
@@ -297,7 +408,11 @@ export function LandingPagesView({
       accent_color: page.accent_color || brandColor,
       cta_text: page.cta_text || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN),
       show_countdown: page.show_countdown,
-      countdown_minutes: String(page.countdown_minutes || 30),
+      countdown_mode: cMode,
+      countdown_end_at: localEnd,
+      countdown_days: String(Math.max(0, Number(page.countdown_days ?? 0))),
+      countdown_hours: String(Math.max(0, Number(page.countdown_hours ?? 0))),
+      countdown_minutes: String(Math.max(0, Number(page.countdown_minutes ?? 30))),
       benefits: page.benefits.length > 0 ? [...page.benefits] : fallbackBenefits,
       packages:
         page.packages.length > 0
@@ -315,7 +430,7 @@ export function LandingPagesView({
               },
             ],
       faqs: page.faqs.length > 0 ? page.faqs.map((f) => ({ ...f })) : buildDefaultFaqs(lang),
-      fb_pixel_id: page.fb_pixel_id || '',
+      fb_pixel_id: (page.fb_pixel_id || '').replace(/\D/g, ''),
       is_active: page.is_active,
     });
     setEditingId(page.id);
@@ -473,6 +588,46 @@ export function LandingPagesView({
       return;
     }
 
+    const videoPreview = parseVideoPreview(form.video_url);
+    if (videoPreview.kind === 'invalid') {
+      setErrorMsg(
+        isBn
+          ? 'ভিডিও লিংকটি সঠিক নয় — অনুগ্রহ করে https:// দিয়ে শুরু হওয়া লিংক দিন।'
+          : 'The product video link is invalid — please enter a full URL starting with https://.'
+      );
+      return;
+    }
+
+    let countdownEndIso: string | null = null;
+    const cDays = Math.max(0, Math.round(Number(form.countdown_days || 0)));
+    const cHours = Math.max(0, Math.min(23, Math.round(Number(form.countdown_hours || 0))));
+    const cMins = Math.max(0, Math.min(59, Math.round(Number(form.countdown_minutes || 0))));
+
+    if (form.show_countdown) {
+      if (form.countdown_mode === 'date') {
+        const parsedDate = form.countdown_end_at ? new Date(form.countdown_end_at) : null;
+        if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+          setErrorMsg(
+            isBn
+              ? 'অনুগ্রহ করে অফার শেষ হওয়ার সঠিক তারিখ ও সময় দিন।'
+              : 'Please select a valid offer end date and time.'
+          );
+          return;
+        }
+        countdownEndIso = parsedDate.toISOString();
+      } else {
+        const totalDurationMins = cDays * 1440 + cHours * 60 + cMins;
+        if (totalDurationMins < 1) {
+          setErrorMsg(
+            isBn
+              ? 'অফার টাইমারের জন্য অন্তত ১ মিনিট সময় দিন।'
+              : 'Please set at least 1 minute for the countdown timer.'
+          );
+          return;
+        }
+      }
+    }
+
     const cleanBenefits = form.benefits.map((b) => b.trim()).filter(Boolean);
     const cleanPackages = form.packages
       .map((p) => ({
@@ -491,6 +646,8 @@ export function LandingPagesView({
       }))
       .filter((f) => f.question.length > 0 && f.answer.length > 0);
 
+    const cleanPixel = form.fb_pixel_id.replace(/\D/g, '').trim();
+
     setSaving(true);
     setErrorMsg(null);
     setSavedMsg(null);
@@ -508,12 +665,16 @@ export function LandingPagesView({
           video_url: form.video_url.trim() || null,
           accent_color: form.accent_color.trim() || brandColor,
           cta_text: form.cta_text.trim() || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN),
-          countdown_minutes: Math.max(1, Math.round(Number(form.countdown_minutes || 30))),
+          countdown_mode: form.countdown_mode,
+          countdown_end_at: countdownEndIso,
+          countdown_days: cDays,
+          countdown_hours: cHours,
+          countdown_minutes: cMins,
           show_countdown: form.show_countdown,
           benefits: cleanBenefits,
           packages: cleanPackages,
           faqs: cleanFaqs,
-          fb_pixel_id: form.fb_pixel_id.trim() || null,
+          fb_pixel_id: cleanPixel || null,
           is_active: form.is_active,
         },
         editingId || undefined
@@ -560,16 +721,28 @@ export function LandingPagesView({
     }
   };
 
-  const handleCopyLink = async (page: LandingPageRecord) => {
-    const url = getLandingPageUrl(store, page.slug);
+  const copyTextWithFallback = async (url: string, pageId: string) => {
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedPageId(page.id);
+      setCopiedPageId(pageId);
       window.setTimeout(() => {
-        setCopiedPageId((curr) => (curr === page.id ? null : curr));
-      }, 2000);
+        setCopiedPageId((curr) => (curr === pageId ? null : curr));
+      }, 2200);
     } catch {
-      // Clipboard blocked
+      try {
+        const input = document.createElement('input');
+        input.value = url;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+        setCopiedPageId(pageId);
+        window.setTimeout(() => {
+          setCopiedPageId((curr) => (curr === pageId ? null : curr));
+        }, 2200);
+      } catch {
+        // Ignore restricted clipboard environment
+      }
     }
   };
 
@@ -598,6 +771,38 @@ export function LandingPagesView({
     const activeAccentContrast = getContrastTextColor(activeAccent);
     const selectedProduct = form.product_id ? productById.get(form.product_id) : undefined;
     const selectedProductThumb = getPrimaryProductImage(selectedProduct) || undefined;
+    const videoPreview = parseVideoPreview(form.video_url);
+    const pixelDigits = form.fb_pixel_id.replace(/\D/g, '');
+    const pixelValid = pixelDigits.length >= 8;
+
+    // Compute live ticking countdown preview parts (DD : HH : MM : SS)
+    let remainingTotalSecs = 0;
+    let dateExpired = false;
+    if (form.countdown_mode === 'date') {
+      const targetMs = form.countdown_end_at ? new Date(form.countdown_end_at).getTime() : NaN;
+      if (!Number.isNaN(targetMs)) {
+        const diffSecs = Math.floor((targetMs - nowMs) / 1000);
+        if (diffSecs <= 0) {
+          dateExpired = true;
+          remainingTotalSecs = 0;
+        } else {
+          remainingTotalSecs = diffSecs;
+        }
+      }
+    } else {
+      const d = Math.max(0, Math.round(Number(form.countdown_days || 0)));
+      const h = Math.max(0, Math.min(23, Math.round(Number(form.countdown_hours || 0))));
+      const m = Math.max(0, Math.min(59, Math.round(Number(form.countdown_minutes || 0))));
+      const baseSecs = d * 86400 + h * 3600 + m * 60;
+      if (baseSecs > 0) {
+        remainingTotalSecs = baseSecs - (durationElapsedSecs % baseSecs);
+      }
+    }
+
+    const previewDays = Math.floor(remainingTotalSecs / 86400);
+    const previewHours = Math.floor((remainingTotalSecs % 86400) / 3600);
+    const previewMins = Math.floor((remainingTotalSecs % 3600) / 60);
+    const previewSecs = remainingTotalSecs % 60;
 
     return (
       <>
@@ -618,7 +823,7 @@ export function LandingPagesView({
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <div>
+              <div className="min-w-0">
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
                   {editingId
                     ? isBn
@@ -628,14 +833,47 @@ export function LandingPagesView({
                       ? 'নতুন ল্যান্ডিং পেজ তৈরি করুন'
                       : 'Create New Landing Page'}
                 </h1>
-                <p className="text-xs text-slate-500 font-mono truncate max-w-[280px] sm:max-w-md">
+                <p className="text-xs text-slate-500 font-mono truncate max-w-[260px] sm:max-w-md">
                   {livePreviewUrl}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 self-start sm:self-auto">
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
+            <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+              {editingId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => copyTextWithFallback(livePreviewUrl, 'editor-copy')}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl cursor-pointer"
+                  >
+                    {copiedPageId === 'editor-copy' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span className="text-emerald-700">
+                          {isBn ? 'কপি হয়েছে!' : 'Copied!'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{isBn ? 'লিংক কপি' : 'Copy Link'}</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={livePreviewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{isBn ? 'প্রিভিউ' : 'Preview'}</span>
+                  </a>
+                </>
+              )}
+
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={form.is_active}
@@ -789,7 +1027,7 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 2: Main Offer Title, Description, Media & Countdown */}
+          {/* Section 2: Main Offer Title, Description, Media & Full Countdown Timer */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
               <Sparkles className="w-4 h-4 text-amber-600" />
@@ -914,7 +1152,7 @@ export function LandingPagesView({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="lp-video"
                   className="block text-xs font-semibold text-slate-700 flex items-center gap-1.5"
@@ -929,12 +1167,54 @@ export function LandingPagesView({
                   type="url"
                   value={form.video_url}
                   onChange={(e) => setForm((f) => ({ ...f, video_url: e.target.value }))}
-                  placeholder="https://youtube.com/watch?v=..."
+                  placeholder="https://youtube.com/watch?v=... or .mp4"
                   className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                 />
+                {videoPreview.kind === 'invalid' && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {isBn
+                      ? 'সঠিক লিংক দিন (https:// দিয়ে শুরু হতে হবে)'
+                      : 'Enter a valid video link starting with https://'}
+                  </p>
+                )}
+                {videoPreview.kind === 'youtube' && (
+                  <div className="rounded-xl overflow-hidden border border-slate-200 bg-black aspect-video">
+                    <iframe
+                      src={videoPreview.embedUrl}
+                      title="YouTube video preview"
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                )}
+                {videoPreview.kind === 'mp4' && (
+                  <video
+                    src={videoPreview.directUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full max-h-48 rounded-xl border border-slate-200 bg-black"
+                  />
+                )}
+                {videoPreview.kind === 'external' && (
+                  <div className="px-3 py-2 rounded-xl border border-teal-200 bg-teal-50/70 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-teal-800 font-medium truncate">
+                      {isBn ? 'ভিডিও লিংক যুক্ত হয়েছে' : 'Video link attached'}
+                    </span>
+                    <a
+                      href={videoPreview.directUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-teal-800 underline shrink-0"
+                    >
+                      <span>{isBn ? 'দেখুন' : 'Open'}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label htmlFor="lp-cta" className="block text-xs font-semibold text-slate-700">
                   {isBn ? 'অর্ডার বাটনের লেখা' : 'Order Button Text'}
                 </label>
@@ -946,101 +1226,277 @@ export function LandingPagesView({
                   placeholder={isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN}
                   className="w-full min-h-[42px] px-3.5 py-2 text-sm font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                 />
+                <div className="pt-2 space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{isBn ? 'পেজের মূল কালার' : 'Page Highlight Color'}</span>
+                  </label>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {ACCENT_PRESETS.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, accent_color: hex }))}
+                        style={{ backgroundColor: hex }}
+                        aria-label={`Select color ${hex}`}
+                        className={`w-7 h-7 rounded-lg cursor-pointer transition-transform ${
+                          form.accent_color.toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
+                            : 'hover:scale-105'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={
+                        /^#[0-9A-Fa-f]{6}$/.test(form.accent_color) ? form.accent_color : '#0F766E'
+                      }
+                      onChange={(e) => setForm((f) => ({ ...f, accent_color: e.target.value }))}
+                      className="w-8 h-8 rounded-lg border border-slate-200 cursor-pointer bg-white p-0.5"
+                    />
+                    <span
+                      style={{ backgroundColor: activeAccent, color: activeAccentContrast }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                    >
+                      {form.cta_text.trim() || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN)}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* Highlight Color Picker & Offer Countdown Timer */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <Palette className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{isBn ? 'পেজের মূল কালার' : 'Page Highlight Color'}</span>
-                </label>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {ACCENT_PRESETS.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, accent_color: hex }))}
-                      style={{ backgroundColor: hex }}
-                      aria-label={`Select color ${hex}`}
-                      className={`w-7 h-7 rounded-lg cursor-pointer transition-transform ${
-                        form.accent_color.toLowerCase() === hex.toLowerCase()
-                          ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
-                          : 'hover:scale-105'
-                      }`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={
-                      /^#[0-9A-Fa-f]{6}$/.test(form.accent_color) ? form.accent_color : '#0F766E'
-                    }
-                    onChange={(e) => setForm((f) => ({ ...f, accent_color: e.target.value }))}
-                    className="w-8 h-8 rounded-lg border border-slate-200 cursor-pointer bg-white p-0.5"
-                  />
-                  <span
-                    style={{ backgroundColor: activeAccent, color: activeAccentContrast }}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold"
-                  >
-                    {form.cta_text.trim() || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+            {/* Full Countdown Timer Controls (End Date & Time OR Days + Hours + Minutes + Live Ticking Preview) */}
+            <div className="pt-3 border-t border-slate-100 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-amber-600" />
                     <span>
                       {isBn
-                        ? 'অফার শেষ হওয়ার সময় (মিনিটে)'
-                        : 'Offer Countdown Timer (Minutes)'}
+                        ? 'অফার শেষ হওয়ার টাইমার'
+                        : 'Offer Countdown Timer'}
                     </span>
                   </label>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.show_countdown}
-                    onClick={() => setForm((f) => ({ ...f, show_countdown: !f.show_countdown }))}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-                      form.show_countdown ? 'bg-teal-600' : 'bg-slate-200'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ${
-                        form.show_countdown ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {isBn
+                      ? 'কাস্টমারকে দ্রুত অর্ডার করতে উৎসাহিত করার জন্য উল্টো গণনা টাইমার'
+                      : 'Shows a ticking timer to encourage faster orders'}
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  {isBn
-                    ? 'কাস্টমারকে দ্রুত অর্ডার করতে উৎসাহিত করার জন্য উল্টো গণনা টাইমার'
-                    : 'Shows a ticking timer to encourage faster orders'}
-                </p>
-                {form.show_countdown && (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={1440}
-                      value={form.countdown_minutes}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, countdown_minutes: e.target.value }))
-                      }
-                      className="w-24 min-h-[38px] px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
-                    />
-                    <span className="text-xs text-slate-600">
-                      {isBn ? 'মিনিট' : 'minutes'}
-                    </span>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.show_countdown}
+                  onClick={() => setForm((f) => ({ ...f, show_countdown: !f.show_countdown }))}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                    form.show_countdown ? 'bg-teal-600' : 'bg-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                      form.show_countdown ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
               </div>
+
+              {form.show_countdown && (
+                <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3.5">
+                  {/* Two Simple Mode Selector Buttons */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          countdown_mode: 'date',
+                          countdown_end_at: f.countdown_end_at || defaultEndDateTimeLocal(),
+                        }))
+                      }
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        form.countdown_mode === 'date'
+                          ? 'bg-white border-teal-600 text-teal-800 shadow-2xs ring-1 ring-teal-600'
+                          : 'bg-white/70 border-slate-200 text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      <CalendarClock className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isBn ? 'নির্দিষ্ট তারিখ ও সময়' : 'Specific Date & Time'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          countdown_mode: 'duration',
+                        }))
+                      }
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        form.countdown_mode === 'duration'
+                          ? 'bg-white border-teal-600 text-teal-800 shadow-2xs ring-1 ring-teal-600'
+                          : 'bg-white/70 border-slate-200 text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      <Timer className="w-4 h-4 shrink-0" />
+                      <span>{isBn ? 'নির্দিষ্ট সময়কাল' : 'Custom Duration'}</span>
+                    </button>
+                  </div>
+
+                  {/* Mode A: End Date & Time Picker */}
+                  {form.countdown_mode === 'date' ? (
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="lp-countdown-date"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        {isBn ? 'অফার শেষ হওয়ার তারিখ ও সময়' : 'Offer End Date & Time'}
+                      </label>
+                      <input
+                        id="lp-countdown-date"
+                        type="datetime-local"
+                        value={form.countdown_end_at}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, countdown_end_at: e.target.value }))
+                        }
+                        className="w-full sm:max-w-xs min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        {isBn
+                          ? 'ক্যালেন্ডার থেকে অফার শেষ হওয়ার নির্দিষ্ট দিন ও ঘড়ির সময় বেছে নিন'
+                          : 'Pick the exact calendar date and clock time when this offer ends'}
+                      </p>
+                      {dateExpired && (
+                        <p className="text-[11px] font-semibold text-amber-700">
+                          {isBn
+                            ? 'নির্বাচিত সময়টি পার হয়ে গেছে — অনুগ্রহ করে ভবিষ্যতের তারিখ ও সময় দিন'
+                            : 'Selected date & time is in the past — choose a future time'}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    /* Mode B: Custom Duration (Days, Hours, Minutes) */
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="lp-cd-days"
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          {isBn ? 'দিন' : 'Days'}
+                        </label>
+                        <input
+                          id="lp-cd-days"
+                          type="number"
+                          min={0}
+                          max={365}
+                          value={form.countdown_days}
+                          onChange={(e) =>
+                            setForm((f) => ({
+                              ...f,
+                              countdown_days: String(
+                                Math.max(0, Math.min(365, Math.round(Number(e.target.value || 0))))
+                              ),
+                            }))
+                          }
+                          className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="lp-cd-hours"
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          {isBn ? 'ঘণ্টা' : 'Hours'}
+                        </label>
+                        <input
+                          id="lp-cd-hours"
+                          type="number"
+                          min={0}
+                          max={23}
+                          value={form.countdown_hours}
+                          onChange={(e) =>
+                            setForm((f) => ({
+                              ...f,
+                              countdown_hours: String(
+                                Math.max(0, Math.min(23, Math.round(Number(e.target.value || 0))))
+                              ),
+                            }))
+                          }
+                          className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="lp-cd-minutes"
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          {isBn ? 'মিনিট' : 'Minutes'}
+                        </label>
+                        <input
+                          id="lp-cd-minutes"
+                          type="number"
+                          min={0}
+                          max={59}
+                          value={form.countdown_minutes}
+                          onChange={(e) =>
+                            setForm((f) => ({
+                              ...f,
+                              countdown_minutes: String(
+                                Math.max(0, Math.min(59, Math.round(Number(e.target.value || 0))))
+                              ),
+                            }))
+                          }
+                          className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Live Ticking Countdown Preview Box */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {isBn ? 'লাইভ টাইমার প্রিভিউ' : 'Live Timer Preview'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>{isBn ? 'চলছে' : 'Live'}</span>
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-2 text-center">
+                      {[
+                        { val: pad2(previewDays), label: isBn ? 'দিন' : 'Days' },
+                        { val: pad2(previewHours), label: isBn ? 'ঘণ্টা' : 'Hrs' },
+                        { val: pad2(previewMins), label: isBn ? 'মিনিট' : 'Mins' },
+                        { val: pad2(previewSecs), label: isBn ? 'সেকেন্ড' : 'Secs' },
+                      ].map((unit) => (
+                        <div
+                          key={unit.label}
+                          className="rounded-lg border border-slate-200 bg-slate-50 py-2 px-1"
+                        >
+                          <p
+                            style={{ color: activeAccent }}
+                            className="font-mono text-lg sm:text-xl font-bold tabular-nums leading-none"
+                          >
+                            {unit.val}
+                          </p>
+                          <p className="text-[10px] font-semibold text-slate-500 mt-1">
+                            {unit.label}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Section 3: Key Benefits */}
+          {/* Section 3: Key Benefits (with Reorder Up/Down) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -1051,8 +1507,8 @@ export function LandingPagesView({
                   </h2>
                   <p className="text-[11px] text-slate-500">
                     {isBn
-                      ? 'ক্রেতাদের আস্থা অর্জনের মূল কারণগুলো সহজ ভাষায় লিখুন'
-                      : 'Highlight simple trust points that help customers buy with confidence'}
+                      ? 'ক্রেতাদের আস্থা অর্জনের মূল কারণগুলো সহজ ভাষায় লিখুন ও সাজান'
+                      : 'Add, reorder, or edit trust points that help customers buy with confidence'}
                   </p>
                 </div>
               </div>
@@ -1068,7 +1524,7 @@ export function LandingPagesView({
 
             <div className="space-y-2">
               {form.benefits.map((benefit, idx) => (
-                <div key={`benefit-${idx}`} className="flex items-center gap-2">
+                <div key={`benefit-${idx}`} className="flex items-center gap-1.5 sm:gap-2">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 text-xs font-bold">
                     {idx + 1}
                   </span>
@@ -1091,6 +1547,34 @@ export function LandingPagesView({
                   />
                   <button
                     type="button"
+                    disabled={idx === 0}
+                    onClick={() =>
+                      setForm((f) => ({
+                        ...f,
+                        benefits: moveArrayItem(f.benefits, idx, idx - 1),
+                      }))
+                    }
+                    aria-label={isBn ? 'উপরে নিন' : 'Move up'}
+                    className="w-8 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center shrink-0 cursor-pointer disabled:cursor-default"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === form.benefits.length - 1}
+                    onClick={() =>
+                      setForm((f) => ({
+                        ...f,
+                        benefits: moveArrayItem(f.benefits, idx, idx + 1),
+                      }))
+                    }
+                    aria-label={isBn ? 'নিচে নিন' : 'Move down'}
+                    className="w-8 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center shrink-0 cursor-pointer disabled:cursor-default"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       setForm((f) => ({
                         ...f,
@@ -1098,7 +1582,7 @@ export function LandingPagesView({
                       }))
                     }
                     aria-label={isBn ? 'মুছুন' : 'Remove'}
-                    className="w-9 h-9 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer"
+                    className="w-8 h-9 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1107,7 +1591,7 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 4: Offer Packages & Prices */}
+          {/* Section 4: Offer Packages & Prices (with Reorder Up/Down) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -1157,21 +1641,51 @@ export function LandingPagesView({
                     <span className="text-xs font-bold text-slate-700">
                       {isBn ? `প্যাকেজ #${idx + 1}` : `Package #${idx + 1}`}
                     </span>
-                    {form.packages.length > 1 && (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        disabled={idx === 0}
                         onClick={() =>
                           setForm((f) => ({
                             ...f,
-                            packages: f.packages.filter((p) => p.id !== pkg.id),
+                            packages: moveArrayItem(f.packages, idx, idx - 1),
                           }))
                         }
-                        className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
+                        aria-label={isBn ? 'উপরে নিন' : 'Move up'}
+                        className="w-7 h-7 rounded-md text-slate-500 hover:bg-white disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-default"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>{isBn ? 'মুছুন' : 'Remove'}</span>
+                        <ArrowUp className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        disabled={idx === form.packages.length - 1}
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            packages: moveArrayItem(f.packages, idx, idx + 1),
+                          }))
+                        }
+                        aria-label={isBn ? 'নিচে নিন' : 'Move down'}
+                        className="w-7 h-7 rounded-md text-slate-500 hover:bg-white disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-default"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      {form.packages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              packages: f.packages.filter((p) => p.id !== pkg.id),
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isBn ? 'মুছুন' : 'Remove'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
@@ -1266,7 +1780,7 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 5: Common Questions & Answers */}
+          {/* Section 5: Common Questions & Answers (with Reorder Up/Down) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -1277,7 +1791,7 @@ export function LandingPagesView({
                   </h2>
                   <p className="text-[11px] text-slate-500">
                     {isBn
-                      ? 'ক্রেতারা অর্ডারের আগে যে প্রশ্নগুলো করে তার উত্তর আগে থেকেই লিখুন'
+                      ? 'ক্রেতারা অর্ডারের আগে যে প্রশ্নগুলো করে তার উত্তর আগে থেকেই লিখুন ও সাজান'
                       : 'Answer questions customers usually ask before ordering'}
                   </p>
                 </div>
@@ -1307,18 +1821,48 @@ export function LandingPagesView({
                     <span className="text-xs font-bold text-slate-700">
                       {isBn ? `প্রশ্ন #${idx + 1}` : `Question #${idx + 1}`}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((f) => ({
-                          ...f,
-                          faqs: f.faqs.filter((item) => item.id !== faq.id),
-                        }))
-                      }
-                      className="text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
-                    >
-                      {isBn ? 'মুছুন' : 'Remove'}
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            faqs: moveArrayItem(f.faqs, idx, idx - 1),
+                          }))
+                        }
+                        aria-label={isBn ? 'উপরে নিন' : 'Move up'}
+                        className="w-7 h-7 rounded-md text-slate-500 hover:bg-white disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-default"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === form.faqs.length - 1}
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            faqs: moveArrayItem(f.faqs, idx, idx + 1),
+                          }))
+                        }
+                        aria-label={isBn ? 'নিচে নিন' : 'Move down'}
+                        className="w-7 h-7 rounded-md text-slate-500 hover:bg-white disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-default"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            faqs: f.faqs.filter((item) => item.id !== faq.id),
+                          }))
+                        }
+                        className="px-2 py-1 text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
+                      >
+                        {isBn ? 'মুছুন' : 'Remove'}
+                      </button>
+                    </div>
                   </div>
                   <input
                     type="text"
@@ -1357,30 +1901,54 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 6: Facebook Ad Tracking Code (Optional) */}
+          {/* Section 6: Facebook Ad Tracking Code (Optional) with Sanitization & Ready Badge */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                {isBn
-                  ? '৬. ফেসবুক অ্যাড ট্র্যাকিং কোড (ঐচ্ছিক)'
-                  : '6. Facebook Ad Tracking Code (Optional)'}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isBn
-                  ? 'ফেসবুকে বুস্ট বা অ্যাড চালালে এখানে পিক্সেল কোড বসান, না থাকলে ফাঁকা রাখুন'
-                  : 'Paste your Pixel ID only if you run Facebook ads; otherwise leave blank'}
-              </p>
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  {isBn
+                    ? '৬. ফেসবুক অ্যাড ট্র্যাকিং কোড (ঐচ্ছিক)'
+                    : '6. Facebook Ad Tracking Code (Optional)'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {isBn
+                    ? 'ফেসবুকে বুস্ট বা অ্যাড চালালে এখানে পিক্সেল কোড বসান, না থাকলে ফাঁকা রাখুন'
+                    : 'Paste your Pixel ID only if you run Facebook ads; otherwise leave blank'}
+                </p>
+              </div>
+              {pixelValid && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isBn ? 'ফেসবুক পিক্সেল যুক্ত হয়েছে' : 'Facebook Pixel Ready'}
+                  </span>
+                </span>
+              )}
             </div>
-            <input
-              type="text"
-              value={form.fb_pixel_id}
-              onChange={(e) => setForm((f) => ({ ...f, fb_pixel_id: e.target.value }))}
-              placeholder={
-                store.payment_config?.marketing?.fb_pixel_id ||
-                (isBn ? 'যেমন: 123456789012345' : 'e.g., 123456789012345')
-              }
-              className="w-full sm:max-w-sm min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
-            />
+
+            <div className="space-y-1.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={form.fb_pixel_id}
+                onChange={(e) => {
+                  const cleanDigits = e.target.value.replace(/\D/g, '').slice(0, 20);
+                  setForm((f) => ({ ...f, fb_pixel_id: cleanDigits }));
+                }}
+                placeholder={
+                  store.payment_config?.marketing?.fb_pixel_id ||
+                  (isBn ? 'যেমন: 123456789012345' : 'e.g., 123456789012345')
+                }
+                className="w-full sm:max-w-sm min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+              />
+              {pixelDigits.length > 0 && !pixelValid && (
+                <p className="text-[11px] text-amber-700 font-medium">
+                  {isBn
+                    ? 'সঠিক পিক্সেল আইডি নম্বর দিন (কমপক্ষে ৮ সংখ্যা)'
+                    : 'Enter your full numeric Pixel ID (at least 8 digits)'}
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Submit Footer */}
@@ -1914,7 +2482,7 @@ export function LandingPagesView({
 
                   <button
                     type="button"
-                    onClick={() => handleCopyLink(page)}
+                    onClick={() => copyTextWithFallback(liveUrl, page.id)}
                     className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
                   >
                     {isCopied ? (
@@ -2026,6 +2594,10 @@ function buildStarterForm(store: StoreRecord, lang: Language): BuilderFormState 
     accent_color: store.primary_color || '#0F766E',
     cta_text: isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN,
     show_countdown: true,
+    countdown_mode: 'duration',
+    countdown_end_at: defaultEndDateTimeLocal(),
+    countdown_days: '0',
+    countdown_hours: '2',
     countdown_minutes: '30',
     benefits: isBn ? [...DEFAULT_STARTER_BENEFITS_BN] : [...DEFAULT_STARTER_BENEFITS_EN],
     packages: [
@@ -2045,7 +2617,7 @@ function buildStarterForm(store: StoreRecord, lang: Language): BuilderFormState 
       },
     ],
     faqs: buildDefaultFaqs(lang),
-    fb_pixel_id: store.payment_config?.marketing?.fb_pixel_id || '',
+    fb_pixel_id: (store.payment_config?.marketing?.fb_pixel_id || '').replace(/\D/g, ''),
     is_active: true,
   };
 }

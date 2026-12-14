@@ -1552,7 +1552,36 @@ function normalizeLandingFaqs(raw: unknown): LandingPageFaq[] {
 }
 
 export function normalizeLandingPageRow(raw: Record<string, unknown>): LandingPageRecord {
-  const countdownMins = Number(raw.countdown_minutes ?? 30);
+  const rawEndAt = raw.countdown_end_at ? String(raw.countdown_end_at).trim() : '';
+  const hasDaysCol = raw.countdown_days !== undefined && raw.countdown_days !== null;
+  const hasHoursCol = raw.countdown_hours !== undefined && raw.countdown_hours !== null;
+
+  const rawMins = Number(raw.countdown_minutes ?? 30);
+  const safeRawMins = Number.isFinite(rawMins) && rawMins >= 0 ? Math.round(rawMins) : 30;
+
+  let days = hasDaysCol
+    ? Math.max(0, Math.round(Number(raw.countdown_days) || 0))
+    : 0;
+  let hours = hasHoursCol
+    ? Math.max(0, Math.round(Number(raw.countdown_hours) || 0))
+    : 0;
+  let minutes = safeRawMins;
+
+  if (!hasDaysCol && !hasHoursCol && safeRawMins >= 60) {
+    days = Math.floor(safeRawMins / 1440);
+    hours = Math.floor((safeRawMins % 1440) / 60);
+    minutes = safeRawMins % 60;
+  }
+
+  const mode: 'date' | 'duration' =
+    raw.countdown_mode === 'date' || (!raw.countdown_mode && Boolean(rawEndAt))
+      ? 'date'
+      : 'duration';
+
+  const cleanPixel = raw.fb_pixel_id
+    ? String(raw.fb_pixel_id).replace(/\D/g, '').trim()
+    : '';
+
   return {
     id: String(raw.id || ''),
     store_id: String(raw.store_id || ''),
@@ -1565,13 +1594,16 @@ export function normalizeLandingPageRow(raw: Record<string, unknown>): LandingPa
     video_url: raw.video_url ? String(raw.video_url) : null,
     accent_color: String(raw.accent_color || '#0F766E').trim() || '#0F766E',
     cta_text: String(raw.cta_text || 'অর্ডার করতে চাই').trim() || 'অর্ডার করতে চাই',
-    countdown_minutes:
-      Number.isFinite(countdownMins) && countdownMins > 0 ? Math.round(countdownMins) : 30,
+    countdown_mode: mode,
+    countdown_end_at: rawEndAt || null,
+    countdown_days: days,
+    countdown_hours: hours,
+    countdown_minutes: minutes,
     show_countdown: Boolean(raw.show_countdown ?? true),
     benefits: normalizeLandingBenefits(raw.benefits),
     packages: normalizeLandingPackages(raw.packages),
     faqs: normalizeLandingFaqs(raw.faqs),
-    fb_pixel_id: raw.fb_pixel_id ? String(raw.fb_pixel_id).trim() : null,
+    fb_pixel_id: cleanPixel || null,
     is_active: raw.is_active !== false,
     created_at: String(raw.created_at || new Date().toISOString()),
     updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
@@ -1610,6 +1642,10 @@ export interface UpsertLandingPageInput {
   video_url: string | null;
   accent_color: string;
   cta_text: string;
+  countdown_mode: 'date' | 'duration';
+  countdown_end_at: string | null;
+  countdown_days: number;
+  countdown_hours: number;
   countdown_minutes: number;
   show_countdown: boolean;
   benefits: string[];
@@ -1624,6 +1660,20 @@ export async function upsertStoreLandingPage(
   input: UpsertLandingPageInput,
   editingId?: string
 ): Promise<LandingPageRecord> {
+  const cleanDays = Math.max(0, Math.round(Number(input.countdown_days || 0)));
+  const cleanHours = Math.max(0, Math.min(23, Math.round(Number(input.countdown_hours || 0))));
+  const cleanMins = Math.max(0, Math.min(59, Math.round(Number(input.countdown_minutes || 0))));
+  const totalDurationMins = Math.max(1, cleanDays * 1440 + cleanHours * 60 + cleanMins);
+
+  const dateRemainingMins =
+    input.countdown_mode === 'date' && input.countdown_end_at
+      ? Math.max(1, Math.round((new Date(input.countdown_end_at).getTime() - Date.now()) / 60000))
+      : totalDurationMins;
+
+  const cleanPixel = input.fb_pixel_id
+    ? input.fb_pixel_id.replace(/\D/g, '').trim()
+    : '';
+
   let payload: Record<string, unknown> = {
     store_id: storeId,
     product_id: input.product_id || null,
@@ -1635,16 +1685,22 @@ export async function upsertStoreLandingPage(
     video_url: input.video_url?.trim() || null,
     accent_color: input.accent_color.trim() || '#0F766E',
     cta_text: input.cta_text.trim() || 'অর্ডার করতে চাই',
-    countdown_minutes: Math.max(1, Math.round(Number(input.countdown_minutes || 30))),
+    countdown_mode: input.countdown_mode,
+    countdown_end_at:
+      input.countdown_mode === 'date' ? input.countdown_end_at || null : null,
+    countdown_days: input.countdown_mode === 'duration' ? cleanDays : 0,
+    countdown_hours: input.countdown_mode === 'duration' ? cleanHours : 0,
+    countdown_minutes:
+      input.countdown_mode === 'duration' ? cleanMins : dateRemainingMins,
     show_countdown: Boolean(input.show_countdown),
     benefits: input.benefits,
     packages: input.packages,
     faqs: input.faqs,
-    fb_pixel_id: input.fb_pixel_id?.trim() || null,
+    fb_pixel_id: cleanPixel || null,
     is_active: Boolean(input.is_active),
   };
 
-  for (let attempt = 0; attempt < 10; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     const query = editingId
       ? supabase
           .from('landing_pages')
@@ -1662,6 +1718,14 @@ export async function upsertStoreLandingPage(
     if (missing && missing in payload) {
       const next = { ...payload };
       delete next[missing];
+      // Preserve total duration inside `countdown_minutes` if `countdown_days`/`countdown_hours` columns don't exist
+      if (
+        (missing === 'countdown_days' || missing === 'countdown_hours') &&
+        input.countdown_mode === 'duration' &&
+        'countdown_minutes' in next
+      ) {
+        next.countdown_minutes = totalDurationMins;
+      }
       payload = next;
       continue;
     }
