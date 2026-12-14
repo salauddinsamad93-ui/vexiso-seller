@@ -99,3 +99,15 @@ export function getLandingPageUrl(
   const lpSlug = sanitizeLandingPageSlug(pageSlug) || 'offer';
   return `${STOREFRONT_BASE_URL}/?store=${encodeURIComponent(storeSlug)}&lp=${encodeURIComponent(lpSlug)}`;
 }
+
+/**
+ * Returns the actual product detail URL on the customer storefront:
+ * `https://vexiso-store.vercel.app/?store=<store_slug>&product=<product_id>`
+ */
+export function getStorefrontProductUrl(
+  store: Pick<StoreRecord, 'subdomain' | 'name'>,
+  productId: string
+): string {
+  const storeSlug = extractStoreSlug(store.subdomain, store.name);
+  return `${STOREFRONT_BASE_URL}/?store=${encodeURIComponent(storeSlug)}&product=${encodeURIComponent(productId)}`;
+}

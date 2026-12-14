@@ -379,14 +379,29 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
 }
 
 export async function fetchStoreProducts(storeId: string): Promise<ProductRecord[]> {
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .eq('store_id', storeId)
-    .order('created_at', { ascending: false });
+  const pageSize = 1000;
+  const allRows: Record<string, unknown>[] = [];
+  let from = 0;
 
-  if (error) throw error;
-  return ((data as Record<string, unknown>[]) ?? []).map(normalizeProductRow);
+  while (true) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    const chunk = (data as Record<string, unknown>[]) ?? [];
+    allRows.push(...chunk);
+
+    if (chunk.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return allRows.map(normalizeProductRow);
 }
 
 /**
