@@ -9,6 +9,7 @@ import {
   CreditCard,
   DollarSign,
   ExternalLink,
+  LayoutTemplate,
   Package,
   Palette,
   Plus,
@@ -666,7 +667,7 @@ export function DashboardView({
           )}
         </div>
 
-        {/* Crisp 2x2 Quick Shortcuts */}
+        {/* Quick Store Setup Shortcuts */}
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
           <h2 className="font-display text-base font-bold text-slate-900">
             {t.dashboard.quickActions}
@@ -722,6 +723,29 @@ export function DashboardView({
               <p className="text-xs font-bold text-slate-800">
                 {lang === 'bn' ? 'দোকান ডিজাইন' : 'Store Design'}
               </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('landing_pages')}
+              className="col-span-2 p-3 rounded-xl border border-teal-100 bg-teal-50/40 hover:bg-teal-50 hover:border-teal-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-teal-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                  <LayoutTemplate className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-800 truncate">
+                    {lang === 'bn' ? 'ল্যান্ডিং পেজ' : 'Landing Page'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {lang === 'bn'
+                      ? 'সিঙ্গেল প্রোডাক্ট অফার পেজ তৈরি করুন'
+                      : 'Build high-converting offer pages'}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-teal-600 shrink-0" />
             </button>
           </div>
         </div>

@@ -210,6 +210,7 @@ export function AppShell({
   const activeNavLabel = allSectionLabels[activeSection] ?? t.nav.dashboard;
 
   const isMoreSectionActive =
+    activeSection === 'landing_pages' ||
     activeSection === 'messages' ||
     activeSection === 'design' ||
     activeSection === 'payments' ||
@@ -573,15 +574,10 @@ export function AppShell({
 
       {/* Mobile Bottom Tab Bar (< lg) */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-        <div className="grid grid-cols-6 h-[56px] items-center">
+        <div className="grid grid-cols-5 h-[56px] items-center">
           {[
             { id: 'dashboard' as const, label: t.nav.dashboard, icon: LayoutDashboard },
             { id: 'products' as const, label: t.nav.products, icon: Package },
-            {
-              id: 'landing_pages' as const,
-              label: lang === 'bn' ? 'ল্যান্ডিং পেজ' : 'Landing Page',
-              icon: LayoutTemplate,
-            },
             {
               id: 'orders' as const,
               label: t.nav.orders,
@@ -600,13 +596,13 @@ export function AppShell({
                   onSelectSection(item.id);
                 }}
                 style={active ? { color: brandAccentText } : undefined}
-                className={`relative min-w-0 min-h-[48px] px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] tracking-[-0.02em] leading-none font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
+                className={`relative min-w-0 min-h-[48px] px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-none font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
                   active ? 'font-semibold' : 'text-slate-500'
                 }`}
               >
                 {active && (
                   <span
-                    className="absolute top-0 inset-x-2.5 h-[2.5px] rounded-b-full"
+                    className="absolute top-0 inset-x-3 h-[2.5px] rounded-b-full"
                     style={{ backgroundColor: brandColor }}
                     aria-hidden="true"
                   />
@@ -631,13 +627,13 @@ export function AppShell({
               else onOpenMobileMore();
             }}
             style={isMoreSectionActive ? { color: brandAccentText } : undefined}
-            className={`relative min-w-0 min-h-[48px] px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] tracking-[-0.02em] leading-none font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
+            className={`relative min-w-0 min-h-[48px] px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-none font-medium active:scale-[0.92] transition-all duration-150 ease-out cursor-pointer ${
               isMoreSectionActive ? 'font-semibold' : 'text-slate-500'
             }`}
           >
             {isMoreSectionActive && (
               <span
-                className="absolute top-0 inset-x-2.5 h-[2.5px] rounded-b-full"
+                className="absolute top-0 inset-x-3 h-[2.5px] rounded-b-full"
                 style={{ backgroundColor: brandColor }}
                 aria-hidden="true"
               />
