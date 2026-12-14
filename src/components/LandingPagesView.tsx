@@ -72,11 +72,25 @@ const ACCENT_PRESETS = [
   '#0F172A',
 ];
 
-const DEFAULT_STARTER_BENEFITS = [
+const DEFAULT_STARTER_BENEFITS_BN = [
   '১০০% অরিজিনাল প্রোডাক্টের নিশ্চয়তা',
   'সারা বাংলাদেশে ক্যাশ অন ডেলিভারি',
   'পণ্য হাতে পেয়ে চেক করে নেওয়ার সুবিধা',
 ];
+
+const DEFAULT_STARTER_BENEFITS_EN = [
+  '100% Genuine & Quality Checked Product',
+  'Fast Cash on Delivery Across Bangladesh',
+  'Check Your Parcel Before Final Payment',
+];
+
+const DEFAULT_SUBHEADLINE_BN =
+  'স্টক শেষ হওয়ার আগেই আপনার পছন্দের প্যাকেজটি অর্ডার করুন — ক্যাশ অন ডেলিভারি সুবিধা।';
+const DEFAULT_SUBHEADLINE_EN =
+  'Order your favorite package before stock runs out — fast Cash on Delivery nationwide.';
+
+const DEFAULT_CTA_BN = 'অর্ডার করতে চাই';
+const DEFAULT_CTA_EN = 'Order Now';
 
 interface BuilderFormState {
   product_id: string;
@@ -110,6 +124,7 @@ export function LandingPagesView({
   loading,
   onLandingPagesChange,
 }: LandingPagesViewProps) {
+  const isBn = lang === 'bn';
   const { stepBack } = useBackNav();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -117,7 +132,7 @@ export function LandingPagesView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
 
-  const [form, setForm] = useState<BuilderFormState>(() => buildStarterForm(store));
+  const [form, setForm] = useState<BuilderFormState>(() => buildStarterForm(store, lang));
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -134,10 +149,73 @@ export function LandingPagesView({
   const [loadingPickerProducts, setLoadingPickerProducts] = useState(false);
   const [offlinePreviewProduct, setOfflinePreviewProduct] = useState<ProductRecord | null>(null);
 
-  // Keep local product list synced with parent updates
   useEffect(() => {
     setAllStoreProducts(products);
   }, [products]);
+
+  // Keep untouched starter defaults aligned if seller switches language in the header while creating
+  useEffect(() => {
+    if (mode !== 'editor' || editingId) return;
+    setForm((prev) => {
+      const otherLang: Language = isBn ? 'en' : 'bn';
+      const otherCta = isBn ? DEFAULT_CTA_EN : DEFAULT_CTA_BN;
+      const nextCta = isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN;
+      const otherSub = isBn ? DEFAULT_SUBHEADLINE_EN : DEFAULT_SUBHEADLINE_BN;
+      const nextSub = isBn ? DEFAULT_SUBHEADLINE_BN : DEFAULT_SUBHEADLINE_EN;
+      const otherBenefits = isBn ? DEFAULT_STARTER_BENEFITS_EN : DEFAULT_STARTER_BENEFITS_BN;
+      const nextBenefits = isBn ? DEFAULT_STARTER_BENEFITS_BN : DEFAULT_STARTER_BENEFITS_EN;
+
+      const benefitsUntouched =
+        prev.benefits.length === otherBenefits.length &&
+        prev.benefits.every((b, idx) => b === otherBenefits[idx]);
+
+      const otherFaqs = buildDefaultFaqs(otherLang);
+      const nextFaqs = buildDefaultFaqs(lang);
+      const faqsUntouched =
+        prev.faqs.length === otherFaqs.length &&
+        prev.faqs.every(
+          (f, idx) =>
+            f.question === otherFaqs[idx].question && f.answer === otherFaqs[idx].answer
+        );
+
+      const nextPackages = prev.packages.map((pkg, idx) => {
+        if (idx === 0 && (pkg.name === '1 Piece Regular Pack' || pkg.name === '১ পিস রেগুলার প্যাক')) {
+          return {
+            ...pkg,
+            name: isBn ? '১ পিস রেগুলার প্যাক' : '1 Piece Regular Pack',
+            badge:
+              pkg.badge === 'Most Popular' || pkg.badge === 'সেরা অফার'
+                ? isBn
+                  ? 'সেরা অফার'
+                  : 'Most Popular'
+                : pkg.badge,
+          };
+        }
+        if (idx === 1 && (pkg.name === '2 Pieces Combo Offer' || pkg.name === '২ পিস কম্বো অফার')) {
+          return {
+            ...pkg,
+            name: isBn ? '২ পিস কম্বো অফার' : '2 Pieces Combo Offer',
+            badge:
+              pkg.badge === 'Free Delivery' || pkg.badge === 'ফ্রি ডেলিভারি'
+                ? isBn
+                  ? 'ফ্রি ডেলিভারি'
+                  : 'Free Delivery'
+                : pkg.badge,
+          };
+        }
+        return pkg;
+      });
+
+      return {
+        ...prev,
+        cta_text: prev.cta_text === otherCta ? nextCta : prev.cta_text,
+        subheadline: prev.subheadline === otherSub ? nextSub : prev.subheadline,
+        benefits: benefitsUntouched ? [...nextBenefits] : prev.benefits,
+        faqs: faqsUntouched ? nextFaqs : prev.faqs,
+        packages: nextPackages,
+      };
+    });
+  }, [lang, isBn, mode, editingId]);
 
   // Browser back navigation layers (pushState / popstate)
   useBackLayer(mode === 'editor', () => {
@@ -195,7 +273,7 @@ export function LandingPagesView({
   };
 
   const openCreateBuilder = () => {
-    setForm(buildStarterForm(store));
+    setForm(buildStarterForm(store, lang));
     setEditingId(null);
     setSlugTouched(false);
     setErrorMsg(null);
@@ -204,6 +282,10 @@ export function LandingPagesView({
   };
 
   const openEditBuilder = (page: LandingPageRecord) => {
+    const fallbackBenefits = isBn
+      ? [...DEFAULT_STARTER_BENEFITS_BN]
+      : [...DEFAULT_STARTER_BENEFITS_EN];
+
     setForm({
       product_id: page.product_id || '',
       title: page.title,
@@ -213,18 +295,17 @@ export function LandingPagesView({
       hero_image: page.hero_image || '',
       video_url: page.video_url || '',
       accent_color: page.accent_color || brandColor,
-      cta_text: page.cta_text || 'অর্ডার করতে চাই',
+      cta_text: page.cta_text || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN),
       show_countdown: page.show_countdown,
       countdown_minutes: String(page.countdown_minutes || 30),
-      benefits:
-        page.benefits.length > 0 ? [...page.benefits] : [...DEFAULT_STARTER_BENEFITS],
+      benefits: page.benefits.length > 0 ? [...page.benefits] : fallbackBenefits,
       packages:
         page.packages.length > 0
           ? page.packages.map((p) => ({ ...p }))
           : [
               {
                 id: makeUid('pkg'),
-                name: '১ পিস রেগুলার অফার',
+                name: isBn ? '১ পিস রেগুলার প্যাক' : '1 Piece Regular Pack',
                 quantity: 1,
                 price:
                   Number(
@@ -233,7 +314,7 @@ export function LandingPagesView({
                 badge: '',
               },
             ],
-      faqs: page.faqs.length > 0 ? page.faqs.map((f) => ({ ...f })) : buildDefaultFaqs(),
+      faqs: page.faqs.length > 0 ? page.faqs.map((f) => ({ ...f })) : buildDefaultFaqs(lang),
       fb_pixel_id: page.fb_pixel_id || '',
       is_active: page.is_active,
     });
@@ -249,15 +330,19 @@ export function LandingPagesView({
       const prevSelected = prev.product_id ? productById.get(prev.product_id) : undefined;
       const prevPrimaryImg = getPrimaryProductImage(prevSelected) || '';
       const prevBasePrice = Number(prevSelected?.selling_price || 0);
-      const prevAutoHeadline = prevSelected
+      const prevAutoHeadlineBn = prevSelected
         ? `${prevSelected.title} — সীমিত সময়ের স্পেশাল অফার!`
+        : '';
+      const prevAutoHeadlineEn = prevSelected
+        ? `${prevSelected.title} — Limited-Time Special Offer!`
         : '';
 
       const primaryImg = getPrimaryProductImage(selected) || '';
       const basePrice = Number(selected.selling_price || 0);
 
       const shouldFillTitle =
-        !prev.title.trim() || (prevSelected ? prev.title.trim() === prevSelected.title.trim() : false);
+        !prev.title.trim() ||
+        (prevSelected ? prev.title.trim() === prevSelected.title.trim() : false);
       const nextTitle = shouldFillTitle ? selected.title : prev.title;
 
       const nextSlug = slugTouched
@@ -265,13 +350,19 @@ export function LandingPagesView({
         : sanitizeLandingPageSlug(nextTitle) || `offer-${selected.id.slice(0, 6)}`;
 
       const shouldFillHeroImage =
-        !prev.hero_image.trim() || (prevPrimaryImg !== '' && prev.hero_image.trim() === prevPrimaryImg);
+        !prev.hero_image.trim() ||
+        (prevPrimaryImg !== '' && prev.hero_image.trim() === prevPrimaryImg);
       const nextHeroImage = shouldFillHeroImage ? primaryImg : prev.hero_image;
 
+      const trimmedHeadline = prev.headline.trim();
       const shouldFillHeadline =
-        !prev.headline.trim() || (prevAutoHeadline !== '' && prev.headline.trim() === prevAutoHeadline);
+        !trimmedHeadline ||
+        (prevAutoHeadlineBn !== '' && trimmedHeadline === prevAutoHeadlineBn) ||
+        (prevAutoHeadlineEn !== '' && trimmedHeadline === prevAutoHeadlineEn);
       const nextHeadline = shouldFillHeadline
-        ? `${selected.title} — সীমিত সময়ের স্পেশাল অফার!`
+        ? isBn
+          ? `${selected.title} — সীমিত সময়ের স্পেশাল অফার!`
+          : `${selected.title} — Limited-Time Special Offer!`
         : prev.headline;
 
       const updatedPackages =
@@ -284,10 +375,18 @@ export function LandingPagesView({
                 const isFirstNameEmptyOrAuto =
                   !pkg.name.trim() ||
                   pkg.name === '১ পিস রেগুলার প্যাক' ||
-                  (prevSelected ? pkg.name === `${prevSelected.title} (১টি)` : false);
+                  pkg.name === '1 Piece Regular Pack' ||
+                  (prevSelected
+                    ? pkg.name === `${prevSelected.title} (১টি)` ||
+                      pkg.name === `${prevSelected.title} (1 Piece)`
+                    : false);
                 return {
                   ...pkg,
-                  name: isFirstNameEmptyOrAuto ? `${selected.title} (১টি)` : pkg.name,
+                  name: isFirstNameEmptyOrAuto
+                    ? isBn
+                      ? `${selected.title} (১টি)`
+                      : `${selected.title} (1 Piece)`
+                    : pkg.name,
                   price: isFirstPriceEmptyOrAuto && basePrice > 0 ? basePrice : pkg.price,
                 };
               }
@@ -309,10 +408,10 @@ export function LandingPagesView({
           : [
               {
                 id: makeUid('pkg'),
-                name: `${selected.title} (১টি)`,
+                name: isBn ? `${selected.title} (১টি)` : `${selected.title} (1 Piece)`,
                 quantity: 1,
                 price: basePrice,
-                badge: 'Most Popular',
+                badge: isBn ? 'সেরা অফার' : 'Most Popular',
               },
             ];
 
@@ -362,11 +461,15 @@ export function LandingPagesView({
       sanitizeLandingPageSlug(form.slug || cleanTitle) || `lp-${Date.now().toString(36)}`;
 
     if (!cleanTitle) {
-      setErrorMsg('অনুগ্রহ করে পেজের একটি নাম (Page Title) লিখুন।');
+      setErrorMsg(
+        isBn ? 'অনুগ্রহ করে ল্যান্ডিং পেজের নাম লিখুন।' : 'Please enter a Landing Page Name.'
+      );
       return;
     }
     if (!cleanHeadline) {
-      setErrorMsg('অনুগ্রহ করে কাস্টমারদের জন্য বড় শিরোনাম (Main Offer Title) লিখুন।');
+      setErrorMsg(
+        isBn ? 'অনুগ্রহ করে বড় অফার শিরোনাম লিখুন।' : 'Please enter a Main Offer Title.'
+      );
       return;
     }
 
@@ -404,7 +507,7 @@ export function LandingPagesView({
           hero_image: form.hero_image.trim() || null,
           video_url: form.video_url.trim() || null,
           accent_color: form.accent_color.trim() || brandColor,
-          cta_text: form.cta_text.trim() || 'অর্ডার করতে চাই',
+          cta_text: form.cta_text.trim() || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN),
           countdown_minutes: Math.max(1, Math.round(Number(form.countdown_minutes || 30))),
           show_countdown: form.show_countdown,
           benefits: cleanBenefits,
@@ -424,7 +527,11 @@ export function LandingPagesView({
 
       setMode('list');
       setEditingId(null);
-      setSavedMsg(`"${saved.title}" ল্যান্ডিং পেজ সফলভাবে সেভ হয়েছে!`);
+      setSavedMsg(
+        isBn
+          ? `"${saved.title}" ল্যান্ডিং পেজ সফলভাবে সেভ হয়েছে!`
+          : `Landing page "${saved.title}" saved and published!`
+      );
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
@@ -506,14 +613,20 @@ export function LandingPagesView({
                     setEditingId(null);
                   }
                 }}
-                aria-label="তালিকায় ফিরুন"
+                aria-label={isBn ? 'তালিকায় ফিরুন' : 'Back to list'}
                 className="min-w-[38px] min-h-[38px] rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
               <div>
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                  {editingId ? 'ল্যান্ডিং পেজ এডিট করুন (Edit Page)' : 'নতুন ল্যান্ডিং পেজ তৈরি করুন'}
+                  {editingId
+                    ? isBn
+                      ? 'ল্যান্ডিং পেজ এডিট করুন'
+                      : 'Edit Landing Page'
+                    : isBn
+                      ? 'নতুন ল্যান্ডিং পেজ তৈরি করুন'
+                      : 'Create New Landing Page'}
                 </h1>
                 <p className="text-xs text-slate-500 font-mono truncate max-w-[280px] sm:max-w-md">
                   {livePreviewUrl}
@@ -529,7 +642,15 @@ export function LandingPagesView({
                   onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
                   className="w-4 h-4 accent-teal-700 rounded cursor-pointer"
                 />
-                <span>{form.is_active ? 'চালু আছে (Active)' : 'বন্ধ আছে (Draft)'}</span>
+                <span>
+                  {form.is_active
+                    ? isBn
+                      ? 'চালু আছে'
+                      : 'Active (Live)'
+                    : isBn
+                      ? 'বন্ধ আছে'
+                      : 'Draft (Hidden)'}
+                </span>
               </label>
             </div>
           </div>
@@ -541,19 +662,19 @@ export function LandingPagesView({
             </div>
           )}
 
-          {/* Section 1: Linked Product Picker Trigger & Page Link Name */}
+          {/* Section 1: Choose Product & Page Name */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
               <Package className="w-4 h-4 text-teal-700" />
               <h2 className="text-sm font-bold text-slate-900">
-                ১. প্রোডাক্ট বাছাই ও পেজের নাম (Product & Page Link)
+                {isBn ? '১. প্রোডাক্ট বাছাই ও পেজের নাম' : '1. Choose Product & Page Name'}
               </h2>
             </div>
 
             {/* Clean White Address-Style Product Picker Trigger */}
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                কোন প্রোডাক্টের জন্য পেজ বানাবেন? (Choose Product)
+                {isBn ? 'প্রোডাক্ট বাছাই করুন' : 'Choose a Product'}
               </label>
 
               <button
@@ -581,7 +702,7 @@ export function LandingPagesView({
                       </div>
                     </div>
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold shrink-0">
-                      <span>পরিবর্তন</span>
+                      <span>{isBn ? 'পরিবর্তন' : 'Change'}</span>
                       <ChevronDown className="w-3.5 h-3.5" />
                     </span>
                   </>
@@ -593,10 +714,12 @@ export function LandingPagesView({
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-700">
-                          প্রোডাক্ট বাছাই করুন (Select Product)
+                          {isBn ? 'প্রোডাক্ট বাছাই করুন' : 'Choose a Product'}
                         </p>
                         <p className="text-xs text-slate-400 mt-0.5">
-                          আপনার দোকানের সব প্রোডাক্ট থেকে বেছে নিতে ট্যাপ করুন
+                          {isBn
+                            ? 'আপনার দোকানের সব প্রোডাক্ট থেকে বেছে নিতে ট্যাপ করুন'
+                            : 'Tap to pick from all products in your store'}
                         </p>
                       </div>
                     </div>
@@ -609,7 +732,7 @@ export function LandingPagesView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1">
                 <label htmlFor="lp-title" className="block text-xs font-semibold text-slate-700">
-                  পেজের নাম (Page Title) *
+                  {isBn ? 'ল্যান্ডিং পেজের নাম *' : 'Landing Page Name *'}
                 </label>
                 <input
                   id="lp-title"
@@ -624,17 +747,19 @@ export function LandingPagesView({
                       slug: slugTouched ? f.slug : sanitizeLandingPageSlug(val),
                     }));
                   }}
-                  placeholder="যেমন: প্রিমিয়াম মধু কম্বো অফার"
+                  placeholder={isBn ? 'যেমন: ঈদ কম্বো অফার' : 'e.g., Eid Combo Offer'}
                   className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                 />
                 <p className="text-[11px] text-slate-500">
-                  আপনার বোঝার সুবিধার জন্য এই পেজের একটি নাম দিন
+                  {isBn
+                    ? 'আপনার বোঝার সুবিধার জন্য এই পেজের একটি নাম দিন'
+                    : 'Give this page a name you can easily recognize'}
                 </p>
               </div>
 
               <div className="space-y-1">
                 <label htmlFor="lp-slug" className="block text-xs font-semibold text-slate-700">
-                  পেজের লিংক নাম (Page Link Name)
+                  {isBn ? 'পেজের লিংক নাম' : 'Page Link Name'}
                 </label>
                 <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden focus-within:border-teal-600 bg-slate-50/50">
                   <span className="px-2.5 text-xs font-mono text-slate-500 bg-slate-100 border-r border-slate-200 min-h-[42px] flex items-center shrink-0">
@@ -656,24 +781,26 @@ export function LandingPagesView({
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  যেমন: eid-offer বা honey-combo (ইংরেজিতে ছোট হাতের অক্ষরে লিখুন)
+                  {isBn
+                    ? 'লিংকের জন্য ছোট ইংরেজি শব্দ লিখুন, যেমন: eid-offer'
+                    : 'Short English words for the link, e.g., eid-offer'}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Section 2: Main Offer Title, Short Description, Image, Video, Color & Countdown */}
+          {/* Section 2: Main Offer Title, Description, Media & Countdown */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
               <Sparkles className="w-4 h-4 text-amber-600" />
               <h2 className="text-sm font-bold text-slate-900">
-                ২. পেজের মূল লেখা, ছবি ও অফার টাইমার (Offer & Media)
+                {isBn ? '২. মূল অফার, ছবি ও সময়' : '2. Main Offer, Photos & Countdown'}
               </h2>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="lp-headline" className="block text-xs font-semibold text-slate-700">
-                বড় শিরোনাম (Main Offer Title) *
+                {isBn ? 'বড় অফার শিরোনাম *' : 'Main Offer Title *'}
               </label>
               <input
                 id="lp-headline"
@@ -681,38 +808,53 @@ export function LandingPagesView({
                 required
                 value={form.headline}
                 onChange={(e) => setForm((f) => ({ ...f, headline: e.target.value }))}
-                placeholder="যেমন: মাত্র ৪৯০ টাকায় প্রিমিয়াম কম্বো — আজই অর্ডার করুন!"
+                placeholder={
+                  isBn
+                    ? 'যেমন: মাত্র ৪৯০ টাকায় স্পেশাল কম্বো — আজই অর্ডার করুন!'
+                    : 'e.g., Special Combo at ৳490 — Order Today!'
+                }
                 className="w-full min-h-[42px] px-3.5 py-2 text-sm font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
               />
               <p className="text-[11px] text-slate-500">
-                কাস্টমার পেজে ঢুকেই সবার আগে যে আকর্ষণীয় লেখাটি দেখবে
+                {isBn
+                  ? 'কাস্টমার পেজে ঢুকেই সবার আগে যে আকর্ষণীয় লেখাটি দেখবে'
+                  : 'The big catchy title customers see first'}
               </p>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="lp-subheadline" className="block text-xs font-semibold text-slate-700">
-                সংক্ষিপ্ত বিবরণ (Short Description)
+                {isBn ? 'সংক্ষিপ্ত বিবরণ' : 'Short Offer Description'}
               </label>
               <textarea
                 id="lp-subheadline"
                 rows={2}
                 value={form.subheadline}
                 onChange={(e) => setForm((f) => ({ ...f, subheadline: e.target.value }))}
-                placeholder="পণ্যের মূল বিশেষত্ব এবং অফারের সংক্ষিপ্ত বিবরণ লিখুন..."
+                placeholder={
+                  isBn
+                    ? 'পণ্যের মূল বিশেষত্ব এবং অফারের সংক্ষিপ্ত বিবরণ লিখুন...'
+                    : 'Tell customers what makes this offer worth buying...'
+                }
                 className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
               />
+              <p className="text-[11px] text-slate-500">
+                {isBn
+                  ? 'এই অফারটি কেন বিশেষ তা সংক্ষেপে লিখুন'
+                  : 'Briefly explain why this offer is special'}
+              </p>
             </div>
 
-            {/* Banner Image Upload + URL */}
+            {/* Main Banner Photo Upload + Link */}
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-slate-700">
-                উপরের বড় ছবি (Offer Photo — আপলোড বা ছবির লিংক)
+                {isBn ? 'মূল ব্যানার ছবি' : 'Main Banner Photo'}
               </label>
               <div className="flex flex-col sm:flex-row gap-3 items-start">
                 <div className="w-full sm:w-36 h-28 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                   <ResilientProductImage
                     src={form.hero_image || undefined}
-                    alt={form.title || 'Offer banner'}
+                    alt={form.title || (isBn ? 'ব্যানার ছবি' : 'Main banner photo')}
                     iconClassName="w-6 h-6 text-slate-400"
                   />
                 </div>
@@ -736,7 +878,15 @@ export function LandingPagesView({
                       ) : (
                         <ImagePlus className="w-3.5 h-3.5" />
                       )}
-                      <span>{uploadingImage ? 'ছবি আপলোড হচ্ছে...' : 'ছবি আপলোড করুন'}</span>
+                      <span>
+                        {uploadingImage
+                          ? isBn
+                            ? 'ছবি আপলোড হচ্ছে...'
+                            : 'Uploading...'
+                          : isBn
+                            ? 'ছবি আপলোড করুন'
+                            : 'Upload Photo'}
+                      </span>
                     </button>
                     {form.hero_image && (
                       <button
@@ -744,7 +894,7 @@ export function LandingPagesView({
                         onClick={() => setForm((f) => ({ ...f, hero_image: '' }))}
                         className="min-h-[38px] px-3 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl cursor-pointer"
                       >
-                        ছবি সরান
+                        {isBn ? 'ছবি সরান' : 'Remove Photo'}
                       </button>
                     )}
                   </div>
@@ -752,7 +902,11 @@ export function LandingPagesView({
                     type="url"
                     value={form.hero_image}
                     onChange={(e) => setForm((f) => ({ ...f, hero_image: e.target.value }))}
-                    placeholder="অথবা এখানে ছবির লিংক বসান (https://...)"
+                    placeholder={
+                      isBn
+                        ? 'অথবা ছবির লিংক বসান (https://...)'
+                        : 'Or paste a photo link (https://...)'
+                    }
                     className="w-full min-h-[38px] px-3 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                   />
                 </div>
@@ -766,7 +920,9 @@ export function LandingPagesView({
                   className="block text-xs font-semibold text-slate-700 flex items-center gap-1.5"
                 >
                   <Video className="w-3.5 h-3.5 text-slate-400" />
-                  <span>ভিডিও লিংক — ঐচ্ছিক (YouTube / Facebook Video)</span>
+                  <span>
+                    {isBn ? 'ভিডিও লিংক (ঐচ্ছিক)' : 'Product Video Link (Optional)'}
+                  </span>
                 </label>
                 <input
                   id="lp-video"
@@ -780,25 +936,25 @@ export function LandingPagesView({
 
               <div className="space-y-1">
                 <label htmlFor="lp-cta" className="block text-xs font-semibold text-slate-700">
-                  অর্ডার বাটনের লেখা (Order Button Text)
+                  {isBn ? 'অর্ডার বাটনের লেখা' : 'Order Button Text'}
                 </label>
                 <input
                   id="lp-cta"
                   type="text"
                   value={form.cta_text}
                   onChange={(e) => setForm((f) => ({ ...f, cta_text: e.target.value }))}
-                  placeholder="অর্ডার করতে চাই"
+                  placeholder={isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN}
                   className="w-full min-h-[42px] px-3.5 py-2 text-sm font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                 />
               </div>
             </div>
 
-            {/* Button/Theme Color Picker & Countdown Timer */}
+            {/* Highlight Color Picker & Offer Countdown Timer */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
               <div className="space-y-2">
                 <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                   <Palette className="w-3.5 h-3.5 text-slate-400" />
-                  <span>বাটন ও হাইলাইট কালার (Theme Color)</span>
+                  <span>{isBn ? 'পেজের মূল কালার' : 'Page Highlight Color'}</span>
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   {ACCENT_PRESETS.map((hex) => (
@@ -827,7 +983,7 @@ export function LandingPagesView({
                     style={{ backgroundColor: activeAccent, color: activeAccentContrast }}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold"
                   >
-                    {form.cta_text.trim() || 'অর্ডার করতে চাই'}
+                    {form.cta_text.trim() || (isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN)}
                   </span>
                 </div>
               </div>
@@ -836,7 +992,11 @@ export function LandingPagesView({
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-slate-400" />
-                    <span>অফার শেষ হওয়ার সময় (মিনিটে)</span>
+                    <span>
+                      {isBn
+                        ? 'অফার শেষ হওয়ার সময় (মিনিটে)'
+                        : 'Offer Countdown Timer (Minutes)'}
+                    </span>
                   </label>
                   <button
                     type="button"
@@ -855,7 +1015,9 @@ export function LandingPagesView({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  কাস্টমারকে দ্রুত অর্ডার করতে উৎসাহিত করার জন্য উল্টো গণনা টাইমার
+                  {isBn
+                    ? 'কাস্টমারকে দ্রুত অর্ডার করতে উৎসাহিত করার জন্য উল্টো গণনা টাইমার'
+                    : 'Shows a ticking timer to encourage faster orders'}
                 </p>
                 {form.show_countdown && (
                   <div className="flex items-center gap-2">
@@ -869,24 +1031,28 @@ export function LandingPagesView({
                       }
                       className="w-24 min-h-[38px] px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                     />
-                    <span className="text-xs text-slate-600">মিনিট (Minutes)</span>
+                    <span className="text-xs text-slate-600">
+                      {isBn ? 'মিনিট' : 'minutes'}
+                    </span>
                   </div>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Section 3: Benefits */}
+          {/* Section 3: Key Benefits */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    ৩. কেন আমাদের থেকে কিনবেন (পণ্যের বিশেষত্ব)
+                    {isBn ? '৩. কেন আমাদের থেকে কিনবেন' : '3. Why Buy From Us (Key Benefits)'}
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    কাস্টমারদের আস্থা অর্জনের মূল কারণগুলো সহজ ভাষায় যোগ বা এডিট করুন
+                    {isBn
+                      ? 'ক্রেতাদের আস্থা অর্জনের মূল কারণগুলো সহজ ভাষায় লিখুন'
+                      : 'Highlight simple trust points that help customers buy with confidence'}
                   </p>
                 </div>
               </div>
@@ -896,7 +1062,7 @@ export function LandingPagesView({
                 className="inline-flex items-center gap-1 min-h-[34px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>আরও যোগ করুন</span>
+                <span>{isBn ? 'সুবিধা যোগ করুন' : 'Add Benefit'}</span>
               </button>
             </div>
 
@@ -916,7 +1082,11 @@ export function LandingPagesView({
                         benefits: f.benefits.map((b, i) => (i === idx ? val : b)),
                       }));
                     }}
-                    placeholder="যেমন: ৭ দিনের ইজি রিটার্ন সুবিধা"
+                    placeholder={
+                      isBn
+                        ? 'যেমন: ৭ দিনের ইজি রিটার্ন সুবিধা'
+                        : 'e.g., 7-day easy return guarantee'
+                    }
                     className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
                   />
                   <button
@@ -927,7 +1097,7 @@ export function LandingPagesView({
                         benefits: f.benefits.filter((_, i) => i !== idx),
                       }))
                     }
-                    aria-label="মুছুন"
+                    aria-label={isBn ? 'মুছুন' : 'Remove'}
                     className="w-9 h-9 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -937,17 +1107,19 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 4: Offer Packages */}
+          {/* Section 4: Offer Packages & Prices */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Tag className="w-4 h-4 text-indigo-600" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    ৪. অফার প্যাকেজ ও দাম (যেমন: ১ পিস, ২ পিস কম্বো)
+                    {isBn ? '৪. অফার প্যাকেজ ও দাম' : '4. Offer Packages & Prices'}
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    কাস্টমার এখান থেকে ১টি, ২টি বা কম্বো প্যাকেজ বেছে নিয়ে সরাসরি অর্ডার করতে পারবে
+                    {isBn
+                      ? 'কাস্টমার ১ পিস, ২ পিস কম্বো বা পছন্দের প্যাকেজ বেছে নিয়ে অর্ডার করতে পারবে'
+                      : 'Let shoppers pick between single units or combo deals (e.g., 1 Piece, 2 Pieces Combo)'}
                   </p>
                 </div>
               </div>
@@ -971,7 +1143,7 @@ export function LandingPagesView({
                 className="inline-flex items-center gap-1 min-h-[34px] px-3 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>প্যাকেজ যোগ</span>
+                <span>{isBn ? 'প্যাকেজ যোগ' : 'Add Package'}</span>
               </button>
             </div>
 
@@ -982,7 +1154,9 @@ export function LandingPagesView({
                   className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-700">প্যাকেজ #{idx + 1}</span>
+                    <span className="text-xs font-bold text-slate-700">
+                      {isBn ? `প্যাকেজ #${idx + 1}` : `Package #${idx + 1}`}
+                    </span>
                     {form.packages.length > 1 && (
                       <button
                         type="button"
@@ -995,7 +1169,7 @@ export function LandingPagesView({
                         className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>মুছুন</span>
+                        <span>{isBn ? 'মুছুন' : 'Remove'}</span>
                       </button>
                     )}
                   </div>
@@ -1003,7 +1177,7 @@ export function LandingPagesView({
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                     <div className="sm:col-span-5 space-y-1">
                       <label className="block text-[11px] font-medium text-slate-600">
-                        প্যাকেজের নাম (Package Name)
+                        {isBn ? 'প্যাকেজের নাম' : 'Package Name'}
                       </label>
                       <input
                         type="text"
@@ -1017,14 +1191,14 @@ export function LandingPagesView({
                             ),
                           }));
                         }}
-                        placeholder="যেমন: ২ পিস কম্বো অফার"
+                        placeholder={isBn ? 'যেমন: ২ পিস কম্বো অফার' : 'e.g., 2 Pieces Combo'}
                         className="w-full min-h-[38px] px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                       />
                     </div>
 
                     <div className="sm:col-span-2 space-y-1">
                       <label className="block text-[11px] font-medium text-slate-600">
-                        কয়টি পণ্য (Qty)
+                        {isBn ? 'কয়টি পণ্য' : 'Quantity'}
                       </label>
                       <input
                         type="number"
@@ -1045,7 +1219,7 @@ export function LandingPagesView({
 
                     <div className="sm:col-span-2 space-y-1">
                       <label className="block text-[11px] font-medium text-slate-600">
-                        অফার দাম (৳)
+                        {isBn ? 'দাম (৳)' : 'Price (৳)'}
                       </label>
                       <input
                         type="number"
@@ -1066,7 +1240,7 @@ export function LandingPagesView({
 
                     <div className="sm:col-span-3 space-y-1">
                       <label className="block text-[11px] font-medium text-slate-600">
-                        ছোট ট্যাগ — ঐচ্ছিক (Label)
+                        {isBn ? 'ছোট ব্যাজ (ঐচ্ছিক)' : 'Tag (Optional)'}
                       </label>
                       <input
                         type="text"
@@ -1080,7 +1254,9 @@ export function LandingPagesView({
                             ),
                           }));
                         }}
-                        placeholder="যেমন: ফ্রি ডেলিভারি / সেরা অফার"
+                        placeholder={
+                          isBn ? 'যেমন: ফ্রি ডেলিভারি / সেরা অফার' : 'e.g., Free Delivery / Best Value'
+                        }
                         className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                       />
                     </div>
@@ -1090,17 +1266,19 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 5: FAQ */}
+          {/* Section 5: Common Questions & Answers */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-sky-600" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    ৫. সাধারণ প্রশ্ন ও উত্তর (কাস্টমারদের সম্ভাব্য প্রশ্ন)
+                    {isBn ? '৫. সাধারণ প্রশ্ন ও উত্তর' : '5. Common Questions & Answers'}
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    ক্রেতারা সাধারণত যে প্রশ্নগুলো করে তার উত্তর আগে থেকেই এখানে লিখে রাখুন
+                    {isBn
+                      ? 'ক্রেতারা অর্ডারের আগে যে প্রশ্নগুলো করে তার উত্তর আগে থেকেই লিখুন'
+                      : 'Answer questions customers usually ask before ordering'}
                   </p>
                 </div>
               </div>
@@ -1115,7 +1293,7 @@ export function LandingPagesView({
                 className="inline-flex items-center gap-1 min-h-[34px] px-3 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>প্রশ্ন যোগ করুন</span>
+                <span>{isBn ? 'প্রশ্ন যোগ করুন' : 'Add Question'}</span>
               </button>
             </div>
 
@@ -1126,7 +1304,9 @@ export function LandingPagesView({
                   className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-700">প্রশ্ন #{idx + 1}</span>
+                    <span className="text-xs font-bold text-slate-700">
+                      {isBn ? `প্রশ্ন #${idx + 1}` : `Question #${idx + 1}`}
+                    </span>
                     <button
                       type="button"
                       onClick={() =>
@@ -1137,7 +1317,7 @@ export function LandingPagesView({
                       }
                       className="text-xs font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
                     >
-                      মুছুন
+                      {isBn ? 'মুছুন' : 'Remove'}
                     </button>
                   </div>
                   <input
@@ -1152,7 +1332,9 @@ export function LandingPagesView({
                         ),
                       }));
                     }}
-                    placeholder="কাস্টমারের প্রশ্ন লিখুন..."
+                    placeholder={
+                      isBn ? 'কাস্টমারের প্রশ্ন লিখুন...' : 'Type a customer question...'
+                    }
                     className="w-full min-h-[38px] px-3 py-1.5 text-sm font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                   />
                   <textarea
@@ -1167,7 +1349,7 @@ export function LandingPagesView({
                         ),
                       }));
                     }}
-                    placeholder="উত্তর লিখুন..."
+                    placeholder={isBn ? 'উত্তর লিখুন...' : 'Type the answer...'}
                     className="w-full px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                   />
                 </div>
@@ -1175,14 +1357,18 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 6: Optional Facebook Pixel ID */}
+          {/* Section 6: Facebook Ad Tracking Code (Optional) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                ৬. ফেসবুক অ্যাড ট্র্যাকিং কোড — ঐচ্ছিক (Facebook Pixel ID)
+                {isBn
+                  ? '৬. ফেসবুক অ্যাড ট্র্যাকিং কোড (ঐচ্ছিক)'
+                  : '6. Facebook Ad Tracking Code (Optional)'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                ফেসবুকে বুস্ট বা অ্যাড চালালে এখানে পিক্সেল কোড বসান, না থাকলে ফাঁকা রাখুন
+                {isBn
+                  ? 'ফেসবুকে বুস্ট বা অ্যাড চালালে এখানে পিক্সেল কোড বসান, না থাকলে ফাঁকা রাখুন'
+                  : 'Paste your Pixel ID only if you run Facebook ads; otherwise leave blank'}
               </p>
             </div>
             <input
@@ -1190,7 +1376,8 @@ export function LandingPagesView({
               value={form.fb_pixel_id}
               onChange={(e) => setForm((f) => ({ ...f, fb_pixel_id: e.target.value }))}
               placeholder={
-                store.payment_config?.marketing?.fb_pixel_id || 'যেমন: 123456789012345'
+                store.payment_config?.marketing?.fb_pixel_id ||
+                (isBn ? 'যেমন: 123456789012345' : 'e.g., 123456789012345')
               }
               className="w-full sm:max-w-sm min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
             />
@@ -1208,7 +1395,7 @@ export function LandingPagesView({
               }}
               className="min-h-[44px] px-4 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer"
             >
-              বাতিল (Cancel)
+              {isBn ? 'বাতিল' : 'Cancel'}
             </button>
             <button
               type="submit"
@@ -1219,10 +1406,16 @@ export function LandingPagesView({
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               <span>
                 {saving
-                  ? 'সেভ হচ্ছে...'
+                  ? isBn
+                    ? 'সেভ হচ্ছে...'
+                    : 'Saving...'
                   : editingId
-                    ? 'আপডেট সেভ করুন (Save)'
-                    : 'ল্যান্ডিং পেজ সেভ ও চালু করুন'}
+                    ? isBn
+                      ? 'পরিবর্তন সেভ করুন'
+                      : 'Save Changes'
+                    : isBn
+                      ? 'পেজ সেভ ও পাবলিশ করুন'
+                      : 'Save & Publish Page'}
               </span>
             </button>
           </div>
@@ -1249,24 +1442,28 @@ export function LandingPagesView({
                     onClick={() => {
                       if (!stepBack()) setProductPickerOpen(false);
                     }}
-                    aria-label="পেছনে যান"
+                    aria-label={isBn ? 'পেছনে যান' : 'Go back'}
                     className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <div className="min-w-0">
                     <h3 className="font-display text-base font-bold text-slate-900 truncate">
-                      প্রোডাক্ট বাছাই করুন (Select Product)
+                      {isBn
+                        ? 'এই পেজের জন্য প্রোডাক্ট বাছাই করুন'
+                        : 'Select a Product for This Page'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      সর্বমোট {allStoreProducts.length}টি প্রোডাক্ট · ছবি/নামে ট্যাপ করলে বিস্তারিত খুলবে
+                      {isBn
+                        ? `সর্বমোট ${allStoreProducts.length}টি প্রোডাক্ট · ছবি বা নামে ট্যাপ করলে বিস্তারিত খুলবে`
+                        : `${allStoreProducts.length} products total · Tap photo or title for full details`}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setProductPickerOpen(false)}
-                  aria-label="বন্ধ করুন"
+                  aria-label={isBn ? 'বন্ধ করুন' : 'Close'}
                   className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -1281,14 +1478,14 @@ export function LandingPagesView({
                     type="text"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="প্রোডাক্টের নাম বা ক্যাটাগরি লিখে খুঁজুন..."
+                    placeholder={isBn ? 'আপনার প্রোডাক্ট খুঁজুন...' : 'Search your products...'}
                     className="w-full min-h-[42px] pl-10 pr-9 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-600"
                   />
                   {productSearch && (
                     <button
                       type="button"
                       onClick={() => setProductSearch('')}
-                      aria-label="সার্চ মুছুন"
+                      aria-label={isBn ? 'সার্চ মুছুন' : 'Clear search'}
                       className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 absolute right-2 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1302,7 +1499,10 @@ export function LandingPagesView({
                 {loadingPickerProducts && allStoreProducts.length === 0 ? (
                   <div className="space-y-2.5">
                     {[1, 2, 3, 4].map((i) => (
-                      <div key={i} className="h-[68px] bg-white border border-slate-200 rounded-xl animate-pulse" />
+                      <div
+                        key={i}
+                        className="h-[68px] bg-white border border-slate-200 rounded-xl animate-pulse"
+                      />
                     ))}
                   </div>
                 ) : filteredPickerProducts.length === 0 ? (
@@ -1312,13 +1512,21 @@ export function LandingPagesView({
                     </div>
                     <p className="text-sm font-semibold text-slate-800">
                       {allStoreProducts.length === 0
-                        ? 'আপনার দোকানে এখনো কোনো প্রোডাক্ট যোগ করা হয়নি'
-                        : 'খুঁজে পাওয়া যায়নি'}
+                        ? isBn
+                          ? 'আপনার দোকানে এখনো কোনো প্রোডাক্ট যোগ করা হয়নি'
+                          : 'No products added to your store yet'
+                        : isBn
+                          ? 'খুঁজে পাওয়া যায়নি'
+                          : 'No products found'}
                     </p>
                     <p className="text-xs text-slate-500">
                       {allStoreProducts.length === 0
-                        ? 'প্রথমে Products মেনু থেকে প্রোডাক্ট যোগ করুন।'
-                        : 'অন্য নাম লিখে আবার চেষ্টা করুন।'}
+                        ? isBn
+                          ? 'প্রথমে প্রোডাক্ট মেনু থেকে প্রোডাক্ট যোগ করুন।'
+                          : 'Add products first from the Products tab.'
+                        : isBn
+                          ? 'অন্য নাম লিখে আবার চেষ্টা করুন।'
+                          : 'Try searching with a different product name.'}
                     </p>
                   </div>
                 ) : (
@@ -1374,7 +1582,7 @@ export function LandingPagesView({
                                 {formatTaka(prod.selling_price, lang)}
                               </span>
                               <span className="text-[11px] font-medium text-teal-700 group-hover:text-teal-800">
-                                বিস্তারিত দেখুন ↗
+                                {isBn ? 'বিস্তারিত দেখুন ↗' : 'View Product Details ↗'}
                               </span>
                             </div>
                           </div>
@@ -1385,7 +1593,9 @@ export function LandingPagesView({
                           type="button"
                           role="radio"
                           aria-checked={isSelected}
-                          aria-label={`${prod.title} বাছাই করুন`}
+                          aria-label={
+                            isBn ? `${prod.title} বাছাই করুন` : `Select ${prod.title}`
+                          }
                           onClick={() => handleSelectProductFromPicker(prod)}
                           className="min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 rounded-full hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
                         >
@@ -1427,13 +1637,13 @@ export function LandingPagesView({
                   <button
                     type="button"
                     onClick={() => setOfflinePreviewProduct(null)}
-                    aria-label="পেছনে যান"
+                    aria-label={isBn ? 'পেছনে যান' : 'Go back'}
                     className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <p className="text-sm font-bold text-slate-900 truncate">
-                    প্রোডাক্ট প্রিভিউ (Offline Preview)
+                    {isBn ? 'প্রোডাক্ট প্রিভিউ' : 'Product Preview (Offline)'}
                   </p>
                 </div>
                 <button
@@ -1475,7 +1685,9 @@ export function LandingPagesView({
                   </p>
                   {offlinePreviewProduct.category && (
                     <p className="text-xs text-slate-500 mt-1">
-                      ক্যাটাগরি: {offlinePreviewProduct.category} · স্টক: {offlinePreviewProduct.stock}
+                      {isBn
+                        ? `ক্যাটাগরি: ${offlinePreviewProduct.category} · স্টক: ${offlinePreviewProduct.stock}`
+                        : `Category: ${offlinePreviewProduct.category} · Stock: ${offlinePreviewProduct.stock}`}
                     </p>
                   )}
                 </div>
@@ -1493,7 +1705,7 @@ export function LandingPagesView({
                   style={{ backgroundColor: brandColor, color: brandContrast }}
                   className="flex-1 min-h-[42px] px-4 text-sm font-semibold rounded-xl cursor-pointer"
                 >
-                  এই প্রোডাক্টটি বাছাই করুন
+                  {isBn ? 'এই প্রোডাক্টটি বাছাই করুন' : 'Select This Product'}
                 </button>
               </div>
             </div>
@@ -1514,10 +1726,12 @@ export function LandingPagesView({
             <span className="w-9 h-9 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center">
               <LayoutTemplate className="w-5 h-5" />
             </span>
-            <span>প্রোডাক্ট ল্যান্ডিং পেজ (Landing Page Builder)</span>
+            <span>{isBn ? 'প্রোডাক্ট ল্যান্ডিং পেজ' : 'Product Landing Pages'}</span>
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            ফেসবুক অ্যাড ও দ্রুত অর্ডারের জন্য এক-পেজ প্রোডাক্ট অফার পেজ তৈরি ও শেয়ার করুন।
+            {isBn
+              ? 'ফেসবুক অ্যাড ও দ্রুত অর্ডারের জন্য সহজ এক-পেজ অফার পেজ তৈরি ও শেয়ার করুন।'
+              : 'Create simple one-page offer pages to boost sales from social ads and links.'}
           </p>
         </div>
 
@@ -1528,7 +1742,7 @@ export function LandingPagesView({
           className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl hover:brightness-95 active:scale-[0.97] transition-all shrink-0 cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
-          <span>নতুন ল্যান্ডিং পেজ</span>
+          <span>{isBn ? 'নতুন ল্যান্ডিং পেজ' : 'Create Landing Page'}</span>
         </button>
       </div>
 
@@ -1566,9 +1780,13 @@ export function LandingPagesView({
           <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
             <LayoutTemplate className="w-6 h-6" />
           </div>
-          <p className="text-base font-semibold text-slate-900">ল্যান্ডিং পেজ বিল্ডার প্রস্তুত</p>
+          <p className="text-base font-semibold text-slate-900">
+            {isBn ? 'ল্যান্ডিং পেজ বিল্ডার প্রস্তুত' : 'Landing Page Builder Ready'}
+          </p>
           <p className="text-sm text-slate-500 max-w-md mx-auto">
-            আপনার প্রথম প্রোডাক্ট ল্যান্ডিং পেজ তৈরি করতে নিচের বাটনে ক্লিক করুন।
+            {isBn
+              ? 'আপনার প্রথম প্রোডাক্ট ল্যান্ডিং পেজ তৈরি করতে নিচের বাটনে ক্লিক করুন।'
+              : 'Click below to create your first product landing page.'}
           </p>
           <button
             type="button"
@@ -1577,7 +1795,7 @@ export function LandingPagesView({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-4 text-xs font-semibold rounded-xl cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>প্রথম পেজ তৈরি করুন</span>
+            <span>{isBn ? 'প্রথম পেজ তৈরি করুন' : 'Create First Page'}</span>
           </button>
         </div>
       ) : landingPages.length === 0 ? (
@@ -1585,9 +1803,13 @@ export function LandingPagesView({
           <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
             <LayoutTemplate className="w-6 h-6" />
           </div>
-          <p className="text-base font-semibold text-slate-900">এখনো কোনো ল্যান্ডিং পেজ নেই</p>
+          <p className="text-base font-semibold text-slate-900">
+            {isBn ? 'এখনো কোনো ল্যান্ডিং পেজ নেই' : 'No landing pages yet'}
+          </p>
           <p className="text-sm text-slate-500 max-w-md mx-auto">
-            ক্রেতাদের জন্য আকর্ষণীয় শিরোনাম, কম্বো প্যাকেজ অফার ও টাইমারসহ এক-পেজ সেলস পেজ তৈরি করুন।
+            {isBn
+              ? 'পণ্যের বিশেষত্ব, কম্বো প্যাকেজ ও অফার টাইমারসহ সুন্দর সেলস পেজ তৈরি করুন।'
+              : 'Build an offer page with key benefits, combo packages, and a countdown timer.'}
           </p>
           <button
             type="button"
@@ -1596,7 +1818,7 @@ export function LandingPagesView({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-4 text-xs font-semibold rounded-xl cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>নতুন ল্যান্ডিং পেজ তৈরি করুন</span>
+            <span>{isBn ? 'নতুন ল্যান্ডিং পেজ তৈরি করুন' : 'Create First Page'}</span>
           </button>
         </div>
       ) : (
@@ -1633,13 +1855,21 @@ export function LandingPagesView({
                             : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}
                       >
-                        {page.is_active ? 'চালু (Active)' : 'বন্ধ (Draft)'}
+                        {page.is_active
+                          ? isBn
+                            ? 'চালু আছে'
+                            : 'Active'
+                          : isBn
+                            ? 'বন্ধ আছে'
+                            : 'Draft'}
                       </span>
                     </div>
 
                     {linkedProd && (
                       <p className="text-xs text-slate-600 truncate">
-                        <span className="font-medium text-slate-500">প্রোডাক্ট: </span>
+                        <span className="font-medium text-slate-500">
+                          {isBn ? 'প্রোডাক্ট: ' : 'Product: '}
+                        </span>
                         <span className="font-semibold text-slate-800">{linkedProd.title}</span>
                         {' · '}
                         <span className="font-mono">{formatTaka(linkedProd.selling_price, lang)}</span>
@@ -1648,7 +1878,8 @@ export function LandingPagesView({
 
                     <p className="text-[11px] font-mono text-slate-400 truncate">{liveUrl}</p>
                     <p className="text-[11px] text-slate-400 tabular-nums">
-                      {formatDateTime(page.created_at, lang)} · {page.packages.length}টি প্যাকেজ
+                      {formatDateTime(page.created_at, lang)} · {page.packages.length}{' '}
+                      {isBn ? 'টি প্যাকেজ' : 'packages'}
                     </p>
                   </div>
                 </div>
@@ -1660,7 +1891,15 @@ export function LandingPagesView({
                     role="switch"
                     aria-checked={page.is_active}
                     disabled={togglingId === page.id}
-                    aria-label={page.is_active ? 'বন্ধ করুন' : 'চালু করুন'}
+                    aria-label={
+                      page.is_active
+                        ? isBn
+                          ? 'বন্ধ করুন'
+                          : 'Set Draft'
+                        : isBn
+                          ? 'চালু করুন'
+                          : 'Set Active'
+                    }
                     onClick={() => handleToggleActive(page)}
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
                       page.is_active ? 'bg-emerald-600' : 'bg-slate-200'
@@ -1681,12 +1920,14 @@ export function LandingPagesView({
                     {isCopied ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-emerald-700">কপি হয়েছে!</span>
+                        <span className="text-emerald-700">
+                          {isBn ? 'কপি হয়েছে!' : 'Copied!'}
+                        </span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>লিংক কপি</span>
+                        <span>{isBn ? 'লিংক কপি' : 'Copy Link'}</span>
                       </>
                     )}
                   </button>
@@ -1698,7 +1939,7 @@ export function LandingPagesView({
                     className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>প্রিভিউ</span>
+                    <span>{isBn ? 'প্রিভিউ' : 'Preview'}</span>
                   </a>
 
                   <button
@@ -1707,13 +1948,13 @@ export function LandingPagesView({
                     className="inline-flex items-center gap-1 min-h-[36px] px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    <span>এডিট</span>
+                    <span>{isBn ? 'এডিট' : 'Edit'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(page)}
-                    aria-label="মুছুন"
+                    aria-label={isBn ? 'মুছুন' : 'Delete'}
                     className="min-w-[36px] min-h-[36px] rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center justify-center cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1727,10 +1968,14 @@ export function LandingPagesView({
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="ল্যান্ডিং পেজ মুছে ফেলবেন?"
-        message={`আপনি কি নিশ্চিতভাবে "${deleteTarget?.title}" ল্যান্ডিং পেজটি স্থায়ীভাবে মুছে ফেলতে চান?`}
-        confirmLabel="মুছে ফেলুন"
-        cancelLabel="বাতিল"
+        title={isBn ? 'ল্যান্ডিং পেজ মুছে ফেলবেন?' : 'Delete Landing Page?'}
+        message={
+          isBn
+            ? `আপনি কি নিশ্চিতভাবে "${deleteTarget?.title}" ল্যান্ডিং পেজটি স্থায়ীভাবে মুছে ফেলতে চান?`
+            : `Are you sure you want to permanently delete "${deleteTarget?.title}"?`
+        }
+        confirmLabel={isBn ? 'মুছে ফেলুন' : 'Delete'}
+        cancelLabel={isBn ? 'বাতিল' : 'Cancel'}
         loading={deleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
@@ -1739,53 +1984,67 @@ export function LandingPagesView({
   );
 }
 
-function buildDefaultFaqs(): LandingPageFaq[] {
+function buildDefaultFaqs(lang: Language): LandingPageFaq[] {
+  if (lang === 'bn') {
+    return [
+      {
+        id: makeUid('faq'),
+        question: 'ডেলিভারি পেতে কত দিন সময় লাগবে?',
+        answer: 'অর্ডার কনফার্ম করার পর সারা বাংলাদেশে দ্রুত কুরিয়ারের মাধ্যমে ডেলিভারি করা হয়।',
+      },
+      {
+        id: makeUid('faq'),
+        question: 'আগে থেকে কি কোনো টাকা দিতে হবে?',
+        answer: 'না, পণ্য হাতে পেয়ে চেক করে সম্পূর্ণ টাকা ডেলিভারিম্যানের কাছে দিতে পারবেন।',
+      },
+    ];
+  }
   return [
     {
       id: makeUid('faq'),
-      question: 'ডেলিভারি পেতে কত দিন সময় লাগবে?',
-      answer: 'অর্ডার কনফার্ম করার পর সারা বাংলাদেশে দ্রুত কুরিয়ারের মাধ্যমে ডেলিভারি করা হয়।',
+      question: 'Do I need to pay in advance?',
+      answer: 'No, Cash on Delivery is available across Bangladesh — pay when your parcel arrives.',
     },
     {
       id: makeUid('faq'),
-      question: 'আগে থেকে কি কোনো টাকা দিতে হবে?',
-      answer: 'না, পণ্য হাতে পেয়ে চেক করে সম্পূর্ণ টাকা ডেলিভারিম্যানের কাছে দিতে পারবেন।',
+      question: 'How long will delivery take?',
+      answer: 'Orders are dispatched quickly via courier right after confirmation.',
     },
   ];
 }
 
-function buildStarterForm(store: StoreRecord): BuilderFormState {
+function buildStarterForm(store: StoreRecord, lang: Language): BuilderFormState {
+  const isBn = lang === 'bn';
   return {
     product_id: '',
     title: '',
     slug: '',
     headline: '',
-    subheadline:
-      'স্টক শেষ হওয়ার আগেই আপনার পছন্দের প্যাকেজটি অর্ডার করুন — ক্যাশ অন ডেলিভারি সুবিধা।',
+    subheadline: isBn ? DEFAULT_SUBHEADLINE_BN : DEFAULT_SUBHEADLINE_EN,
     hero_image: '',
     video_url: '',
     accent_color: store.primary_color || '#0F766E',
-    cta_text: 'অর্ডার করতে চাই',
+    cta_text: isBn ? DEFAULT_CTA_BN : DEFAULT_CTA_EN,
     show_countdown: true,
     countdown_minutes: '30',
-    benefits: [...DEFAULT_STARTER_BENEFITS],
+    benefits: isBn ? [...DEFAULT_STARTER_BENEFITS_BN] : [...DEFAULT_STARTER_BENEFITS_EN],
     packages: [
       {
         id: makeUid('pkg'),
-        name: '১ পিস রেগুলার প্যাক',
+        name: isBn ? '১ পিস রেগুলার প্যাক' : '1 Piece Regular Pack',
         quantity: 1,
         price: 0,
-        badge: 'Most Popular',
+        badge: isBn ? 'সেরা অফার' : 'Most Popular',
       },
       {
         id: makeUid('pkg'),
-        name: '২ পিস কম্বো অফার',
+        name: isBn ? '২ পিস কম্বো অফার' : '2 Pieces Combo Offer',
         quantity: 2,
         price: 0,
-        badge: 'Free Delivery',
+        badge: isBn ? 'ফ্রি ডেলিভারি' : 'Free Delivery',
       },
     ],
-    faqs: buildDefaultFaqs(),
+    faqs: buildDefaultFaqs(lang),
     fb_pixel_id: store.payment_config?.marketing?.fb_pixel_id || '',
     is_active: true,
   };
