@@ -14,7 +14,9 @@ import {
   Lock,
   MapPin,
   MessageSquare,
+  Minus,
   Phone,
+  Plus,
   Printer,
   RotateCcw,
   Search,
@@ -25,6 +27,8 @@ import {
   Store,
   Trash2,
   Truck,
+  User,
+  Wallet,
   X,
   XCircle,
   ZoomIn,
@@ -40,6 +44,8 @@ import {
 } from '../lib/i18n';
 import { formatStoreSubdomain } from '../lib/storeUrl';
 import {
+  createStoreOrder,
+  decrementStoreProductsStock,
   deleteStoreOrder,
   formatSupabaseError,
   insertAutomatedSellerOrderMessage,
@@ -47,11 +53,13 @@ import {
   saveSellerReviewReply,
   updateOrderStatus,
   updateReturnRequestStatus,
+  upsertStoreCustomerFromOrder,
 } from '../lib/supabase';
 import {
   CourierProviderId,
   getPrimaryProductImage,
   getProductImages,
+  getStorefrontSettings,
   Language,
   normalizeCourierConfig,
   OrderItem,
@@ -78,6 +86,8 @@ interface OrdersViewProps {
   returnRequestsTableMissing?: boolean;
   loading: boolean;
   onOrdersChange: (next: OrderRecord[]) => void;
+  onProductsChange?: (next: ProductRecord[]) => void;
+  onManualOrderCreated?: (order: OrderRecord) => void;
   onReviewsChange?: (next: ReviewRecord[]) => void;
   onReturnRequestsChange?: (next: ReturnRequestRecord[]) => void;
 }
@@ -169,6 +179,8 @@ export function OrdersView({
   returnRequestsTableMissing = false,
   loading,
   onOrdersChange,
+  onProductsChange,
+  onManualOrderCreated,
   onReviewsChange,
   onReturnRequestsChange,
 }: OrdersViewProps) {
@@ -210,6 +222,26 @@ export function OrdersView({
   const [returnSellerNotes, setReturnSellerNotes] = useState<Record<string, string>>({});
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
 
+  // Manual / Walk-in / Phone Order (POS & Offline Sales) modal state
+  type ManualOrderSource = 'walk_in' | 'phone_inbox' | 'relative_special';
+  type ManualPaymentMethod = 'Cash' | 'bKash' | 'Nagad' | 'Due / Unpaid';
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manualOrderSource, setManualOrderSource] = useState<ManualOrderSource>('walk_in');
+  const [manualProductSearch, setManualProductSearch] = useState('');
+  const [manualCartQty, setManualCartQty] = useState<Record<string, number>>({});
+  const [manualCustomerName, setManualCustomerName] = useState('');
+  const [manualCustomerPhone, setManualCustomerPhone] = useState('');
+  const [manualAddress, setManualAddress] = useState('');
+  const [manualDeliveryKey, setManualDeliveryKey] = useState<string>('pickup');
+  const [manualDeliveryFeeInput, setManualDeliveryFeeInput] = useState<string>('0');
+  const [manualDiscountInput, setManualDiscountInput] = useState<string>('0');
+  const [manualPaymentMethod, setManualPaymentMethod] = useState<ManualPaymentMethod>('Cash');
+  const [manualInitialStatus, setManualInitialStatus] = useState<'delivered' | 'confirmed'>(
+    'delivered'
+  );
+  const [manualSaving, setManualSaving] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+
   useEffect(() => {
     setInvoiceLogoFailed(false);
   }, [store?.logo_url, invoiceOrder?.id]);
@@ -235,6 +267,7 @@ export function OrdersView({
   useBackLayer(Boolean(courierOrder), () => setCourierOrder(null));
   useBackLayer(Boolean(lightboxPhoto), () => setLightboxPhoto(null));
   useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+  useBackLayer(manualModalOpen, () => setManualModalOpen(false));
 
   const courierConfig = useMemo(
     () => normalizeCourierConfig(store?.courier_config ?? store?.payment_config?.courier_config),
@@ -685,6 +718,311 @@ export function OrdersView({
     });
   };
 
+  const storefrontDeliveryConfig = useMemo(
+    () =>
+      store
+        ? getStorefrontSettings(store)
+        : {
+            delivery_inside_dhaka: 60,
+            delivery_outside_dhaka: 120,
+            custom_delivery_areas: [] as Array<{ area: string; charge: number }>,
+          },
+    [store]
+  );
+
+  const manualDeliveryOptions = useMemo(() => {
+    const insideFee = Math.max(0, Number(storefrontDeliveryConfig.delivery_inside_dhaka ?? 60));
+    const outsideFee = Math.max(0, Number(storefrontDeliveryConfig.delivery_outside_dhaka ?? 120));
+    const customAreas = Array.isArray(storefrontDeliveryConfig.custom_delivery_areas)
+      ? storefrontDeliveryConfig.custom_delivery_areas
+      : [];
+
+    const options: Array<{
+      key: string;
+      labelEn: string;
+      labelBn: string;
+      charge: number;
+      areaName: string;
+    }> = [
+      {
+        key: 'pickup',
+        labelEn: 'In-Shop Pickup',
+        labelBn: 'দোকান থেকে পিকআপ',
+        charge: 0,
+        areaName: 'In-Shop Pickup',
+      },
+      {
+        key: 'inside_dhaka',
+        labelEn: 'Inside Dhaka',
+        labelBn: 'ঢাকার ভেতরে',
+        charge: insideFee,
+        areaName: 'Dhaka',
+      },
+      {
+        key: 'outside_dhaka',
+        labelEn: 'Outside Dhaka',
+        labelBn: 'ঢাকার বাইরে',
+        charge: outsideFee,
+        areaName: 'Outside Dhaka',
+      },
+      ...customAreas.map((item, idx) => ({
+        key: `custom:${idx}:${item.area}`,
+        labelEn: item.area,
+        labelBn: item.area,
+        charge: Math.max(0, Number(item.charge || 0)),
+        areaName: item.area,
+      })),
+    ];
+
+    return options;
+  }, [storefrontDeliveryConfig]);
+
+  const manualFilteredProducts = useMemo(() => {
+    const q = manualProductSearch.trim().toLowerCase();
+    const list = products.slice().sort((a, b) => {
+      const aQty = manualCartQty[a.id] || 0;
+      const bQty = manualCartQty[b.id] || 0;
+      if (aQty > 0 && bQty === 0) return -1;
+      if (bQty > 0 && aQty === 0) return 1;
+      return a.title.localeCompare(b.title);
+    });
+    if (!q) return list;
+    return list.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q)
+    );
+  }, [products, manualProductSearch, manualCartQty]);
+
+  const manualSelectedLines = useMemo(() => {
+    const lines: Array<{ product: ProductRecord; quantity: number; unitPrice: number; unitCost: number }> =
+      [];
+    for (const p of products) {
+      const qty = Math.max(0, Math.floor(manualCartQty[p.id] || 0));
+      if (qty <= 0) continue;
+      const unitPrice = Number(p.selling_price ?? p.price ?? 0);
+      const unitCost = Number(
+        p.cost_price ?? p.buying_price ?? p.purchase_price ?? p.cost ?? 0
+      );
+      lines.push({
+        product: p,
+        quantity: qty,
+        unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+        unitCost: Number.isFinite(unitCost) ? unitCost : 0,
+      });
+    }
+    return lines;
+  }, [products, manualCartQty]);
+
+  const manualTotals = useMemo(() => {
+    const subtotal = manualSelectedLines.reduce(
+      (sum, line) => sum + line.unitPrice * line.quantity,
+      0
+    );
+    const totalBuyingCost = manualSelectedLines.reduce(
+      (sum, line) => sum + line.unitCost * line.quantity,
+      0
+    );
+    const totalUnits = manualSelectedLines.reduce((sum, line) => sum + line.quantity, 0);
+    const discount = Math.max(0, Number(manualDiscountInput || 0) || 0);
+    const deliveryFee = Math.max(0, Number(manualDeliveryFeeInput || 0) || 0);
+    const grandTotal = Math.max(0, subtotal - discount + deliveryFee);
+    const netProfit = subtotal - totalBuyingCost - discount;
+    return {
+      subtotal,
+      totalBuyingCost,
+      totalUnits,
+      discount,
+      deliveryFee,
+      grandTotal,
+      netProfit,
+    };
+  }, [manualSelectedLines, manualDiscountInput, manualDeliveryFeeInput]);
+
+  const openManualOrderModal = () => {
+    setManualOrderSource('walk_in');
+    setManualProductSearch('');
+    setManualCartQty({});
+    setManualCustomerName('');
+    setManualCustomerPhone('');
+    setManualAddress('');
+    setManualDeliveryKey('pickup');
+    setManualDeliveryFeeInput('0');
+    setManualDiscountInput('0');
+    setManualPaymentMethod('Cash');
+    setManualInitialStatus('delivered');
+    setManualError(null);
+    setManualModalOpen(true);
+  };
+
+  const handleManualSourceSelect = (nextSource: ManualOrderSource) => {
+    setManualOrderSource(nextSource);
+    setManualError(null);
+    if (nextSource === 'phone_inbox') {
+      const insideOpt = manualDeliveryOptions.find((o) => o.key === 'inside_dhaka');
+      setManualDeliveryKey('inside_dhaka');
+      setManualDeliveryFeeInput(String(insideOpt?.charge ?? 60));
+      setManualInitialStatus('confirmed');
+    } else {
+      setManualDeliveryKey('pickup');
+      setManualDeliveryFeeInput('0');
+      setManualInitialStatus('delivered');
+    }
+  };
+
+  const handleManualDeliverySelect = (key: string) => {
+    setManualDeliveryKey(key);
+    setManualError(null);
+    const opt = manualDeliveryOptions.find((o) => o.key === key);
+    if (opt) {
+      setManualDeliveryFeeInput(String(opt.charge));
+    }
+  };
+
+  const adjustManualQty = (product: ProductRecord, delta: number) => {
+    const maxStock = Math.max(0, Math.floor(Number(product.stock ?? 0)));
+    setManualCartQty((prev) => {
+      const current = prev[product.id] || 0;
+      const next = Math.max(0, Math.min(maxStock, current + delta));
+      if (next === 0) {
+        if (!(product.id in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[product.id];
+        return copy;
+      }
+      return { ...prev, [product.id]: next };
+    });
+    setManualError(null);
+  };
+
+  const generateManualOrderCode = (isPickup: boolean): string => {
+    const prefix = isPickup ? 'POS' : 'ORD';
+    const existingCodes = new Set(
+      orders.map((o) => String(o.order_number || o.order_code || '').toUpperCase())
+    );
+    for (let i = 0; i < 20; i++) {
+      const num = 1000 + Math.floor(Math.random() * 9000);
+      const candidate = `${prefix}-${num}`;
+      if (!existingCodes.has(candidate)) return candidate;
+    }
+    return `${prefix}-${Date.now().toString().slice(-5)}`;
+  };
+
+  const handleCreateManualOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (manualSaving) return;
+
+    if (manualSelectedLines.length === 0) {
+      setManualError(
+        lang === 'bn'
+          ? 'অর্ডার তৈরি করতে অন্তত ১টি প্রোডাক্ট বাছাই করুন।'
+          : 'Select at least one product to create the order.'
+      );
+      return;
+    }
+
+    const isPickup = manualDeliveryKey === 'pickup';
+    const cleanPhone = manualCustomerPhone.trim();
+    if (!isPickup && !cleanPhone) {
+      setManualError(
+        lang === 'bn'
+          ? 'ডেলিভারি অর্ডারের জন্য কাস্টমারের মোবাইল নম্বর দিন।'
+          : 'Customer phone number is required for delivery orders.'
+      );
+      return;
+    }
+
+    const selectedArea = manualDeliveryOptions.find((o) => o.key === manualDeliveryKey);
+    const cleanName =
+      manualCustomerName.trim() ||
+      (lang === 'bn' ? 'দোকানের ক্রেতা' : 'Walk-in Customer');
+    const cleanAddress =
+      manualAddress.trim() ||
+      (isPickup
+        ? lang === 'bn'
+          ? 'দোকান থেকে সরাসরি ক্রয় (Walk-in)'
+          : 'In-Shop Walk-in Pickup'
+        : '');
+
+    const orderItems: OrderItem[] = manualSelectedLines.map(({ product, quantity, unitPrice }) => {
+      const thumb = getPrimaryProductImage(product) || null;
+      return {
+        product_id: product.id,
+        title: product.title,
+        thumbnail_url: thumb,
+        image: thumb,
+        image_url: thumb,
+        quantity,
+        price: unitPrice,
+      };
+    });
+
+    const orderCode = generateManualOrderCode(isPickup);
+    const divisionLabel = isPickup
+      ? 'In-Shop Pickup'
+      : selectedArea?.key === 'inside_dhaka'
+        ? 'Dhaka'
+        : selectedArea?.areaName || 'Bangladesh';
+    const districtLabel = isPickup ? '' : selectedArea?.areaName || '';
+
+    setManualSaving(true);
+    setManualError(null);
+
+    try {
+      const createdOrder = await createStoreOrder(storeId, {
+        order_code: orderCode,
+        order_number: orderCode,
+        customer_name: cleanName,
+        customer_phone: cleanPhone,
+        division: divisionLabel,
+        district: districtLabel,
+        upazila: '',
+        address_detail: cleanAddress,
+        delivery_address: [cleanAddress, districtLabel].filter(Boolean).join(', ') || cleanAddress,
+        items: orderItems,
+        subtotal: manualTotals.subtotal,
+        delivery_charge: manualTotals.deliveryFee,
+        discount_amount: manualTotals.discount,
+        grand_total: manualTotals.grandTotal,
+        total_amount: manualTotals.grandTotal,
+        payment_method: manualPaymentMethod,
+        status: manualInitialStatus,
+        order_source: manualOrderSource,
+      });
+
+      const updatedProducts = await decrementStoreProductsStock(
+        storeId,
+        manualSelectedLines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+        products
+      );
+      onProductsChange?.(updatedProducts);
+
+      if (cleanPhone) {
+        void upsertStoreCustomerFromOrder(storeId, {
+          full_name: cleanName,
+          phone: cleanPhone,
+          address: cleanAddress || null,
+          district: districtLabel || null,
+        });
+      }
+
+      onManualOrderCreated?.(createdOrder);
+      onOrdersChange([createdOrder, ...orders]);
+      setManualModalOpen(false);
+      setSectionTab('orders');
+      setBannerMsg(
+        lang === 'bn'
+          ? `অর্ডার #${createdOrder.order_number || orderCode} সফলভাবে তৈরি হয়েছে এবং স্টক আপডেট করা হয়েছে।`
+          : `Manual order #${createdOrder.order_number || orderCode} created and stock updated.`
+      );
+    } catch (err) {
+      setManualError(formatSupabaseError(err, lang));
+    } finally {
+      setManualSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -703,39 +1041,63 @@ export function OrdersView({
           </p>
         </div>
 
-        {/* Orders vs Return Requests Top Switcher + Date Filter */}
+        {/* Orders vs Return Requests Top Switcher + Square "+" Button + Date Filter */}
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setSectionTab('orders')}
-              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                sectionTab === 'orders'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'অর্ডার' : 'Orders'}</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
-                {orders.length}
-              </span>
-            </button>
+          <div className="flex items-center gap-2 flex-nowrap">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setSectionTab('orders')}
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  sectionTab === 'orders'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'অর্ডার' : 'Orders'}</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                  {orders.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSectionTab('returns')}
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  sectionTab === 'returns'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return Requests'}</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                  {pendingReturnCount}
+                </span>
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={() => setSectionTab('returns')}
-              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                sectionTab === 'returns'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={openManualOrderModal}
+              title={
+                lang === 'bn'
+                  ? 'নতুন অফলাইন / দোকান অর্ডার'
+                  : 'Create Manual / Walk-in Order'
+              }
+              aria-label={
+                lang === 'bn'
+                  ? 'নতুন অফলাইন / দোকান অর্ডার'
+                  : 'Create Manual Order'
+              }
+              style={{
+                backgroundColor: store?.primary_color || '#F85606',
+                color: '#FFFFFF',
+              }}
+              className="w-11 h-11 rounded-xl shrink-0 flex items-center justify-center shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return Requests'}</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
-                {pendingReturnCount}
-              </span>
+              <Plus className="w-5 h-5 text-white stroke-[2.5]" />
             </button>
           </div>
 
@@ -2174,6 +2536,538 @@ export function OrdersView({
               onClick={(e) => e.stopPropagation()}
               className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl border border-white/10"
             />
+          </div>,
+          document.body
+        )}
+
+      {/* Create Manual / Walk-in / Phone Order Modal */}
+      {manualModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => !manualSaving && setManualModalOpen(false)}
+          >
+            <form
+              onSubmit={handleCreateManualOrder}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh]"
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-white shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    style={{
+                      backgroundColor: store?.primary_color || '#F85606',
+                      color: '#FFFFFF',
+                    }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
+                  >
+                    <Plus className="w-5 h-5 text-white stroke-[2.5]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-slate-900 truncate">
+                      {lang === 'bn' ? 'নতুন অফলাইন / দোকান অর্ডার' : 'Create Manual Order'}
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {lang === 'bn'
+                        ? 'দোকানে বিক্রি, ফোন অর্ডার বা পরিচিত ক্রেতার অর্ডার যোগ করুন'
+                        : 'Log walk-in shop sales, phone/inbox orders, or special customer orders'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !manualSaving && setManualModalOpen(false)}
+                  aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 bg-slate-50/50">
+                {manualError && (
+                  <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs font-medium flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{manualError}</span>
+                  </div>
+                )}
+
+                {/* 1. Order Type / Source Pills */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    {lang === 'bn' ? 'অর্ডারের ধরন' : 'Order Type / Source'}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        {
+                          key: 'walk_in',
+                          en: 'Walk-in Shop',
+                          bn: 'দোকানে বিক্রি',
+                          icon: Store,
+                        },
+                        {
+                          key: 'phone_inbox',
+                          en: 'Phone / Inbox',
+                          bn: 'ফোন অর্ডার',
+                          icon: Phone,
+                        },
+                        {
+                          key: 'relative_special',
+                          en: 'Relative / Special',
+                          bn: 'আত্মীয় / পরিচিত',
+                          icon: User,
+                        },
+                      ] as const
+                    ).map((src) => {
+                      const active = manualOrderSource === src.key;
+                      const Icon = src.icon;
+                      return (
+                        <button
+                          key={src.key}
+                          type="button"
+                          onClick={() => handleManualSourceSelect(src.key)}
+                          className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span>{lang === 'bn' ? src.bn : src.en}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Select Products from Store Inventory */}
+                <div className="space-y-2.5 bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <ShoppingBag className="w-3.5 h-3.5 text-slate-600" />
+                      <span>
+                        {lang === 'bn'
+                          ? 'স্টোর থেকে প্রোডাক্ট বাছাই করুন'
+                          : 'Select Products from Inventory'}
+                      </span>
+                    </label>
+                    <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
+                      {manualTotals.totalUnits > 0
+                        ? lang === 'bn'
+                          ? `${manualTotals.totalUnits}টি নির্বাচিত`
+                          : `${manualTotals.totalUnits} selected`
+                        : lang === 'bn'
+                          ? `মোট ${products.length}টি পণ্য`
+                          : `${products.length} in stock`}
+                    </span>
+                  </div>
+
+                  {/* Quick Product Search */}
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={manualProductSearch}
+                      onChange={(e) => setManualProductSearch(e.target.value)}
+                      placeholder={
+                        lang === 'bn' ? 'প্রোডাক্টের নাম বা SKU খুঁজুন...' : 'Search products by name or SKU...'
+                      }
+                      className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-slate-400"
+                    />
+                  </div>
+
+                  {/* Product List */}
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-xl bg-white">
+                    {manualFilteredProducts.length === 0 ? (
+                      <div className="py-6 px-4 text-center text-xs text-slate-500">
+                        {products.length === 0
+                          ? lang === 'bn'
+                            ? 'আপনার স্টোরে এখনো কোনো প্রোডাক্ট যোগ করা হয়নি।'
+                            : 'No products in your store yet.'
+                          : lang === 'bn'
+                            ? 'কোনো প্রোডাক্ট খুঁজে পাওয়া যায়নি।'
+                            : 'No matching products found.'}
+                      </div>
+                    ) : (
+                      manualFilteredProducts.map((product) => {
+                        const qty = manualCartQty[product.id] || 0;
+                        const stockNum = Math.max(0, Math.floor(Number(product.stock ?? 0)));
+                        const outOfStock = stockNum <= 0;
+                        const unitPrice = Number(product.selling_price ?? product.price ?? 0);
+
+                        return (
+                          <div
+                            key={product.id}
+                            className={`p-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                              qty > 0 ? 'bg-emerald-50/50' : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ResilientProductImage
+                                src={getPrimaryProductImage(product)}
+                                alt={product.title}
+                                className="w-11 h-11 rounded-lg border border-slate-200 shrink-0"
+                                iconClassName="w-4 h-4 text-slate-300"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-slate-900 truncate">
+                                  {product.title}
+                                </p>
+                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                  <span className="font-mono text-xs font-bold text-slate-800 tabular-nums">
+                                    {formatTaka(unitPrice, lang)}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${
+                                      outOfStock
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : stockNum <= 5
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    {outOfStock
+                                      ? lang === 'bn'
+                                        ? 'স্টক শেষ'
+                                        : 'Out of stock'
+                                      : lang === 'bn'
+                                        ? `স্টক: ${stockNum}`
+                                        : `Stock: ${stockNum}`}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Quantity Stepper */}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {qty > 0 ? (
+                                <div className="inline-flex items-center border border-slate-200 bg-white rounded-xl overflow-hidden shadow-2xs">
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustManualQty(product, -1)}
+                                    aria-label={lang === 'bn' ? 'পরিমাণ কমান' : 'Decrease quantity'}
+                                    className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="w-7 text-center font-mono text-xs font-bold text-slate-900 tabular-nums">
+                                    {qty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustManualQty(product, 1)}
+                                    disabled={qty >= stockNum}
+                                    aria-label={lang === 'bn' ? 'পরিমাণ বাড়ান' : 'Increase quantity'}
+                                    className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={outOfStock}
+                                  onClick={() => adjustManualQty(product, 1)}
+                                  className="min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-900 hover:text-white hover:border-slate-900 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>{lang === 'bn' ? 'যোগ' : 'Add'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Customer Details */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3 shadow-2xs">
+                  <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-slate-600" />
+                    <span>{lang === 'bn' ? 'কাস্টমারের তথ্য' : 'Customer Details'}</span>
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="manual-customer-name" className="block text-[11px] font-semibold text-slate-600">
+                        {lang === 'bn' ? 'কাস্টমারের নাম (ঐচ্ছিক)' : 'Customer Name (Optional)'}
+                      </label>
+                      <input
+                        id="manual-customer-name"
+                        type="text"
+                        value={manualCustomerName}
+                        onChange={(e) => setManualCustomerName(e.target.value)}
+                        placeholder={lang === 'bn' ? 'যেমন: দোকানের ক্রেতা / রাকিব' : 'Default: Walk-in Customer'}
+                        className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="manual-customer-phone" className="block text-[11px] font-semibold text-slate-600">
+                        {manualDeliveryKey === 'pickup'
+                          ? lang === 'bn'
+                            ? 'মোবাইল নম্বর (ঐচ্ছিক)'
+                            : 'Phone Number (Optional)'
+                          : lang === 'bn'
+                            ? 'মোবাইল নম্বর *'
+                            : 'Phone Number *'}
+                      </label>
+                      <input
+                        id="manual-customer-phone"
+                        type="tel"
+                        value={manualCustomerPhone}
+                        onChange={(e) => {
+                          setManualCustomerPhone(e.target.value);
+                          setManualError(null);
+                        }}
+                        placeholder="01XXXXXXXXX"
+                        className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="manual-customer-address" className="block text-[11px] font-semibold text-slate-600">
+                      {lang === 'bn' ? 'ডেলিভারি ঠিকানা (ঐচ্ছিক)' : 'Delivery Address (Optional)'}
+                    </label>
+                    <input
+                      id="manual-customer-address"
+                      type="text"
+                      value={manualAddress}
+                      onChange={(e) => setManualAddress(e.target.value)}
+                      placeholder={
+                        manualDeliveryKey === 'pickup'
+                          ? lang === 'bn'
+                            ? 'দোকান থেকে পিকআপ (খালি রাখতে পারেন)'
+                            : 'In-shop pickup (leave blank if walk-in)'
+                          : lang === 'bn'
+                            ? 'বাসা, রোড, এলাকা লিখুন...'
+                            : 'House, road, area...'
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                    />
+                  </div>
+                </div>
+
+                {/* 4. Delivery Area, Delivery Fee & Discount */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3 shadow-2xs">
+                  <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-600" />
+                    <span>{lang === 'bn' ? 'ডেলিভারি ও ছাড়' : 'Delivery & Discount'}</span>
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {manualDeliveryOptions.map((opt) => {
+                      const active = manualDeliveryKey === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleManualDeliverySelect(opt.key)}
+                          className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {lang === 'bn' ? opt.labelBn : opt.labelEn} (৳{opt.charge})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <label htmlFor="manual-delivery-fee" className="block text-[11px] font-semibold text-slate-600">
+                        {lang === 'bn' ? 'ডেলিভারি চার্জ (৳)' : 'Delivery Fee (৳)'}
+                      </label>
+                      <input
+                        id="manual-delivery-fee"
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={manualDeliveryFeeInput}
+                        onChange={(e) => setManualDeliveryFeeInput(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-2 text-xs font-mono font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="manual-discount" className="block text-[11px] font-semibold text-slate-600">
+                        {lang === 'bn' ? 'ছাড় (৳)' : 'Discount (৳)'}
+                      </label>
+                      <input
+                        id="manual-discount"
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={manualDiscountInput}
+                        onChange={(e) => setManualDiscountInput(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-2 text-xs font-mono font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5. Payment Method & Initial Status */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3.5 shadow-2xs">
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Wallet className="w-3.5 h-3.5 text-slate-600" />
+                      <span>{lang === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}</span>
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {(
+                        [
+                          { value: 'Cash', en: 'Cash', bn: 'ক্যাশ (নগদ)' },
+                          { value: 'bKash', en: 'bKash', bn: 'বিকাশ' },
+                          { value: 'Nagad', en: 'Nagad', bn: 'নগদ (Nagad)' },
+                          { value: 'Due / Unpaid', en: 'Due / Unpaid', bn: 'বাকি (Due)' },
+                        ] as const
+                      ).map((pm) => {
+                        const active = manualPaymentMethod === pm.value;
+                        return (
+                          <button
+                            key={pm.value}
+                            type="button"
+                            onClick={() => setManualPaymentMethod(pm.value)}
+                            className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                              active
+                                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {lang === 'bn' ? pm.bn : pm.en}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1 border-t border-slate-100">
+                    <p className="text-xs font-bold text-slate-800">
+                      {lang === 'bn' ? 'অর্ডারের প্রাথমিক স্ট্যাটাস' : 'Initial Order Status'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setManualInitialStatus('delivered')}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          manualInitialStatus === 'delivered'
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'ডেলিভার্ড (সম্পন্ন)' : 'Delivered'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setManualInitialStatus('confirmed')}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          manualInitialStatus === 'confirmed'
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'কনফার্মড' : 'Confirmed'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 6. Live Summary & Estimated Net Profit Preview */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>{lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {formatTaka(manualTotals.subtotal, lang)}
+                    </span>
+                  </div>
+                  {manualTotals.discount > 0 && (
+                    <div className="flex items-center justify-between text-xs text-rose-600">
+                      <span>{lang === 'bn' ? 'ছাড়' : 'Discount'}</span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        -{formatTaka(manualTotals.discount, lang)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>{lang === 'bn' ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      +{formatTaka(manualTotals.deliveryFee, lang)}
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-900">
+                      {lang === 'bn' ? 'সর্বমোট বিল' : 'Grand Total'}
+                    </span>
+                    <span className="font-mono text-lg font-extrabold text-slate-900 tabular-nums">
+                      {formatTaka(manualTotals.grandTotal, lang)}
+                    </span>
+                  </div>
+                  <div
+                    className={`mt-1 px-3 py-2 rounded-xl border flex items-center justify-between text-xs font-semibold ${
+                      manualTotals.netProfit >= 0
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'bn' ? 'সম্ভাব্য নিট লাভ (আপনার হিসাব)' : 'Estimated Net Profit'}
+                      </span>
+                    </span>
+                    <span className="font-mono text-sm font-bold tabular-nums">
+                      {manualTotals.netProfit < 0 ? '-' : ''}
+                      {formatTaka(Math.abs(manualTotals.netProfit), lang)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sticky Footer */}
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={manualSaving}
+                  onClick={() => setManualModalOpen(false)}
+                  className="min-h-[42px] px-4 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50 cursor-pointer"
+                >
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={manualSaving || manualSelectedLines.length === 0}
+                  style={{
+                    backgroundColor: store?.primary_color || '#F85606',
+                    color: '#FFFFFF',
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 text-xs font-bold rounded-xl shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none cursor-pointer transition-all"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    {manualSaving
+                      ? lang === 'bn'
+                        ? 'অর্ডার সেভ হচ্ছে...'
+                        : 'Saving Order...'
+                      : lang === 'bn'
+                        ? `অর্ডার নিশ্চিত করুন (${formatTaka(manualTotals.grandTotal, lang)})`
+                        : `Confirm Order (${formatTaka(manualTotals.grandTotal, lang)})`}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>,
           document.body
         )}

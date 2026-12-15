@@ -7,11 +7,13 @@ import {
   normalizeCourierConfig,
   normalizeCustomDeliveryAreas,
   normalizeOrderStatus,
+  normalizePhoneDigits,
   normalizeSupportLinks,
   NotificationRecord,
   OrderItem,
   OrderRecord,
   OrderStatus,
+  phonesMatch,
   ProductRecord,
   ReturnRequestRecord,
   ReturnRequestStatus,
@@ -538,6 +540,8 @@ export interface CreateOrderInput {
   trx_id?: string | null;
   sender_phone?: string | null;
   status?: OrderStatus;
+  order_source?: string | null;
+  notes?: string | null;
   created_at?: string;
 }
 
@@ -596,10 +600,14 @@ export async function createStoreOrder(
     trx_id: input.trx_id?.trim() || null,
     sender_phone: input.sender_phone?.trim() || null,
     status: input.status || 'pending_12h',
+    ...(input.order_source ? { order_source: input.order_source } : {}),
+    ...(input.notes ? { notes: input.notes } : {}),
     ...(input.created_at ? { created_at: input.created_at } : {}),
   };
 
-  for (let attempt = 0; attempt < 18; attempt++) {
+  let triedCapitalStatus = false;
+
+  for (let attempt = 0; attempt < 22; attempt++) {
     const { data, error } = await supabase
       .from('orders')
       .insert(payload)
@@ -617,6 +625,25 @@ export async function createStoreOrder(
       continue;
     }
 
+    // If `status` hits a check constraint / enum requiring Title Case (e.g. 'Delivered', 'Confirmed')
+    if (
+      !triedCapitalStatus &&
+      typeof payload.status === 'string' &&
+      !/json/i.test(error.message || '') &&
+      (error.code === '23514' ||
+        error.code === '22P02' ||
+        /check constraint|enum/i.test(error.message || ''))
+    ) {
+      triedCapitalStatus = true;
+      const rawStatus = payload.status;
+      const capitalized =
+        rawStatus === 'pending_12h'
+          ? 'Pending'
+          : rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
+      payload = { ...payload, status: capitalized };
+      continue;
+    }
+
     const missing = extractMissingColumn(error);
     if (missing && missing in payload) {
       const next = { ...payload };
@@ -628,6 +655,68 @@ export async function createStoreOrder(
   }
 
   throw new Error('Could not place order.');
+}
+
+export async function decrementStoreProductsStock(
+  storeId: string,
+  orderedItems: Array<{ productId: string; quantity: number }>,
+  currentProducts: ProductRecord[]
+): Promise<ProductRecord[]> {
+  const qtyById = new Map<string, number>();
+  for (const item of orderedItems) {
+    if (!item.productId || item.quantity <= 0) continue;
+    qtyById.set(item.productId, (qtyById.get(item.productId) || 0) + item.quantity);
+  }
+  if (qtyById.size === 0) return currentProducts;
+
+  const updatedMap = new Map<string, ProductRecord>();
+
+  await Promise.all(
+    Array.from(qtyById.entries()).map(async ([productId, qty]) => {
+      const localProd = currentProducts.find((p) => p.id === productId);
+      let baseStock = Number(localProd?.stock ?? 0);
+
+      try {
+        const { data: latestRow } = await supabase
+          .from('products')
+          .select('stock')
+          .eq('id', productId)
+          .eq('store_id', storeId)
+          .maybeSingle();
+
+        if (latestRow && typeof latestRow.stock !== 'undefined' && latestRow.stock !== null) {
+          baseStock = Number(latestRow.stock);
+        }
+      } catch {
+        // Fallback to local stock if pre-read fails
+      }
+
+      const nextStock = Math.max(0, baseStock - qty);
+
+      try {
+        const { data, error } = await supabase
+          .from('products')
+          .update({ stock: nextStock })
+          .eq('id', productId)
+          .eq('store_id', storeId)
+          .select()
+          .single();
+
+        if (!error && data) {
+          updatedMap.set(productId, normalizeProductRow(data as Record<string, unknown>));
+          return;
+        }
+      } catch {
+        // Fallback to optimistic local update below
+      }
+
+      if (localProd) {
+        updatedMap.set(productId, { ...localProd, stock: nextStock });
+      }
+    })
+  );
+
+  return currentProducts.map((p) => updatedMap.get(p.id) ?? p);
 }
 
 export async function updateOrderStatus(
@@ -1373,6 +1462,116 @@ export async function fetchStoreCustomers(
   }
 
   return { customers: [], tableMissing: false };
+}
+
+export async function upsertStoreCustomerFromOrder(
+  storeId: string,
+  input: {
+    full_name: string;
+    phone: string;
+    address?: string | null;
+    district?: string | null;
+  }
+): Promise<void> {
+  const cleanPhone = input.phone.trim();
+  const normalizedDigits = normalizePhoneDigits(cleanPhone);
+  if (!normalizedDigits) return;
+
+  const cleanName = input.full_name.trim() || 'Customer';
+  const cleanAddress = input.address?.trim() || null;
+  const cleanDistrict = input.district?.trim() || null;
+
+  try {
+    const { customers, tableMissing } = await fetchStoreCustomers(storeId);
+    if (tableMissing) return;
+
+    const existing = customers.find((c) => phonesMatch(c.phone, cleanPhone));
+
+    if (existing?.id) {
+      let patch: Record<string, unknown> = {};
+      if (
+        cleanName &&
+        cleanName !== 'Walk-in Customer' &&
+        (!existing.full_name || existing.full_name === 'Customer' || existing.full_name === 'Walk-in Customer')
+      ) {
+        patch.full_name = cleanName;
+      }
+      if (cleanAddress) patch.address = cleanAddress;
+      if (cleanDistrict) patch.district = cleanDistrict;
+      if (Object.keys(patch).length === 0) return;
+
+      const triedNameFallback = { done: false };
+      for (let attempt = 0; attempt < 6; attempt++) {
+        if (Object.keys(patch).length === 0) return;
+        const { error } = await supabase
+          .from('store_customers')
+          .update(patch)
+          .eq('id', existing.id)
+          .eq('store_id', storeId);
+
+        if (!error) return;
+        if (isMissingTableError(error)) return;
+        const missing = extractMissingColumn(error);
+        if (missing === 'full_name' && !triedNameFallback.done) {
+          triedNameFallback.done = true;
+          const next: Record<string, unknown> = { ...patch, name: patch.full_name };
+          delete next.full_name;
+          patch = next;
+          continue;
+        }
+        if (missing && missing in patch) {
+          const next: Record<string, unknown> = { ...patch };
+          delete next[missing];
+          patch = next;
+          continue;
+        }
+        return;
+      }
+      return;
+    }
+
+    let payload: Record<string, unknown> = {
+      store_id: storeId,
+      full_name: cleanName,
+      phone: cleanPhone,
+      district: cleanDistrict,
+      address: cleanAddress,
+    };
+
+    let triedNameFallback = false;
+    let triedPhoneFallback = false;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { error } = await supabase.from('store_customers').insert(payload);
+      if (!error) return;
+      if (isMissingTableError(error)) return;
+
+      const missing = extractMissingColumn(error);
+      if (missing === 'full_name' && !triedNameFallback) {
+        triedNameFallback = true;
+        const next: Record<string, unknown> = { ...payload, name: payload.full_name };
+        delete next.full_name;
+        payload = next;
+        continue;
+      }
+      if (missing === 'phone' && !triedPhoneFallback) {
+        triedPhoneFallback = true;
+        const next: Record<string, unknown> = { ...payload, customer_phone: payload.phone };
+        delete next.phone;
+        payload = next;
+        continue;
+      }
+      if (missing && missing in payload) {
+        const next: Record<string, unknown> = { ...payload };
+        delete next[missing];
+        payload = next;
+        continue;
+      }
+      return;
+    }
+  } catch {
+    // Non-blocking customer directory sync
+  }
 }
 
 // ============================================================================

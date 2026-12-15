@@ -1352,6 +1352,10 @@ export default function App() {
             returnRequestsTableMissing={returnRequestsTableMissing}
             loading={dataLoading}
             onOrdersChange={setOrders}
+            onProductsChange={handleProductsChange}
+            onManualOrderCreated={(createdOrder) => {
+              knownOrderIdsRef.current.add(createdOrder.id);
+            }}
             onReviewsChange={setReviews}
             onReturnRequestsChange={setReturnRequests}
           />
