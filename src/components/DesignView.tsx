@@ -1,12 +1,18 @@
 import React, { useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   Globe,
   ImagePlus,
   Layers,
+  LayoutList,
   Link2,
   Lock,
   Mail,
@@ -45,8 +51,11 @@ import {
 import { formatSupabaseError, updateSellerStore } from '../lib/supabase';
 import {
   getStorefrontSettings,
+  HomepageSectionId,
+  HomepageSectionItem,
   Language,
   normalizePaymentConfig,
+  normalizeSectionOrder,
   normalizeSupportLinks,
   parseCustomCategoriesField,
   StoreRecord,
@@ -61,10 +70,46 @@ interface DesignViewProps {
   onStoreUpdated: (updated: StoreRecord) => void;
 }
 
+const SECTION_LABELS: Record<
+  HomepageSectionId,
+  { en: string; bn: string; descEn: string; descBn: string }
+> = {
+  hero_banner: {
+    en: 'Hero Banner',
+    bn: 'হিরো ব্যানার',
+    descEn: 'Top full-width store cover & promo banner',
+    descBn: 'স্টোরের ওপরের প্রধান ব্যানার ও অফার স্লাইড',
+  },
+  flash_sale: {
+    en: 'Flash Sale',
+    bn: 'ফ্ল্যাশ সেল',
+    descEn: 'Time-limited discounted flash deal products',
+    descBn: 'বিশেষ ছাড় ও ফ্ল্যাশ ডিল প্রোডাক্ট সেকশন',
+  },
+  categories: {
+    en: 'Categories',
+    bn: 'ক্যাটাগরি',
+    descEn: 'Quick category icons & browse pills',
+    descBn: 'দোকানের বিভিন্ন ক্যাটাগরি ফিল্টার লিস্ট',
+  },
+  top_selling: {
+    en: 'Top Selling',
+    bn: 'বেস্ট সেলিং',
+    descEn: 'Most popular & best-selling store items',
+    descBn: 'সবচেয়ে বেশি বিক্রি হওয়া জনপ্রিয় পণ্যসমূহ',
+  },
+  just_for_you: {
+    en: 'Just For You',
+    bn: 'আপনার জন্য',
+    descEn: 'Personalized product discovery grid',
+    descBn: 'কাস্টমারের জন্য সম্পূর্ণ প্রোডাক্ট গ্রিড',
+  },
+};
+
 const BRAND_PRESETS = [
   '#0F766E', // Vexiso Teal
   '#E11D48', // Crimson Commerce
-  '#EA580C', // Daraz Tangerine
+  '#EA580C', // Vexiso Tangerine
   '#1D4ED8', // Royal Blue
   '#111827', // Monochrome Slate
   '#15803D', // Heritage Green
@@ -166,6 +211,17 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
     String(initialSf.delivery_outside_dhaka)
   );
 
+  const existingPayCfgInit = normalizePaymentConfig(store.payment_config);
+  const [sectionOrder, setSectionOrder] = useState<HomepageSectionItem[]>(() =>
+    normalizeSectionOrder(store.section_order ?? existingPayCfgInit.storefront?.section_order)
+  );
+  const [autoWelcomeMessage, setAutoWelcomeMessage] = useState(
+    store.auto_welcome_message ?? existingPayCfgInit.storefront?.auto_welcome_message ?? ''
+  );
+  const [storePixelId, setStorePixelId] = useState(
+    store.store_pixel_id ?? existingPayCfgInit.marketing?.fb_pixel_id ?? ''
+  );
+
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
@@ -212,6 +268,26 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
 
   const handleRemoveCategory = (cat: string) => {
     setSelectedCategories((prev) => prev.filter((item) => item !== cat));
+    setSavedNotice(false);
+  };
+
+  const handleMoveSection = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= sectionOrder.length) return;
+    setSectionOrder((prev) => {
+      const next = [...prev];
+      const temp = next[index];
+      next[index] = next[targetIdx];
+      next[targetIdx] = temp;
+      return next;
+    });
+    setSavedNotice(false);
+  };
+
+  const handleToggleSectionVisible = (id: HomepageSectionId) => {
+    setSectionOrder((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, visible: !item.visible } : item))
+    );
     setSavedNotice(false);
   };
 
@@ -334,6 +410,9 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
       }
     }
 
+    const cleanWelcomeMessage = autoWelcomeMessage.trim();
+    const cleanStorePixelId = storePixelId.replace(/\D/g, '').trim();
+
     const existingPayCfg = normalizePaymentConfig(store.payment_config);
     const updatedPayCfg = {
       ...existingPayCfg,
@@ -341,6 +420,7 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
       marketing: {
         ...existingPayCfg.marketing,
         facebook_url: cleanSupportLinks.facebook || existingPayCfg.marketing?.facebook_url || '',
+        fb_pixel_id: cleanStorePixelId,
       },
       storefront: {
         ...existingPayCfg.storefront,
@@ -349,6 +429,8 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         whatsapp_number: resolvedCareWhatsapp,
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
+        section_order: sectionOrder,
+        auto_welcome_message: cleanWelcomeMessage,
       },
     };
 
@@ -373,6 +455,9 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         announcement_bar: cleanAnnouncement,
         delivery_inside_dhaka: insideVal,
         delivery_outside_dhaka: outsideVal,
+        section_order: sectionOrder,
+        auto_welcome_message: cleanWelcomeMessage || null,
+        store_pixel_id: cleanStorePixelId || null,
         theme: isStarter ? 'vexiso_commerce_v1' : theme,
         theme_id: isStarter ? 'vexiso_commerce_v1' : theme,
         payment_config: updatedPayCfg,
@@ -1275,7 +1360,204 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         </div>
       </div>
 
-      {/* 6. Theme Selector */}
+      {/* 6. Homepage Section Organizer ("Arrange Homepage Sections" / "হোমপেজ ব্লক সাজান") */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+            <LayoutList className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {lang === 'bn'
+                ? 'হোমপেজ ব্লক সাজান (সেকশন অর্ডার)'
+                : 'Arrange Homepage Sections'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'bn'
+                ? 'উপরে/নিচে বাটন ব্যবহার করে আপনার স্টোরের হোমপেজ সেকশন সাজান এবং চালু বা বন্ধ করুন'
+                : 'Reorder your storefront homepage blocks using Up/Down arrows and toggle visibility'}
+            </p>
+          </div>
+        </div>
+
+        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
+          {sectionOrder.map((sec, idx) => {
+            const meta = SECTION_LABELS[sec.id];
+            return (
+              <div
+                key={sec.id}
+                className={`px-3.5 py-3 flex items-center justify-between gap-3 transition-colors ${
+                  sec.visible ? 'bg-white' : 'bg-slate-50/80 opacity-75'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-6 h-6 rounded-md bg-slate-100 text-slate-600 text-xs font-mono font-bold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {lang === 'bn' ? meta.bn : meta.en}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {lang === 'bn' ? meta.descBn : meta.descEn}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => handleMoveSection(idx, -1)}
+                    aria-label={lang === 'bn' ? 'উপরে নিন' : 'Move up'}
+                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed text-slate-700 flex items-center justify-center cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === sectionOrder.length - 1}
+                    onClick={() => handleMoveSection(idx, 1)}
+                    aria-label={lang === 'bn' ? 'নিচে নিন' : 'Move down'}
+                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed text-slate-700 flex items-center justify-center cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={sec.visible}
+                    aria-label={
+                      sec.visible
+                        ? lang === 'bn'
+                          ? 'লুকান'
+                          : 'Hide section'
+                        : lang === 'bn'
+                          ? 'দেখান'
+                          : 'Show section'
+                    }
+                    onClick={() => handleToggleSectionVisible(sec.id)}
+                    className={`ml-1 inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      sec.visible
+                        ? 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
+                        : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                    }`}
+                  >
+                    {sec.visible ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {lang === 'bn' ? 'চালু' : 'Visible'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {lang === 'bn' ? 'বন্ধ' : 'Hidden'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 7. Live Chat Auto-Welcome Message & Store-Wide Facebook Pixel */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+            <Activity className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900">
+              {lang === 'bn'
+                ? 'অটো-রিপ্লাই মেসেজ ও স্টোর পিক্সেল'
+                : 'Live Chat Greeting & Store-Wide Pixel'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'bn'
+                ? 'কাস্টমার লাইভ চ্যাটে আসলে স্বয়ংক্রিয় স্বাগত মেসেজ এবং পুরো স্টোরের জন্য Facebook Pixel সেট করুন'
+                : 'Set an automatic Live Chat welcome message and track visitors across your entire storefront'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Auto-Reply Welcome Message */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-auto-welcome"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4 text-teal-600" />
+              <span>
+                {lang === 'bn'
+                  ? 'অটো-রিপ্লাই স্বাগত মেসেজ (ঐচ্ছিক)'
+                  : 'Auto-Reply Welcome Message (Optional)'}
+              </span>
+            </label>
+            <textarea
+              id="design-auto-welcome"
+              rows={3}
+              value={autoWelcomeMessage}
+              onChange={(e) => {
+                setAutoWelcomeMessage(e.target.value);
+                setSavedNotice(false);
+              }}
+              placeholder={
+                lang === 'bn'
+                  ? 'যেমন: আসসালামু আলাইকুম! আমাদের স্টোরে স্বাগতম। কীভাবে সাহায্য করতে পারি?'
+                  : 'e.g., Assalamu Alaikum! Welcome to our store. How can we help you today?'
+              }
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 resize-y"
+            />
+            <p className="text-xs text-slate-500">
+              {lang === 'bn'
+                ? 'কাস্টমার আপনার দোকানের লাইভ চ্যাট খুললে এই মেসেজটি প্রথমে দেখাবে।'
+                : 'Shown automatically when a customer opens Live Chat on your storefront.'}
+            </p>
+          </div>
+
+          {/* Store-Wide Facebook Pixel ID */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="design-store-pixel"
+              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
+            >
+              <Activity className="w-4 h-4 text-blue-600" />
+              <span>
+                {lang === 'bn'
+                  ? 'পুরো স্টোরের Facebook Pixel ID (ঐচ্ছিক)'
+                  : 'Store-Wide Facebook Pixel ID (Optional)'}
+              </span>
+            </label>
+            <input
+              id="design-store-pixel"
+              type="text"
+              inputMode="numeric"
+              value={storePixelId}
+              onChange={(e) => {
+                setStorePixelId(e.target.value.replace(/\D/g, ''));
+                setSavedNotice(false);
+              }}
+              placeholder="123456789012345"
+              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            />
+            <p className="text-xs text-slate-500">
+              {lang === 'bn'
+                ? 'শুধুমাত্র সংখ্যার Pixel ID দিন — আপনার পুরো দোকান ও চেকআউট ভিজিটর ট্র্যাক করবে।'
+                : 'Numeric Pixel ID only — tracks PageView, AddToCart & Purchase events across your entire storefront.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* 8. Theme Selector */}
       <div className="space-y-3">
         <h2 className="font-display text-lg font-bold text-slate-900">{t.design.themeTitle}</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -70,8 +70,8 @@ import {
 } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CreateManualOrderScreen, PosReceiptModal } from './CreateManualOrderScreen';
-import { CustomSelect } from './CustomSelect';
 import { ResilientProductImage } from './ResilientProductImage';
+import { WhiteSelectSheet } from './WhiteSelectSheet';
 
 interface OrdersViewProps {
   storeId: string;
@@ -1489,7 +1489,9 @@ export function OrdersView({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                        <CustomSelect
+                        <WhiteSelectSheet
+                          lang={lang}
+                          title={t.orders.updateStatus}
                           ariaLabel={t.orders.updateStatus}
                           value={order.status}
                           disabled={updatingId === order.id}
@@ -1497,7 +1499,6 @@ export function OrdersView({
                           onChange={(nextStatus) =>
                             handleStatusChange(order.id, nextStatus as OrderStatus)
                           }
-                          align="right"
                           className="min-w-[148px]"
                           buttonClassName="min-h-[38px] rounded-lg"
                         />

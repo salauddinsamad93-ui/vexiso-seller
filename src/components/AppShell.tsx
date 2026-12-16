@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bell,
   CreditCard,
+  Crown,
   Database,
   ExternalLink,
   FileText,
@@ -61,6 +62,7 @@ interface AppShellProps {
   notifications: NotificationRecord[];
   onSelectSection: (section: AdminSection) => void;
   onOpenNotifications: (tab?: 'alerts' | 'settings') => void;
+  onOpenSubscription?: () => void;
   onOpenPlatformTerms?: () => void;
   onToggleLang: () => void;
   onOpenStorePreview?: () => void;
@@ -87,6 +89,7 @@ export function AppShell({
   notifications,
   onSelectSection,
   onOpenNotifications,
+  onOpenSubscription,
   onOpenPlatformTerms,
   onToggleLang,
   onSignOut,
@@ -407,6 +410,26 @@ export function AppShell({
               </span>
             )}
           </button>
+
+          {onOpenSubscription && (
+            <button
+              type="button"
+              onClick={onOpenSubscription}
+              title={
+                sidebarCollapsed
+                  ? lang === 'bn'
+                    ? 'সাবস্ক্রিপশন ও প্ল্যান'
+                    : 'Subscription & Plan'
+                  : undefined
+              }
+              className="w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium text-amber-800 bg-amber-50/70 hover:bg-amber-100/80 border border-amber-200/80 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Crown className="w-4 h-4 shrink-0 text-amber-600" />
+              {!sidebarCollapsed && (
+                <span>{lang === 'bn' ? 'সাবস্ক্রিপশন ও প্ল্যান' : 'Subscription & Plan'}</span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -792,6 +815,21 @@ export function AppShell({
                 </span>
                 <span>{lang === 'bn' ? 'পেমেন্ট ও ডেলিভারি' : 'Payments & Delivery'}</span>
               </button>
+              {onOpenSubscription && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobileMore();
+                    onOpenSubscription();
+                  }}
+                  className="w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-semibold text-amber-900 bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/80 cursor-pointer"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <Crown className="w-4 h-4" />
+                  </span>
+                  <span>{lang === 'bn' ? 'সাবস্ক্রিপশন ও প্ল্যান' : 'Subscription & Plan'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

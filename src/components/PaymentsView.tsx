@@ -34,7 +34,7 @@ import {
   StoreRecord,
   validateAdvancePaymentMode,
 } from '../types/vexiso';
-import { CustomSelect } from './CustomSelect';
+import { WhiteSelectSheet } from './WhiteSelectSheet';
 
 const COURIER_PROVIDERS: Array<{
   id: CourierProviderId;
@@ -956,7 +956,9 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
               <label className="block text-sm font-medium text-slate-700">
                 {t.payments.accountType}
               </label>
-              <CustomSelect
+              <WhiteSelectSheet
+                lang={lang}
+                title={t.payments.accountType}
                 ariaLabel={t.payments.accountType}
                 value={config.manual_mfs.account_type}
                 options={[
@@ -1008,7 +1010,9 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
               <label className="block text-sm font-medium text-slate-700">
                 {t.payments.provider}
               </label>
-              <CustomSelect
+              <WhiteSelectSheet
+                lang={lang}
+                title={t.payments.provider}
                 ariaLabel={t.payments.provider}
                 value={config.personal_auto.provider}
                 options={[
@@ -1075,7 +1079,9 @@ export function PaymentsView({ store, lang, onStoreUpdated }: PaymentsViewProps)
               <label className="block text-sm font-medium text-slate-700">
                 {t.payments.provider}
               </label>
-              <CustomSelect
+              <WhiteSelectSheet
+                lang={lang}
+                title={t.payments.provider}
                 ariaLabel={t.payments.provider}
                 value={config.official_gateway.provider}
                 options={[

@@ -52,8 +52,8 @@ import {
   ProductRecord,
   StoreRecord,
 } from '../types/vexiso';
-import { CustomSelect } from './CustomSelect';
 import { ResilientProductImage } from './ResilientProductImage';
+import { WhiteSelectSheet } from './WhiteSelectSheet';
 
 interface CreateManualOrderScreenProps {
   open: boolean;
@@ -1307,7 +1307,9 @@ export function CreateManualOrderScreen({
                       <label className="block text-xs font-semibold text-slate-600">
                         {lang === 'bn' ? 'ডেলিভারি জোন' : 'Delivery Zone'}
                       </label>
-                      <CustomSelect
+                      <WhiteSelectSheet
+                        lang={lang}
+                        title={lang === 'bn' ? 'ডেলিভারি জোন বাছাই করুন' : 'Select Delivery Zone'}
                         ariaLabel={lang === 'bn' ? 'ডেলিভারি জোন' : 'Delivery Zone'}
                         value={deliveryKey}
                         options={deliveryOptions.map((opt) => ({
@@ -1368,7 +1370,9 @@ export function CreateManualOrderScreen({
                     <label className="block text-xs font-semibold text-slate-600">
                       {lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস' : 'Status'}
                     </label>
-                    <CustomSelect
+                    <WhiteSelectSheet
+                      lang={lang}
+                      title={lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস বাছাই করুন' : 'Select Payment Status'}
                       ariaLabel={lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস' : 'Payment Status'}
                       value={paymentStatus}
                       options={[
@@ -1706,9 +1710,10 @@ export function CreateManualOrderScreen({
             <div className="max-w-3xl mx-auto space-y-2">
               <div className="flex items-center gap-2.5">
                 <div className="flex-1 min-w-0">
-                  <CustomSelect
+                  <WhiteSelectSheet
+                    lang={lang}
+                    title={lang === 'bn' ? 'অর্ডার স্ট্যাটাস বাছাই করুন' : 'Select Order Status'}
                     ariaLabel={lang === 'bn' ? 'অর্ডার স্ট্যাটাস' : 'Order Status'}
-                    direction="up"
                     value={orderStatus}
                     options={[
                       {

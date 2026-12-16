@@ -8,12 +8,14 @@ import {
   normalizeCustomDeliveryAreas,
   normalizeOrderStatus,
   normalizePhoneDigits,
+  normalizeSectionOrder,
   normalizeSupportLinks,
   NotificationRecord,
   OrderItem,
   OrderRecord,
   OrderStatus,
   phonesMatch,
+  PlatformSettingsRecord,
   ProductRecord,
   ReturnRequestRecord,
   ReturnRequestStatus,
@@ -24,11 +26,15 @@ import {
   StorePromoCodeEntry,
   StoreRecord,
   StoreThemeId,
+  SubscriptionPlanRecord,
+  SubscriptionRequestRecord,
 } from '../types/vexiso';
 
-// Directly initialized per project specification
-export const SUPABASE_URL: string = 'https://nmbjamddeviahkohaidh.supabase.co';
+// Initialized with environment overrides and direct Supabase fallback credentials
+export const SUPABASE_URL: string =
+  import.meta.env.VITE_SUPABASE_URL || 'https://nmbjamddeviahkohaidh.supabase.co';
 export const SUPABASE_ANON_KEY: string =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5tYmphbWRkZXZpYWhrb2hhaWRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjg4OTksImV4cCI6MjExMTg0NDg5OX0.DGC0hFbdUsBQsX6AtPo8GFVjhbsb4ZlhmZM8J7ffmhY';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -134,6 +140,13 @@ export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
       row.custom_return_policy ?? rawPolicies?.custom_return_policy ?? '',
     custom_refund_policy:
       row.custom_refund_policy ?? rawPolicies?.custom_refund_policy ?? '',
+    section_order: normalizeSectionOrder(
+      row.section_order ?? row.payment_config?.storefront?.section_order
+    ),
+    auto_welcome_message:
+      row.auto_welcome_message ?? row.payment_config?.storefront?.auto_welcome_message ?? '',
+    store_pixel_id:
+      row.store_pixel_id ?? row.payment_config?.marketing?.fb_pixel_id ?? '',
     store_policies: rawPolicies
       ? {
           ...rawPolicies,
@@ -2006,4 +2019,200 @@ export async function deleteStoreLandingPage(storeId: string, pageId: string): P
 
   if (error) throw error;
 }
+
+// ============================================================================
+// PLATFORM SETTINGS, SUBSCRIPTION PLANS & RENEWAL REQUESTS
+// ============================================================================
+
+export async function fetchPlatformSettings(): Promise<PlatformSettingsRecord | null> {
+  const mainRes = await supabase
+    .from('platform_settings')
+    .select('*')
+    .eq('id', 'main')
+    .maybeSingle();
+
+  let raw: Record<string, unknown> | null = null;
+  if (mainRes.error) {
+    if (isMissingTableError(mainRes.error)) return null;
+    const fallbackRes = await supabase
+      .from('platform_settings')
+      .select('*')
+      .limit(1)
+      .maybeSingle();
+    if (fallbackRes.error) {
+      if (isMissingTableError(fallbackRes.error)) return null;
+      return null;
+    }
+    raw = (fallbackRes.data as Record<string, unknown> | null) ?? null;
+  } else {
+    raw = (mainRes.data as Record<string, unknown> | null) ?? null;
+  }
+
+  if (!raw) return null;
+
+  return {
+    id: String(raw.id || 'main'),
+    seller_notice: String(
+      raw.seller_notice ?? raw.notice ?? raw.announcement ?? ''
+    ).trim(),
+    bkash_number: String(
+      raw.bkash_number ?? raw.bkash ?? raw.founder_bkash ?? ''
+    ).trim(),
+    nagad_number: String(
+      raw.nagad_number ?? raw.nagad ?? raw.founder_nagad ?? ''
+    ).trim(),
+    rocket_number: String(
+      raw.rocket_number ?? raw.rocket ?? raw.founder_rocket ?? ''
+    ).trim(),
+    payment_instructions: String(
+      raw.payment_instructions ?? raw.instructions ?? ''
+    ).trim(),
+  };
+}
+
+export async function fetchSubscriptionPlans(): Promise<SubscriptionPlanRecord[]> {
+  let { data, error } = await supabase
+    .from('subscription_plans')
+    .select('*')
+    .eq('is_active', true);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    const missing = extractMissingColumn(error);
+    if (missing === 'is_active') {
+      const fallback = await supabase.from('subscription_plans').select('*');
+      if (fallback.error) return [];
+      data = fallback.data;
+    } else {
+      return [];
+    }
+  }
+
+  const rows = ((data as Record<string, unknown>[]) ?? []).map((row) => {
+    const rawPrice = Number(
+      row.price ?? row.monthly_price ?? row.price_bdt ?? row.amount ?? 0
+    );
+    const rawDays = Number(
+      row.duration_days ?? row.days ?? row.validity_days ?? 30
+    );
+    const rawFeatures = parseJsonArrayField(row.features)
+      .map((f) => (typeof f === 'string' ? f.trim() : ''))
+      .filter(Boolean);
+    return {
+      id: String(row.id || ''),
+      name: String(row.name ?? row.plan_name ?? row.title ?? 'Plan').trim(),
+      code: row.code ? String(row.code) : row.slug ? String(row.slug) : null,
+      price: Number.isFinite(rawPrice) ? rawPrice : 0,
+      duration_days: Number.isFinite(rawDays) && rawDays > 0 ? Math.round(rawDays) : 30,
+      description: row.description ? String(row.description).trim() : null,
+      features: rawFeatures,
+      is_active: row.is_active !== false,
+    };
+  });
+
+  return rows
+    .filter((p) => p.is_active)
+    .sort((a, b) => a.price - b.price);
+}
+
+export async function fetchStoreSubscriptionRequests(
+  storeId: string
+): Promise<SubscriptionRequestRecord[]> {
+  const { data, error } = await supabase
+    .from('subscription_requests')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false })
+    .limit(10);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    return [];
+  }
+
+  return ((data as Record<string, unknown>[]) ?? []).map((row) => ({
+    id: String(row.id || ''),
+    store_id: String(row.store_id || storeId),
+    plan_id: row.plan_id ? String(row.plan_id) : null,
+    plan_name: String(row.plan_name ?? row.plan ?? 'Plan'),
+    amount: Number(row.amount ?? row.price ?? 0),
+    payment_method: String(row.payment_method ?? 'bKash'),
+    sender_number: String(row.sender_number ?? row.sender_phone ?? ''),
+    trx_id: String(row.trx_id ?? ''),
+    status: String(row.status ?? 'pending'),
+    created_at: String(row.created_at || new Date().toISOString()),
+  }));
+}
+
+export interface SubmitSubscriptionRequestInput {
+  storeId: string;
+  storeName: string;
+  ownerId?: string | null;
+  planId?: string | null;
+  planName: string;
+  amount: number;
+  paymentMethod: string;
+  senderNumber: string;
+  trxId: string;
+}
+
+export async function submitSubscriptionRequest(
+  input: SubmitSubscriptionRequestInput
+): Promise<SubscriptionRequestRecord> {
+  let payload: Record<string, unknown> = {
+    store_id: input.storeId,
+    store_name: input.storeName,
+    ...(input.ownerId ? { owner_id: input.ownerId } : {}),
+    ...(input.planId ? { plan_id: input.planId } : {}),
+    plan_name: input.planName,
+    amount: Math.max(0, Number(input.amount || 0)),
+    payment_method: input.paymentMethod,
+    sender_number: input.senderNumber.trim(),
+    trx_id: input.trxId.trim(),
+    status: 'pending',
+  };
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const { data, error } = await supabase
+      .from('subscription_requests')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error) {
+      const row = (data as Record<string, unknown>) || payload;
+      return {
+        id: String(row.id || `sub-${Date.now()}`),
+        store_id: String(row.store_id || input.storeId),
+        plan_id: row.plan_id ? String(row.plan_id) : input.planId || null,
+        plan_name: String(row.plan_name ?? input.planName),
+        amount: Number(row.amount ?? input.amount),
+        payment_method: String(row.payment_method ?? input.paymentMethod),
+        sender_number: String(row.sender_number ?? input.senderNumber),
+        trx_id: String(row.trx_id ?? input.trxId),
+        status: String(row.status ?? 'pending'),
+        created_at: String(row.created_at || new Date().toISOString()),
+      };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing === 'sender_number' && !('sender_phone' in payload)) {
+      const next = { ...payload };
+      delete next.sender_number;
+      next.sender_phone = input.senderNumber.trim();
+      payload = next;
+      continue;
+    }
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not submit subscription request.');
+}
+
 

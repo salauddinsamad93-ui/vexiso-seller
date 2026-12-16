@@ -20,6 +20,7 @@ import { OrdersView } from './components/OrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { ProductsView } from './components/ProductsView';
 import { ReviewsView } from './components/ReviewsView';
+import { SubscriptionModal } from './components/SubscriptionModal';
 import { VexisoTermsModal } from './components/VexisoTermsModal';
 import { useBackLayer, useBackNav } from './lib/backNavigation';
 import {
@@ -43,6 +44,7 @@ import {
   deleteStoreOrder,
   deleteStoreProduct,
   fetchSellerStore,
+  fetchPlatformSettings,
   fetchStoreLandingPages,
   fetchStoreMessages,
   fetchStoreNotifications,
@@ -50,6 +52,8 @@ import {
   fetchStoreProducts,
   fetchStoreReturnRequests,
   fetchStoreReviews,
+  fetchStoreSubscriptionRequests,
+  fetchSubscriptionPlans,
   formatSupabaseError,
   insertAutomatedSellerOrderMessage,
   insertCustomerStoreNotification,
@@ -74,11 +78,14 @@ import {
   NotificationRecord,
   OrderRecord,
   parseCustomCategoriesField,
+  PlatformSettingsRecord,
   ProductRecord,
   ReturnRequestRecord,
   ReviewRecord,
   StoreMessageRecord,
   StoreRecord,
+  SubscriptionPlanRecord,
+  SubscriptionRequestRecord,
 } from './types/vexiso';
 
 export default function App() {
@@ -115,6 +122,10 @@ export default function App() {
   const [landingPages, setLandingPages] = useState<LandingPageRecord[]>([]);
   const [landingPagesTableMissing, setLandingPagesTableMissing] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettingsRecord | null>(null);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanRecord[]>([]);
+  const [subscriptionRequests, setSubscriptionRequests] = useState<SubscriptionRequestRecord[]>([]);
+  const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [clearDemoConfirmOpen, setClearDemoConfirmOpen] = useState(false);
@@ -481,16 +492,29 @@ export default function App() {
   const loadStoreData = useCallback(async (storeId: string) => {
     setDataLoading(true);
     try {
-      const [prodsRes, ordersRes, reviewsRes, messagesRes, returnsRes, landingRes, notifRes] =
-        await Promise.allSettled([
-          fetchStoreProducts(storeId),
-          fetchStoreOrders(storeId),
-          fetchStoreReviews(storeId),
-          fetchStoreMessages(storeId),
-          fetchStoreReturnRequests(storeId),
-          fetchStoreLandingPages(storeId),
-          fetchStoreNotifications(storeId),
-        ]);
+      const [
+        prodsRes,
+        ordersRes,
+        reviewsRes,
+        messagesRes,
+        returnsRes,
+        landingRes,
+        notifRes,
+        platformRes,
+        plansRes,
+        subReqsRes,
+      ] = await Promise.allSettled([
+        fetchStoreProducts(storeId),
+        fetchStoreOrders(storeId),
+        fetchStoreReviews(storeId),
+        fetchStoreMessages(storeId),
+        fetchStoreReturnRequests(storeId),
+        fetchStoreLandingPages(storeId),
+        fetchStoreNotifications(storeId),
+        fetchPlatformSettings(),
+        fetchSubscriptionPlans(),
+        fetchStoreSubscriptionRequests(storeId),
+      ]);
 
       if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
       if (ordersRes.status === 'fulfilled') {
@@ -518,6 +542,9 @@ export default function App() {
         setLandingPagesTableMissing(landingRes.value.tableMissing);
       }
       if (notifRes.status === 'fulfilled') setNotifications(notifRes.value);
+      if (platformRes.status === 'fulfilled') setPlatformSettings(platformRes.value);
+      if (plansRes.status === 'fulfilled') setSubscriptionPlans(plansRes.value);
+      if (subReqsRes.status === 'fulfilled') setSubscriptionRequests(subReqsRes.value);
     } finally {
       setDataLoading(false);
     }
@@ -1295,6 +1322,7 @@ export default function App() {
         notifications={notifications}
         onSelectSection={handleJumpToSection}
         onOpenNotifications={handleOpenNotifications}
+        onOpenSubscription={() => setSubscriptionModalOpen(true)}
         onOpenPlatformTerms={() => setPlatformTermsOpen(true)}
         onToggleLang={handleToggleLang}
         onSignOut={handleSignOut}
@@ -1306,6 +1334,8 @@ export default function App() {
             products={products}
             orders={orders}
             loading={dataLoading}
+            platformSettings={platformSettings}
+            onOpenSubscription={() => setSubscriptionModalOpen(true)}
             onNavigate={handleDrillDownSection}
             onDeleteOrder={handleDeleteOrder}
             onDeleteProduct={handleDeleteProduct}
@@ -1484,6 +1514,19 @@ export default function App() {
         open={platformTermsOpen}
         lang={lang}
         onClose={() => setPlatformTermsOpen(false)}
+      />
+
+      <SubscriptionModal
+        open={subscriptionModalOpen}
+        store={store}
+        lang={lang}
+        platformSettings={platformSettings}
+        plans={subscriptionPlans}
+        requests={subscriptionRequests}
+        onClose={() => setSubscriptionModalOpen(false)}
+        onRequestSubmitted={(created) => {
+          setSubscriptionRequests((prev) => [created, ...prev]);
+        }}
       />
     </>
   );

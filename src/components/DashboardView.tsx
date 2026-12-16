@@ -7,9 +7,11 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Crown,
   DollarSign,
   ExternalLink,
   LayoutTemplate,
+  Megaphone,
   Package,
   Palette,
   Plus,
@@ -17,6 +19,7 @@ import {
   Store,
   Tag,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   getContrastTextColor,
@@ -30,7 +33,6 @@ import {
   formatTaka,
   getPending12hRemaining,
   ORDER_STATUS_META,
-  PLAN_META,
 } from '../lib/i18n';
 import {
   formatStoreSubdomain,
@@ -43,6 +45,7 @@ import {
   KpiReportType,
   Language,
   OrderRecord,
+  PlatformSettingsRecord,
   ProductRecord,
   StoreRecord,
 } from '../types/vexiso';
@@ -52,6 +55,7 @@ import {
   estimateOrderDiscount,
   estimateOrderSales,
 } from './AnalyticsReportModal';
+import { getStoreSubscriptionSummary } from './SubscriptionModal';
 
 interface DashboardViewProps {
   store: StoreRecord;
@@ -59,6 +63,8 @@ interface DashboardViewProps {
   products: ProductRecord[];
   orders: OrderRecord[];
   loading: boolean;
+  platformSettings?: PlatformSettingsRecord | null;
+  onOpenSubscription?: () => void;
   onNavigate: (section: AdminSection) => void;
   onOpenStorePreview?: () => void;
   onDeleteOrder: (orderId: string) => Promise<void>;
@@ -126,20 +132,49 @@ export function DashboardView({
   products,
   orders,
   loading,
+  platformSettings,
+  onOpenSubscription,
   onNavigate,
   onDeleteOrder,
   onDeleteProduct,
 }: DashboardViewProps) {
   const t = COPY[lang];
-  const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
+  const subSummary = useMemo(() => getStoreSubscriptionSummary(store, lang), [store, lang]);
 
   const [activeReport, setActiveReport] = useState<KpiReportType | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const [dismissedNoticeText, setDismissedNoticeText] = useState<string>(() => {
+    try {
+      return localStorage.getItem(`vexiso_notice_dismissed_${store.id}`) || '';
+    } catch {
+      return '';
+    }
+  });
 
   useEffect(() => {
     setLogoImgFailed(false);
   }, [store.logo_url]);
+
+  useEffect(() => {
+    try {
+      setDismissedNoticeText(localStorage.getItem(`vexiso_notice_dismissed_${store.id}`) || '');
+    } catch {
+      setDismissedNoticeText('');
+    }
+  }, [store.id]);
+
+  const sellerNotice = platformSettings?.seller_notice?.trim() || '';
+  const showSellerNotice = Boolean(sellerNotice) && dismissedNoticeText !== sellerNotice;
+
+  const handleDismissNotice = () => {
+    setDismissedNoticeText(sellerNotice);
+    try {
+      localStorage.setItem(`vexiso_notice_dismissed_${store.id}`, sellerNotice);
+    } catch {
+      // Ignore storage failures
+    }
+  };
 
   const hasPending12h = useMemo(
     () => orders.some((o) => o.status === 'pending_12h'),
@@ -261,12 +296,6 @@ export function DashboardView({
     };
   }, [orders, products, productMap]);
 
-  const trialDaysLeft = (() => {
-    if (store.plan !== 'starter' || !store.trial_ends_at) return null;
-    const diff = new Date(store.trial_ends_at).getTime() - Date.now();
-    return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
-  })();
-
   const recentOrders = orders.slice(0, 5);
 
   const kpiCards: Array<{
@@ -340,6 +369,33 @@ export function DashboardView({
 
   return (
     <div className="space-y-5">
+      {/* Super Admin Dismissible Seller Notice Banner */}
+      {showSellerNotice && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-start justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+              <Megaphone className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                {lang === 'bn' ? 'Vexiso এডমিন নোটিশ' : 'Vexiso Notice'}
+              </p>
+              <p className="text-xs sm:text-sm text-amber-950 leading-relaxed break-words">
+                {sellerNotice}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismissNotice}
+            aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Dismiss notice'}
+            className="w-7 h-7 rounded-lg hover:bg-amber-200/60 text-amber-800 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Sleek Store Quick-Card with Logo, Live Dot, 1-Click Copy Link & View Store */}
       <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
@@ -373,12 +429,41 @@ export function DashboardView({
                 <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" />
                 {lang === 'bn' ? 'লাইভ' : 'Live'}
               </span>
-              <span className="text-[11px] font-medium text-slate-400">
-                · {lang === 'bn' ? planMeta.bn : planMeta.en}
-                {trialDaysLeft !== null
-                  ? ` (${trialDaysLeft}${lang === 'bn' ? ' দিন' : 'd'})`
-                  : ''}
-              </span>
+              {onOpenSubscription ? (
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    subSummary.isExpired
+                      ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                      : subSummary.isExpiringSoon
+                        ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Crown className="w-3 h-3 text-amber-600" />
+                  <span>{subSummary.planName}</span>
+                  {subSummary.daysLeft !== null && (
+                    <span className="tabular-nums opacity-85">
+                      ·{' '}
+                      {subSummary.isExpired
+                        ? lang === 'bn'
+                          ? 'মেয়াদ শেষ'
+                          : 'Expired'
+                        : lang === 'bn'
+                          ? `${subSummary.daysLeft} দিন`
+                          : `${subSummary.daysLeft}d left`}
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-400">
+                  · {subSummary.planName}
+                  {subSummary.daysLeft !== null
+                    ? ` (${subSummary.daysLeft}${lang === 'bn' ? ' দিন' : 'd'})`
+                    : ''}
+                </span>
+              )}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono">
               <span className="font-semibold text-slate-700 truncate">{subdomainPreview}</span>

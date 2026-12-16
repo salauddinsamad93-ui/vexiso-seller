@@ -61,6 +61,59 @@ export const DEFAULT_SUPPORT_LINKS: SupportLinksConfig = {
   telegram: '',
 };
 
+export type HomepageSectionId =
+  | 'hero_banner'
+  | 'flash_sale'
+  | 'categories'
+  | 'top_selling'
+  | 'just_for_you';
+
+export interface HomepageSectionItem {
+  id: HomepageSectionId;
+  visible: boolean;
+}
+
+export const DEFAULT_SECTION_ORDER: HomepageSectionItem[] = [
+  { id: 'hero_banner', visible: true },
+  { id: 'flash_sale', visible: true },
+  { id: 'categories', visible: true },
+  { id: 'top_selling', visible: true },
+  { id: 'just_for_you', visible: true },
+];
+
+export interface PlatformSettingsRecord {
+  id: string;
+  seller_notice: string;
+  bkash_number: string;
+  nagad_number: string;
+  rocket_number: string;
+  payment_instructions?: string;
+}
+
+export interface SubscriptionPlanRecord {
+  id: string;
+  name: string;
+  code?: string | null;
+  price: number;
+  duration_days: number;
+  description?: string | null;
+  features: string[];
+  is_active: boolean;
+}
+
+export interface SubscriptionRequestRecord {
+  id: string;
+  store_id: string;
+  plan_id?: string | null;
+  plan_name: string;
+  amount: number;
+  payment_method: string;
+  sender_number: string;
+  trx_id: string;
+  status: string;
+  created_at: string;
+}
+
 export interface StorefrontSettings {
   announcement_enabled: boolean;
   announcement_text: string;
@@ -70,6 +123,8 @@ export interface StorefrontSettings {
   delivery_time_inside?: string;
   delivery_time_outside?: string;
   custom_delivery_areas?: CustomDeliveryArea[];
+  section_order?: HomepageSectionItem[];
+  auto_welcome_message?: string;
 }
 
 export type ProductStatus = 'active' | 'draft';
@@ -167,6 +222,8 @@ export interface StoreRecord {
   category: string;
   custom_categories?: string[] | string | null;
   plan: PlanTier;
+  plan_name?: string | null;
+  subscription_expires_at?: string | null;
   trial_ends_at?: string | null;
   terms_accepted?: boolean;
   logo_url?: string | null;
@@ -190,6 +247,9 @@ export interface StoreRecord {
   return_policy_enabled?: boolean | null;
   custom_return_policy?: string | null;
   custom_refund_policy?: string | null;
+  section_order?: HomepageSectionItem[] | string[] | null;
+  auto_welcome_message?: string | null;
+  store_pixel_id?: string | null;
   payment_config?: Partial<PaymentConfig> | null;
   store_policies?: Partial<StorePoliciesConfig> | null;
   promo_codes?: StorePromoCodeEntry[] | null;
@@ -614,6 +674,78 @@ export function normalizeSupportLinks(
   };
 }
 
+const KNOWN_SECTION_IDS = new Set<HomepageSectionId>([
+  'hero_banner',
+  'flash_sale',
+  'categories',
+  'top_selling',
+  'just_for_you',
+]);
+
+function normalizeSectionId(rawId: unknown): HomepageSectionId | null {
+  const s = String(rawId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (KNOWN_SECTION_IDS.has(s as HomepageSectionId)) return s as HomepageSectionId;
+  if (s === 'hero' || s === 'banner') return 'hero_banner';
+  if (s === 'flash_deals' || s === 'flashsale') return 'flash_sale';
+  if (s === 'category') return 'categories';
+  if (s === 'top_products' || s === 'bestsellers') return 'top_selling';
+  if (s === 'for_you' || s === 'recommended' || s === 'all_products') return 'just_for_you';
+  return null;
+}
+
+export function normalizeSectionOrder(raw: unknown): HomepageSectionItem[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [];
+      }
+    }
+  }
+
+  if (list.length === 0) {
+    return DEFAULT_SECTION_ORDER.map((item) => ({ ...item }));
+  }
+
+  const seen = new Set<HomepageSectionId>();
+  const result: HomepageSectionItem[] = [];
+
+  for (const entry of list) {
+    if (typeof entry === 'string') {
+      const id = normalizeSectionId(entry);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        result.push({ id, visible: true });
+      }
+    } else if (entry && typeof entry === 'object') {
+      const rec = entry as Record<string, unknown>;
+      const id = normalizeSectionId(rec.id ?? rec.key ?? rec.section ?? rec.type);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        const visible = rec.visible !== false && rec.enabled !== false && rec.hidden !== true;
+        result.push({ id, visible });
+      }
+    }
+  }
+
+  for (const def of DEFAULT_SECTION_ORDER) {
+    if (!seen.has(def.id)) {
+      result.push({ id: def.id, visible: list.every((e) => typeof e === 'string') ? false : true });
+    }
+  }
+
+  return result;
+}
+
 export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {
   return {
     cod_enabled: raw?.cod_enabled ?? true,
@@ -654,6 +786,10 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
       delivery_time_inside: String(raw?.storefront?.delivery_time_inside ?? '').trim(),
       delivery_time_outside: String(raw?.storefront?.delivery_time_outside ?? '').trim(),
       custom_delivery_areas: normalizeCustomDeliveryAreas(raw?.storefront?.custom_delivery_areas),
+      section_order: raw?.storefront?.section_order
+        ? normalizeSectionOrder(raw.storefront.section_order)
+        : undefined,
+      auto_welcome_message: String(raw?.storefront?.auto_welcome_message ?? ''),
     },
     coupons: Array.isArray(raw?.coupons) ? raw.coupons : [],
     blocked_phones: Array.isArray(raw?.blocked_phones) ? raw.blocked_phones : [],
