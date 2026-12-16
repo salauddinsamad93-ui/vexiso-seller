@@ -261,6 +261,44 @@ export interface ProductSpec {
   value: string;
 }
 
+export interface ProductExtraDetail {
+  label: string;
+  value: string;
+}
+
+export interface ProductVariantLevel3Option {
+  id: string;
+  name: string;
+  price?: number | null;
+  stock?: number | null;
+  image?: string | null;
+}
+
+export interface ProductVariantLevel2Option {
+  id: string;
+  name: string;
+  price?: number | null;
+  stock?: number | null;
+  image?: string | null;
+  sub_group_name?: string | null;
+  sub_options?: ProductVariantLevel3Option[];
+}
+
+export interface ProductVariantOption {
+  id: string;
+  name: string;
+  image?: string | null;
+  price?: number | null;
+  stock?: number | null;
+  sub_group_name?: string | null;
+  sub_options?: ProductVariantLevel2Option[];
+}
+
+export interface ProductVariantsTree {
+  group_name: string;
+  options: ProductVariantOption[];
+}
+
 export interface ProductVariants {
   colors: string[];
   sizes: string[];
@@ -269,6 +307,12 @@ export interface ProductVariants {
   _sku?: string;
   _warranty?: string;
   _sold_count?: number;
+  _video_url?: string;
+  _is_flash_sale?: boolean;
+  _cost_price?: number;
+  _min_price?: number;
+  _extra_details?: ProductExtraDetail[];
+  _variants_tree?: ProductVariantsTree | null;
 }
 
 export interface ProductRecord {
@@ -291,7 +335,9 @@ export interface ProductRecord {
   fb_video_url?: string | null;
   is_flash_sale?: boolean;
   variants?: ProductVariants | null;
+  variants_tree?: ProductVariantsTree | null;
   specs?: ProductSpec[] | Record<string, string> | null;
+  extra_details?: ProductExtraDetail[] | Record<string, string> | null;
   buying_price?: number | null;
   cost_price?: number | null;
   purchase_price?: number | null;
@@ -672,6 +718,169 @@ export function normalizeSupportLinks(
     support_email: String(rawLinks.support_email ?? store.support_email ?? '').trim(),
     telegram: String(rawLinks.telegram ?? '').trim(),
   };
+}
+
+function parseJsonObjectOrArray(raw: unknown): unknown {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (
+      (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+      (trimmed.startsWith('[') && trimmed.endsWith(']'))
+    ) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return raw;
+}
+
+export function normalizeExtraDetails(
+  rawExtra: unknown,
+  fallbackSpecs?: unknown,
+  fallbackFromVariants?: unknown
+): ProductExtraDetail[] {
+  const sources = [rawExtra, fallbackSpecs, fallbackFromVariants];
+  for (const src of sources) {
+    const parsed = parseJsonObjectOrArray(src);
+    if (!parsed) continue;
+    if (Array.isArray(parsed)) {
+      const rows = parsed
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item) => ({
+          label: String(item.label ?? item.key ?? item.name ?? '').trim(),
+          value: String(item.value ?? item.val ?? '').trim(),
+        }))
+        .filter((r) => r.label.length > 0 || r.value.length > 0);
+      if (rows.length > 0) return rows;
+    } else if (typeof parsed === 'object') {
+      const entries = Object.entries(parsed as Record<string, unknown>)
+        .map(([k, v]) => ({
+          label: k.trim(),
+          value: String(v ?? '').trim(),
+        }))
+        .filter((r) => r.label.length > 0 || r.value.length > 0);
+      if (entries.length > 0) return entries;
+    }
+  }
+  return [];
+}
+
+function parseOptionalNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+export function normalizeVariantsTree(
+  rawTree: unknown,
+  fallbackVariants?: ProductVariants | null
+): ProductVariantsTree | null {
+  const candidate = parseJsonObjectOrArray(rawTree ?? fallbackVariants?._variants_tree);
+  if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+    const rec = candidate as Record<string, unknown>;
+    const rawOpts = Array.isArray(rec.options) ? rec.options : [];
+    const options: ProductVariantOption[] = rawOpts
+      .filter((o): o is Record<string, unknown> => Boolean(o && typeof o === 'object'))
+      .map((o, idx): ProductVariantOption => {
+        const rawL2 = Array.isArray(o.sub_options) ? o.sub_options : [];
+        const subOptions: ProductVariantLevel2Option[] = rawL2
+          .filter((l2): l2 is Record<string, unknown> => Boolean(l2 && typeof l2 === 'object'))
+          .map((l2, j): ProductVariantLevel2Option => {
+            const rawL3 = Array.isArray(l2.sub_options) ? l2.sub_options : [];
+            const l3Options: ProductVariantLevel3Option[] = rawL3
+              .filter((l3): l3 is Record<string, unknown> => Boolean(l3 && typeof l3 === 'object'))
+              .map((l3, k) => ({
+                id: String(l3.id || `v3-${idx}-${j}-${k}`),
+                name: String(l3.name ?? l3.label ?? '').trim(),
+                price: parseOptionalNumber(l3.price),
+                stock: parseOptionalNumber(l3.stock),
+                image: l3.image ? String(l3.image).trim() : null,
+              }))
+              .filter((l3) => l3.name.length > 0);
+
+            return {
+              id: String(l2.id || `v2-${idx}-${j}`),
+              name: String(l2.name ?? l2.label ?? '').trim(),
+              price: parseOptionalNumber(l2.price),
+              stock: parseOptionalNumber(l2.stock),
+              image: l2.image ? String(l2.image).trim() : null,
+              sub_group_name: l2.sub_group_name ? String(l2.sub_group_name).trim() : null,
+              sub_options: l3Options,
+            };
+          })
+          .filter((l2) => l2.name.length > 0);
+
+        return {
+          id: String(o.id || `v1-${idx}`),
+          name: String(o.name ?? o.label ?? '').trim(),
+          image: o.image ? String(o.image).trim() : null,
+          price: parseOptionalNumber(o.price),
+          stock: parseOptionalNumber(o.stock),
+          sub_group_name: o.sub_group_name ? String(o.sub_group_name).trim() : null,
+          sub_options: subOptions,
+        };
+      })
+      .filter((o) => o.name.length > 0);
+
+    const groupName = String(rec.group_name ?? '').trim();
+    if (options.length > 0 || groupName.length > 0) {
+      return {
+        group_name: groupName || 'Variant',
+        options,
+      };
+    }
+  }
+
+  // Graceful migration for legacy products that only stored colors/sizes
+  const legacyColors = Array.isArray(fallbackVariants?.colors)
+    ? fallbackVariants.colors.map((c) => String(c).trim()).filter(Boolean)
+    : [];
+  const legacySizes = Array.isArray(fallbackVariants?.sizes)
+    ? fallbackVariants.sizes.map((s) => String(s).trim()).filter(Boolean)
+    : [];
+
+  if (legacyColors.length > 0) {
+    return {
+      group_name: 'Color',
+      options: legacyColors.map((colorName, idx) => ({
+        id: `legacy-c-${idx}`,
+        name: colorName,
+        image: null,
+        price: null,
+        stock: null,
+        sub_group_name: legacySizes.length > 0 ? 'Size' : null,
+        sub_options: legacySizes.map((sizeName, j) => ({
+          id: `legacy-s-${idx}-${j}`,
+          name: sizeName,
+          price: null,
+          stock: null,
+          image: null,
+          sub_group_name: null,
+          sub_options: [],
+        })),
+      })),
+    };
+  }
+
+  if (legacySizes.length > 0) {
+    return {
+      group_name: 'Size',
+      options: legacySizes.map((sizeName, idx) => ({
+        id: `legacy-s-${idx}`,
+        name: sizeName,
+        image: null,
+        price: null,
+        stock: null,
+        sub_group_name: null,
+        sub_options: [],
+      })),
+    };
+  }
+
+  return null;
 }
 
 const KNOWN_SECTION_IDS = new Set<HomepageSectionId>([

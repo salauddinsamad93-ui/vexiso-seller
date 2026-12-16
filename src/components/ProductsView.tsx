@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
+import { hexToRgba } from '../lib/colorUtils';
 import {
   COPY,
   formatDateTime,
@@ -39,17 +40,27 @@ import {
   getProductImages,
   getProductVideoUrl,
   Language,
+  normalizeExtraDetails,
+  normalizeVariantsTree,
+  ProductExtraDetail,
   ProductRecord,
-  ProductSpec,
   ProductStatus,
 } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
+import {
+  createEmptyVariantsDraft,
+  draftToTree,
+  ProductVariantsBuilder,
+  ProductVariantsTreeDraft,
+  treeToDraft,
+} from './ProductVariantsBuilder';
 import { ResilientProductImage } from './ResilientProductImage';
 import { SubCategorySelect } from './SubCategorySelect';
 
 interface ProductsViewProps {
   storeId: string;
   storeCategory: string;
+  primaryColor?: string | null;
   lang: Language;
   products: ProductRecord[];
   loading: boolean;
@@ -73,25 +84,25 @@ interface ProductFormState {
   sku: string;
   warranty: string;
   sold_count: string;
-  colorsText: string;
-  sizesText: string;
-  specs: ProductSpec[];
+  variants_tree: ProductVariantsTreeDraft;
+  extra_details: ProductExtraDetail[];
   buying_price: string;
   min_price: string;
 }
 
-function parseSpecsFromProduct(specs: ProductRecord['specs']): ProductSpec[] {
-  if (!specs) return [{ key: '', value: '' }];
-  if (Array.isArray(specs)) {
-    return specs.length > 0 ? specs : [{ key: '', value: '' }];
-  }
-  const entries = Object.entries(specs).map(([key, value]) => ({ key, value: String(value) }));
-  return entries.length > 0 ? entries : [{ key: '', value: '' }];
+function parseExtraDetailsFromProduct(product: ProductRecord): ProductExtraDetail[] {
+  const rows = normalizeExtraDetails(
+    product.extra_details,
+    product.specs,
+    product.variants?._extra_details
+  );
+  return rows.length > 0 ? rows : [{ label: '', value: '' }];
 }
 
 export function ProductsView({
   storeId,
   storeCategory,
+  primaryColor,
   lang,
   products,
   loading,
@@ -99,6 +110,7 @@ export function ProductsView({
   onManageStoreCategories,
 }: ProductsViewProps) {
   const t = COPY[lang];
+  const themeColor = primaryColor || '#F85606';
 
   const defaultSubCategory = useMemo(() => {
     const groups = getSubCategoriesForMainCategories(parseStoreCategories(storeCategory));
@@ -119,9 +131,8 @@ export function ProductsView({
     sku: '',
     warranty: '',
     sold_count: '',
-    colorsText: '',
-    sizesText: '',
-    specs: [{ key: '', value: '' }],
+    variants_tree: createEmptyVariantsDraft(),
+    extra_details: [{ label: '', value: '' }],
     buying_price: '',
     min_price: '',
   });
@@ -167,16 +178,21 @@ export function ProductsView({
   };
 
   const openEditModal = (product: ProductRecord) => {
-    const parsedSpecs = parseSpecsFromProduct(product.specs);
+    const parsedDetails = parseExtraDetailsFromProduct(product);
+    const resolvedTree = normalizeVariantsTree(product.variants_tree, product.variants);
+    const resolvedCost =
+      product.cost_price ?? product.buying_price ?? product.purchase_price ?? product.cost ?? null;
+
     const hasAdvancedFilled = Boolean(
       getProductVideoUrl(product) ||
         product.is_flash_sale ||
         product.sku ||
         product.warranty ||
         (product.sold_count != null && product.sold_count > 0) ||
+        (resolvedTree && resolvedTree.options.length > 0) ||
         product.variants?.colors?.length ||
         product.variants?.sizes?.length ||
-        parsedSpecs.some((s) => s.key || s.value) ||
+        parsedDetails.some((s) => s.label || s.value) ||
         product.min_price != null
     );
 
@@ -196,10 +212,9 @@ export function ProductsView({
       warranty: product.warranty || '',
       sold_count:
         product.sold_count != null && product.sold_count > 0 ? String(product.sold_count) : '',
-      colorsText: product.variants?.colors?.join(', ') || '',
-      sizesText: product.variants?.sizes?.join(', ') || '',
-      specs: parsedSpecs,
-      buying_price: product.buying_price != null ? String(product.buying_price) : '',
+      variants_tree: treeToDraft(resolvedTree),
+      extra_details: parsedDetails,
+      buying_price: resolvedCost != null ? String(resolvedCost) : '',
       min_price: product.min_price != null ? String(product.min_price) : '',
     });
     setMoreOptionsOpen(hasAdvancedFilled);
@@ -215,6 +230,15 @@ export function ProductsView({
     try {
       const gallery = getProductImages(product);
       const videoUrl = getProductVideoUrl(product) || null;
+      const clonedDetails = normalizeExtraDetails(
+        product.extra_details,
+        product.specs,
+        product.variants?._extra_details
+      );
+      const resolvedCost =
+        product.cost_price ?? product.buying_price ?? product.purchase_price ?? product.cost ?? null;
+      const resolvedTree = normalizeVariantsTree(product.variants_tree, product.variants);
+
       const cloned = await upsertStoreProduct(storeId, {
         title: `${product.title} (${lang === 'bn' ? 'কপি' : 'Copy'})`,
         category: product.category || defaultSubCategory,
@@ -231,6 +255,7 @@ export function ProductsView({
         sku: product.sku ? `${product.sku}-COPY` : null,
         warranty: product.warranty || null,
         sold_count: Number(product.sold_count || 0),
+        variants_tree: resolvedTree,
         variants: {
           colors: product.variants?.colors || [],
           sizes: product.variants?.sizes || [],
@@ -239,9 +264,12 @@ export function ProductsView({
           _sku: product.sku ? `${product.sku}-COPY` : undefined,
           _warranty: product.warranty || undefined,
           _sold_count: Number(product.sold_count || 0),
+          _variants_tree: resolvedTree,
         },
-        specs: Array.isArray(product.specs) ? product.specs : [],
-        buying_price: product.buying_price ?? null,
+        extra_details: clonedDetails,
+        specs: clonedDetails.map((d) => ({ key: d.label, value: d.value })),
+        buying_price: resolvedCost,
+        cost_price: resolvedCost,
         min_price: product.min_price ?? null,
         description: product.description || null,
       });
@@ -304,10 +332,30 @@ export function ProductsView({
   };
 
   const removeImageAt = (index: number) => {
-    setForm((prev) => ({
-      ...prev,
-      images: prev.images.filter((_, i) => i !== index),
-    }));
+    setForm((prev) => {
+      const removedUrl = prev.images[index];
+      const nextImages = prev.images.filter((_, i) => i !== index);
+      const clearRemoved = (img: string | null) => (img === removedUrl ? null : img);
+      return {
+        ...prev,
+        images: nextImages,
+        variants_tree: {
+          ...prev.variants_tree,
+          options: prev.variants_tree.options.map((opt) => ({
+            ...opt,
+            image: clearRemoved(opt.image),
+            sub_options: opt.sub_options.map((l2) => ({
+              ...l2,
+              image: clearRemoved(l2.image),
+              sub_options: l2.sub_options.map((l3) => ({
+                ...l3,
+                image: clearRemoved(l3.image),
+              })),
+            })),
+          })),
+        },
+      };
+    });
   };
 
   const makePrimaryImage = (index: number) => {
@@ -371,23 +419,19 @@ export function ProductsView({
     }
     const stock = parsedStock;
 
-    const colors = form.colorsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const sizes = form.sizesText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const cleanSpecs = form.specs
-      .map((s) => ({ key: s.key.trim(), value: s.value.trim() }))
-      .filter((s) => s.key && s.value);
+    const cleanExtraDetails = form.extra_details
+      .map((row) => ({ label: row.label.trim(), value: row.value.trim() }))
+      .filter((row) => row.label && row.value);
+    const cleanSpecs = cleanExtraDetails.map((row) => ({ key: row.label, value: row.value }));
+
+    const cleanVariantsTree = draftToTree(form.variants_tree, form.images);
 
     const soldCount = form.sold_count.trim()
       ? Math.max(0, Math.floor(Number(form.sold_count)))
       : 0;
     const cleanSku = form.sku.trim() || null;
     const cleanWarranty = form.warranty.trim() || null;
+    const resolvedCostPrice = Number.isFinite(buyingPrice) && buyingPrice >= 0 ? buyingPrice : null;
 
     setSaving(true);
     try {
@@ -397,7 +441,10 @@ export function ProductsView({
           title: form.title.trim(),
           category: form.category || defaultSubCategory,
           selling_price: sellingPrice,
-          original_price: originalPrice && Number.isFinite(originalPrice) ? originalPrice : null,
+          original_price:
+            originalPrice !== null && Number.isFinite(originalPrice) && originalPrice >= 0
+              ? originalPrice
+              : null,
           stock: Number.isFinite(stock) ? stock : 10,
           image_url: form.images[0] || null,
           image: form.images[0] || null,
@@ -409,18 +456,23 @@ export function ProductsView({
           sku: cleanSku,
           warranty: cleanWarranty,
           sold_count: Number.isFinite(soldCount) ? soldCount : 0,
+          variants_tree: cleanVariantsTree,
           variants: {
-            colors,
-            sizes,
+            colors: [],
+            sizes: [],
             _gallery: form.images,
             _status: form.status,
             _sku: cleanSku || undefined,
             _warranty: cleanWarranty || undefined,
             _sold_count: Number.isFinite(soldCount) ? soldCount : 0,
+            _variants_tree: cleanVariantsTree,
           },
+          extra_details: cleanExtraDetails,
           specs: cleanSpecs,
-          buying_price: buyingPrice && Number.isFinite(buyingPrice) ? buyingPrice : null,
-          min_price: minPrice && Number.isFinite(minPrice) ? minPrice : null,
+          buying_price: resolvedCostPrice,
+          cost_price: resolvedCostPrice,
+          min_price:
+            minPrice !== null && Number.isFinite(minPrice) && minPrice >= 0 ? minPrice : null,
           description: form.description.trim() || null,
         },
         editingId || undefined
@@ -485,7 +537,12 @@ export function ProductsView({
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs hover:shadow-md hover:shadow-teal-700/20 active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
+          style={{
+            backgroundColor: themeColor,
+            color: '#FFFFFF',
+            boxShadow: `0 2px 10px ${hexToRgba(themeColor, 0.28)}`,
+          }}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 rounded-lg active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>{t.products.addProduct}</span>
@@ -531,7 +588,12 @@ export function ProductsView({
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer"
+              style={{
+                backgroundColor: themeColor,
+                color: '#FFFFFF',
+                boxShadow: `0 2px 10px ${hexToRgba(themeColor, 0.25)}`,
+              }}
+              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-sm font-semibold text-white hover:brightness-95 rounded-lg transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{t.products.addProduct}</span>
@@ -1044,7 +1106,7 @@ export function ProductsView({
                       </p>
                       <p className="text-[11px] text-slate-500 truncate">
                         {lang === 'bn'
-                          ? 'রং/সাইজ, ভিডিও লিংক, SKU, ওয়ারেন্টি, ফ্ল্যাশ সেল ও অতিরিক্ত তথ্য'
+                          ? 'ভ্যারিয়েন্ট, ভিডিও লিংক, SKU, ওয়ারেন্টি, ফ্ল্যাশ সেল ও অতিরিক্ত তথ্য'
                           : 'Variants, video link, SKU, warranty, flash sale & extra details'}
                       </p>
                     </div>
@@ -1121,10 +1183,15 @@ export function ProductsView({
                           type="text"
                           value={form.video_url}
                           onChange={(e) => setForm((f) => ({ ...f, video_url: e.target.value }))}
-                          placeholder="https://youtube.com/watch?v=... or https://facebook.com/..."
+                          placeholder="https://youtube.com/watch?v=... or https://facebook.com/reel/..."
                           className="w-full min-h-[42px] pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                         />
                       </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {lang === 'bn'
+                          ? 'Facebook ভিডিও বা রিলসের জন্য /share/r/ লিংকের বদলে সম্পূর্ণ পাবলিক ভিডিও বা রিলস URL পেস্ট করুন (যেমন: facebook.com/reel/... অথবা facebook.com/watch/?v=...) — তাহলে সরাসরি আপনার দোকানে প্লে হবে।'
+                          : 'For Facebook videos/reels, paste the full public video or reel URL (e.g. facebook.com/reel/... or facebook.com/watch/?v=...) rather than a /share/r/ link so it plays directly inside your store.'}
+                      </p>
                     </div>
 
                     {/* Flash Sale Toggle */}
@@ -1153,43 +1220,16 @@ export function ProductsView({
                       </button>
                     </div>
 
-                    {/* Colors & Sizes */}
-                    <div className="space-y-2.5">
-                      <h3 className="text-xs font-semibold text-slate-800">
-                        {t.products.variantsTitle}
-                      </h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <label htmlFor="prod-colors" className="block text-[11px] text-slate-500">
-                            {t.products.colorsLabel}
-                          </label>
-                          <input
-                            id="prod-colors"
-                            type="text"
-                            value={form.colorsText}
-                            onChange={(e) => setForm((f) => ({ ...f, colorsText: e.target.value }))}
-                            placeholder="Black, White, Navy"
-                            className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor="prod-sizes" className="block text-[11px] text-slate-500">
-                            {t.products.sizesLabel}
-                          </label>
-                          <input
-                            id="prod-sizes"
-                            type="text"
-                            value={form.sizesText}
-                            onChange={(e) => setForm((f) => ({ ...f, sizesText: e.target.value }))}
-                            placeholder="M, L, XL, XXL"
-                            className="w-full min-h-[40px] px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-                          />
-                        </div>
-                      </div>
-                    </div>
+                    {/* Multi-Level Product Variants & Sub-Variants Builder */}
+                    <ProductVariantsBuilder
+                      value={form.variants_tree}
+                      productImages={form.images}
+                      lang={lang}
+                      onChange={(nextTree) => setForm((f) => ({ ...f, variants_tree: nextTree }))}
+                    />
 
                     {/* Extra Product Details (Optional) */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100">
                       <div className="flex items-center justify-between">
                         <h3 className="text-xs font-semibold text-slate-800">
                           {t.products.specsTitle}
@@ -1197,7 +1237,10 @@ export function ProductsView({
                         <button
                           type="button"
                           onClick={() =>
-                            setForm((f) => ({ ...f, specs: [...f.specs, { key: '', value: '' }] }))
+                            setForm((f) => ({
+                              ...f,
+                              extra_details: [...f.extra_details, { label: '', value: '' }],
+                            }))
                           }
                           className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
                         >
@@ -1206,16 +1249,16 @@ export function ProductsView({
                         </button>
                       </div>
                       <div className="space-y-2">
-                        {form.specs.map((spec, idx) => (
+                        {form.extra_details.map((row, idx) => (
                           <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                             <input
                               type="text"
-                              value={spec.key}
+                              value={row.label}
                               onChange={(e) =>
                                 setForm((f) => ({
                                   ...f,
-                                  specs: f.specs.map((row, i) =>
-                                    i === idx ? { ...row, key: e.target.value } : row
+                                  extra_details: f.extra_details.map((item, i) =>
+                                    i === idx ? { ...item, label: e.target.value } : item
                                   ),
                                 }))
                               }
@@ -1224,12 +1267,12 @@ export function ProductsView({
                             />
                             <input
                               type="text"
-                              value={spec.value}
+                              value={row.value}
                               onChange={(e) =>
                                 setForm((f) => ({
                                   ...f,
-                                  specs: f.specs.map((row, i) =>
-                                    i === idx ? { ...row, value: e.target.value } : row
+                                  extra_details: f.extra_details.map((item, i) =>
+                                    i === idx ? { ...item, value: e.target.value } : item
                                   ),
                                 }))
                               }
@@ -1241,10 +1284,10 @@ export function ProductsView({
                               onClick={() =>
                                 setForm((f) => ({
                                   ...f,
-                                  specs:
-                                    f.specs.length > 1
-                                      ? f.specs.filter((_, i) => i !== idx)
-                                      : [{ key: '', value: '' }],
+                                  extra_details:
+                                    f.extra_details.length > 1
+                                      ? f.extra_details.filter((_, i) => i !== idx)
+                                      : [{ label: '', value: '' }],
                                 }))
                               }
                               aria-label="Remove detail row"

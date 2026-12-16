@@ -6,16 +6,19 @@ import {
   LandingPageRecord,
   normalizeCourierConfig,
   normalizeCustomDeliveryAreas,
+  normalizeExtraDetails,
   normalizeOrderStatus,
   normalizePhoneDigits,
   normalizeSectionOrder,
   normalizeSupportLinks,
+  normalizeVariantsTree,
   NotificationRecord,
   OrderItem,
   OrderRecord,
   OrderStatus,
   phonesMatch,
   PlatformSettingsRecord,
+  ProductExtraDetail,
   ProductRecord,
   ReturnRequestRecord,
   ReturnRequestStatus,
@@ -64,6 +67,10 @@ function extractMissingColumn(error: { code?: string; message?: string } | null)
   if (pgrstMatch?.[1]) return pgrstMatch[1];
   const pgMatch = msg.match(/column ['"]?([a-zA-Z0-9_]+)['"]? of relation/i);
   if (pgMatch?.[1]) return pgMatch[1];
+  const pgDoesNotExist = msg.match(
+    /column (?:[a-zA-Z0-9_]+\.)?['"]?([a-zA-Z0-9_]+)['"]? does not exist/i
+  );
+  if (pgDoesNotExist?.[1]) return pgDoesNotExist[1];
   return null;
 }
 
@@ -300,15 +307,60 @@ export function normalizeProductRow(raw: Record<string, unknown>): ProductRecord
     row.status === 'draft' || row.variants?._status === 'draft' ? 'draft' : 'active';
   const skuVal = row.sku ?? row.variants?._sku ?? null;
   const warrantyVal = row.warranty ?? row.variants?._warranty ?? null;
-  const soldVal = Number(row.sold_count ?? row.variants?._sold_count ?? 0);
+  const soldVal = Math.max(
+    0,
+    Math.floor(Number(row.sold_count ?? row.variants?._sold_count ?? 0) || 0)
+  );
+  const videoVal =
+    (row.video_url && row.video_url.trim()) ||
+    (row.fb_video_url && row.fb_video_url.trim()) ||
+    (row.variants?._video_url && row.variants._video_url.trim()) ||
+    null;
+  const flashVal = Boolean(row.is_flash_sale ?? row.variants?._is_flash_sale ?? false);
+
+  const rawCost =
+    row.cost_price ??
+    row.buying_price ??
+    row.purchase_price ??
+    row.cost ??
+    row.variants?._cost_price ??
+    null;
+  const resolvedCost =
+    rawCost !== null && rawCost !== undefined && Number.isFinite(Number(rawCost))
+      ? Number(rawCost)
+      : null;
+
+  const rawMin = row.min_price ?? row.variants?._min_price ?? null;
+  const resolvedMin =
+    rawMin !== null && rawMin !== undefined && Number.isFinite(Number(rawMin))
+      ? Number(rawMin)
+      : null;
+
+  const resolvedExtraDetails = normalizeExtraDetails(
+    row.extra_details,
+    row.specs,
+    row.variants?._extra_details
+  );
+  const resolvedSpecs = resolvedExtraDetails.map((d) => ({ key: d.label, value: d.value }));
+  const resolvedVariantsTree = normalizeVariantsTree(row.variants_tree, row.variants);
+
   return {
     ...row,
     price: numericPrice,
     selling_price: numericPrice,
+    buying_price: resolvedCost,
+    cost_price: resolvedCost,
+    min_price: resolvedMin,
     status: statusVal,
     sku: skuVal,
     warranty: warrantyVal,
-    sold_count: Number.isFinite(soldVal) ? soldVal : 0,
+    sold_count: soldVal,
+    video_url: videoVal,
+    fb_video_url: videoVal,
+    is_flash_sale: flashVal,
+    extra_details: resolvedExtraDetails,
+    specs: resolvedSpecs,
+    variants_tree: resolvedVariantsTree,
     image_url: primaryImage,
     image: primaryImage,
     images: imagesArr.length > 0 ? imagesArr : primaryImage ? [primaryImage] : [],
@@ -462,6 +514,47 @@ export async function upsertStoreProduct(
   const warrantyVal = (input.warranty || '').trim() || undefined;
   const soldVal = Math.max(0, Math.floor(Number(input.sold_count ?? 0) || 0));
 
+  const rawCost = input.cost_price ?? input.buying_price ?? null;
+  const costVal =
+    rawCost !== null && rawCost !== undefined && Number.isFinite(Number(rawCost))
+      ? Number(rawCost)
+      : null;
+
+  const rawMin = input.min_price ?? null;
+  const minVal =
+    rawMin !== null && rawMin !== undefined && Number.isFinite(Number(rawMin))
+      ? Number(rawMin)
+      : null;
+
+  const extraDetailsList: ProductExtraDetail[] = normalizeExtraDetails(
+    input.extra_details,
+    input.specs
+  );
+  const specsList = extraDetailsList.map((d) => ({ key: d.label, value: d.value }));
+  const cleanTree = normalizeVariantsTree(input.variants_tree, input.variants ?? undefined);
+
+  // Derive legacy colors/sizes cleanly if the seller used Color/Size in the multi-level tree
+  let derivedColors: string[] = input.variants?.colors ?? [];
+  let derivedSizes: string[] = input.variants?.sizes ?? [];
+  if (cleanTree && cleanTree.options.length > 0) {
+    const g1 = cleanTree.group_name.trim().toLowerCase();
+    if (/color|colour|রং|কালার/.test(g1)) {
+      derivedColors = cleanTree.options.map((o) => o.name);
+      const l2Set = new Set<string>();
+      for (const opt of cleanTree.options) {
+        if (/size|সাইজ/.test((opt.sub_group_name || '').toLowerCase())) {
+          for (const sub of opt.sub_options || []) l2Set.add(sub.name);
+        }
+      }
+      derivedSizes = Array.from(l2Set);
+    } else if (/size|সাইজ/.test(g1)) {
+      derivedSizes = cleanTree.options.map((o) => o.name);
+    }
+  } else {
+    derivedColors = [];
+    derivedSizes = [];
+  }
+
   let payload: Record<string, unknown> = {
     store_id: storeId,
     title: input.title,
@@ -469,8 +562,9 @@ export async function upsertStoreProduct(
     price: numericPrice,
     selling_price: numericPrice,
     original_price: input.original_price ?? null,
-    buying_price: input.buying_price ?? null,
-    min_price: input.min_price ?? null,
+    buying_price: costVal,
+    cost_price: costVal,
+    min_price: minVal,
     stock: Number(input.stock ?? 0),
     status: statusVal,
     sku: skuVal ?? null,
@@ -481,20 +575,29 @@ export async function upsertStoreProduct(
     image: primaryImage,
     images: gallery,
     video_url: videoLink,
+    fb_video_url: videoLink,
     is_flash_sale: Boolean(input.is_flash_sale),
+    variants_tree: cleanTree,
     variants: {
-      colors: input.variants?.colors ?? [],
-      sizes: input.variants?.sizes ?? [],
+      colors: derivedColors,
+      sizes: derivedSizes,
       _gallery: gallery,
       _status: statusVal,
       ...(skuVal ? { _sku: skuVal } : {}),
       ...(warrantyVal ? { _warranty: warrantyVal } : {}),
       ...(soldVal > 0 ? { _sold_count: soldVal } : {}),
+      ...(videoLink ? { _video_url: videoLink } : {}),
+      ...(input.is_flash_sale ? { _is_flash_sale: true } : {}),
+      ...(costVal !== null ? { _cost_price: costVal } : {}),
+      ...(minVal !== null ? { _min_price: minVal } : {}),
+      ...(extraDetailsList.length > 0 ? { _extra_details: extraDetailsList } : {}),
+      ...(cleanTree ? { _variants_tree: cleanTree } : {}),
     },
-    specs: input.specs ?? [],
+    extra_details: extraDetailsList,
+    specs: specsList,
   };
 
-  for (let attempt = 0; attempt < 22; attempt++) {
+  for (let attempt = 0; attempt < 26; attempt++) {
     const query = productId
       ? supabase
           .from('products')

@@ -1350,6 +1350,7 @@ export default function App() {
                 ? serializeStoreCategories(parseCustomCategoriesField(store.custom_categories))
                 : store.category
             }
+            primaryColor={store.primary_color}
             lang={lang}
             products={products}
             loading={dataLoading}
