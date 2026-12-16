@@ -252,13 +252,18 @@ export interface OrderItem {
   variant?: string | null;
 }
 
+export type OrderChannel = 'online' | 'in_shop';
+export type PaymentStatusType = 'fully_paid' | 'partially_paid' | 'unpaid';
+
 export interface OrderRecord {
   id: string;
   store_id: string;
   order_number?: string | null;
   order_code?: string | null;
+  order_source?: string | null;
   customer_name: string;
   customer_phone?: string | null;
+  customer_email?: string | null;
   division?: string | null;
   district?: string | null;
   upazila?: string | null;
@@ -270,11 +275,50 @@ export interface OrderRecord {
   grand_total?: number | null;
   delivery_charge?: number | null;
   discount_amount?: number | null;
+  tax_amount?: number | null;
+  paid_amount?: number | null;
+  due_amount?: number | null;
+  payment_status?: string | null;
   payment_method: string;
   trx_id?: string | null;
   sender_phone?: string | null;
+  notes?: string | null;
   status: OrderStatus;
   created_at: string;
+}
+
+export function getOrderChannel(
+  order: Pick<OrderRecord, 'order_source' | 'order_number' | 'order_code' | 'division'>
+): OrderChannel {
+  const src = String(order.order_source || '')
+    .trim()
+    .toLowerCase();
+  if (
+    src === 'in_shop' ||
+    src === 'in-shop' ||
+    src === 'walk_in' ||
+    src === 'relative_special' ||
+    src === 'pos' ||
+    src === 'shop' ||
+    src === 'offline'
+  ) {
+    return 'in_shop';
+  }
+  if (src === 'online' || src === 'website' || src === 'storefront' || src === 'phone_inbox') {
+    return 'online';
+  }
+  const code = String(order.order_number || order.order_code || '')
+    .trim()
+    .toUpperCase();
+  if (code.startsWith('POS-')) return 'in_shop';
+  if (
+    String(order.division || '')
+      .trim()
+      .toLowerCase() === 'in-shop pickup'
+  ) {
+    return 'in_shop';
+  }
+  return 'online';
 }
 
 export interface ReviewRecord {

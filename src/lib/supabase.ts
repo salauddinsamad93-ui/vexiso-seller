@@ -326,13 +326,14 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
 
   const deliveryCharge = Number(row.delivery_charge ?? 0);
   const discountAmount = Number(row.discount_amount ?? 0);
+  const taxAmount = Number(row.tax_amount ?? addrObj?.tax_amount ?? 0);
   const grandTotal = Number(
     row.grand_total ??
       row.total_amount ??
-      (row.subtotal != null ? Number(row.subtotal) + deliveryCharge - discountAmount : 0)
+      (row.subtotal != null ? Number(row.subtotal) + deliveryCharge + taxAmount - discountAmount : 0)
   );
   const subtotal = Number(
-    row.subtotal ?? Math.max(0, grandTotal - deliveryCharge + discountAmount)
+    row.subtotal ?? Math.max(0, grandTotal - deliveryCharge - taxAmount + discountAmount)
   );
   const code = row.order_code || row.order_number || null;
 
@@ -348,11 +349,16 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
     }
   }
 
+  const rawPaid = row.paid_amount ?? addrObj?.paid_amount;
+  const rawDue = row.due_amount ?? addrObj?.due_amount;
+
   return {
     ...row,
     items: parsedItems,
     order_code: code,
     order_number: code,
+    order_source:
+      row.order_source || (addrObj?.order_source ? String(addrObj.order_source) : null),
     customer_name:
       row.customer_name ||
       String(addrObj?.customer_name || addrObj?.name || '') ||
@@ -361,6 +367,11 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
       row.customer_phone ||
       (addrObj?.customer_phone || addrObj?.phone
         ? String(addrObj.customer_phone || addrObj.phone)
+        : null),
+    customer_email:
+      row.customer_email ||
+      (addrObj?.customer_email || addrObj?.email
+        ? String(addrObj.customer_email || addrObj.email)
         : null),
     division: row.division || (addrObj?.division ? String(addrObj.division) : null),
     district: row.district || (addrObj?.district ? String(addrObj.district) : null),
@@ -373,6 +384,12 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
     subtotal,
     delivery_charge: deliveryCharge,
     discount_amount: discountAmount,
+    tax_amount: Number.isFinite(taxAmount) ? taxAmount : 0,
+    paid_amount: rawPaid != null && Number.isFinite(Number(rawPaid)) ? Number(rawPaid) : null,
+    due_amount: rawDue != null && Number.isFinite(Number(rawDue)) ? Number(rawDue) : null,
+    payment_status:
+      row.payment_status || (addrObj?.payment_status ? String(addrObj.payment_status) : null),
+    notes: row.notes || (addrObj?.notes ? String(addrObj.notes) : null),
     grand_total: grandTotal,
     total_amount: grandTotal,
     status: normalizeOrderStatus(row.status),
@@ -525,6 +542,7 @@ export interface CreateOrderInput {
   order_code?: string;
   customer_name: string;
   customer_phone: string;
+  customer_email?: string | null;
   division: string;
   district: string;
   upazila: string;
@@ -536,6 +554,10 @@ export interface CreateOrderInput {
   grand_total?: number;
   delivery_charge: number;
   discount_amount: number;
+  tax_amount?: number;
+  paid_amount?: number | null;
+  due_amount?: number | null;
+  payment_status?: string | null;
   payment_method: string;
   trx_id?: string | null;
   sender_phone?: string | null;
@@ -554,17 +576,20 @@ export async function createStoreOrder(
   const grandTotal = Number(input.grand_total ?? input.total_amount ?? 0);
   const deliveryCharge = Number(input.delivery_charge ?? 0);
   const discountAmount = Number(input.discount_amount ?? 0);
+  const taxAmount = Number(input.tax_amount ?? 0);
   const subtotal = Number(
-    input.subtotal ?? Math.max(0, grandTotal - deliveryCharge + discountAmount)
+    input.subtotal ?? Math.max(0, grandTotal - deliveryCharge - taxAmount + discountAmount)
   );
 
   const addressObj = {
     customer_name: input.customer_name.trim(),
     customer_phone: input.customer_phone.trim(),
+    customer_email: input.customer_email?.trim() || null,
     division: input.division,
     district: input.district,
     upazila: input.upazila,
     address_detail: input.address_detail.trim(),
+    ...(input.order_source ? { order_source: input.order_source } : {}),
   };
   const formattedAddress =
     typeof input.delivery_address === 'string'
@@ -584,6 +609,7 @@ export async function createStoreOrder(
     order_number: orderCode,
     customer_name: input.customer_name.trim(),
     customer_phone: input.customer_phone.trim(),
+    ...(input.customer_email?.trim() ? { customer_email: input.customer_email.trim() } : {}),
     division: input.division,
     district: input.district,
     upazila: input.upazila,
@@ -594,6 +620,10 @@ export async function createStoreOrder(
     subtotal,
     delivery_charge: deliveryCharge,
     discount_amount: discountAmount,
+    ...(taxAmount > 0 ? { tax_amount: taxAmount } : {}),
+    ...(input.paid_amount != null ? { paid_amount: input.paid_amount } : {}),
+    ...(input.due_amount != null ? { due_amount: input.due_amount } : {}),
+    ...(input.payment_status ? { payment_status: input.payment_status } : {}),
     grand_total: grandTotal,
     total_amount: grandTotal,
     payment_method: input.payment_method,
@@ -601,20 +631,32 @@ export async function createStoreOrder(
     sender_phone: input.sender_phone?.trim() || null,
     status: input.status || 'pending_12h',
     ...(input.order_source ? { order_source: input.order_source } : {}),
-    ...(input.notes ? { notes: input.notes } : {}),
+    ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
     ...(input.created_at ? { created_at: input.created_at } : {}),
   };
 
   let triedCapitalStatus = false;
 
-  for (let attempt = 0; attempt < 22; attempt++) {
+  for (let attempt = 0; attempt < 28; attempt++) {
     const { data, error } = await supabase
       .from('orders')
       .insert(payload)
       .select()
       .single();
 
-    if (!error) return normalizeOrderRow(data as Record<string, unknown>);
+    if (!error) {
+      const normalized = normalizeOrderRow(data as Record<string, unknown>);
+      return {
+        ...normalized,
+        order_source: normalized.order_source ?? input.order_source ?? null,
+        customer_email: normalized.customer_email ?? input.customer_email?.trim() ?? null,
+        tax_amount: normalized.tax_amount || taxAmount,
+        paid_amount: normalized.paid_amount ?? input.paid_amount ?? null,
+        due_amount: normalized.due_amount ?? input.due_amount ?? null,
+        payment_status: normalized.payment_status ?? input.payment_status ?? null,
+        notes: normalized.notes ?? input.notes?.trim() ?? null,
+      };
+    }
 
     // If `delivery_address` is JSONB and rejected a plain string, retry with structured object
     if (
@@ -1469,6 +1511,7 @@ export async function upsertStoreCustomerFromOrder(
   input: {
     full_name: string;
     phone: string;
+    email?: string | null;
     address?: string | null;
     district?: string | null;
   }
@@ -1478,6 +1521,7 @@ export async function upsertStoreCustomerFromOrder(
   if (!normalizedDigits) return;
 
   const cleanName = input.full_name.trim() || 'Customer';
+  const cleanEmail = input.email?.trim() || null;
   const cleanAddress = input.address?.trim() || null;
   const cleanDistrict = input.district?.trim() || null;
 
@@ -1496,6 +1540,7 @@ export async function upsertStoreCustomerFromOrder(
       ) {
         patch.full_name = cleanName;
       }
+      if (cleanEmail) patch.email = cleanEmail;
       if (cleanAddress) patch.address = cleanAddress;
       if (cleanDistrict) patch.district = cleanDistrict;
       if (Object.keys(patch).length === 0) return;
@@ -1534,6 +1579,7 @@ export async function upsertStoreCustomerFromOrder(
       store_id: storeId,
       full_name: cleanName,
       phone: cleanPhone,
+      email: cleanEmail,
       district: cleanDistrict,
       address: cleanAddress,
     };

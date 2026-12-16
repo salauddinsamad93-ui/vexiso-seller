@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -15,8 +15,10 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
+  Globe,
   Package,
   ShoppingBag,
+  Store,
   Trash2,
   TrendingUp,
   X,
@@ -24,8 +26,10 @@ import {
 import { formatDateTime, formatTaka, getCategoryLabel, ORDER_STATUS_META } from '../lib/i18n';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import {
+  getOrderChannel,
   KpiReportType,
   Language,
+  OrderChannel,
   OrderRecord,
   ProductRecord,
 } from '../types/vexiso';
@@ -149,12 +153,17 @@ export function estimateOrderCost(
       );
     const qty = Number(item.quantity || 1);
     const sellPrice = Number(item.price || matched?.selling_price || 0);
+    const rawCost =
+      matched?.buying_price ??
+      matched?.cost_price ??
+      matched?.purchase_price ??
+      matched?.cost;
     if (
-      matched?.buying_price != null &&
-      Number.isFinite(Number(matched.buying_price)) &&
-      Number(matched.buying_price) >= 0
+      rawCost != null &&
+      Number.isFinite(Number(rawCost)) &&
+      Number(rawCost) >= 0
     ) {
-      cost += Number(matched.buying_price) * qty;
+      cost += Number(rawCost) * qty;
     } else {
       cost += sellPrice * qty * 0.75;
     }
@@ -260,6 +269,11 @@ export function AnalyticsReportModal({
     reportType === 'todays_orders' ? sevenDaysAgoStr : thirtyDaysAgoStr
   );
   const [toDate, setToDate] = useState<string>(todayStr);
+  const [channelFilter, setChannelFilter] = useState<'all' | OrderChannel>('all');
+
+  useEffect(() => {
+    setChannelFilter('all');
+  }, [reportType, open]);
 
   const [confirmTarget, setConfirmTarget] = useState<{
     kind: 'order' | 'product';
@@ -316,7 +330,7 @@ export function AnalyticsReportModal({
     return d >= startDate && d <= endDate;
   };
 
-  const filteredOrders = useMemo(() => {
+  const reportScopedOrders = useMemo(() => {
     return orders.filter((o) => {
       if (!inRange(o.created_at)) return false;
       if (reportType === 'pending_12h') return o.status === 'pending_12h';
@@ -329,6 +343,25 @@ export function AnalyticsReportModal({
       return true;
     });
   }, [orders, startDate, endDate, reportType]);
+
+  const channelCounts = useMemo(() => {
+    let online = 0;
+    let inShop = 0;
+    for (const o of reportScopedOrders) {
+      if (getOrderChannel(o) === 'in_shop') inShop += 1;
+      else online += 1;
+    }
+    return {
+      all: reportScopedOrders.length,
+      online,
+      inShop,
+    };
+  }, [reportScopedOrders]);
+
+  const filteredOrders = useMemo(() => {
+    if (channelFilter === 'all') return reportScopedOrders;
+    return reportScopedOrders.filter((o) => getOrderChannel(o) === channelFilter);
+  }, [reportScopedOrders, channelFilter]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => inRange(p.created_at));
@@ -601,6 +634,69 @@ export function AnalyticsReportModal({
 
           {/* Scrollable Body */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+            {/* Channel Drill-Down Filter Bar (All | Online | In Shop) for Order KPI Reports */}
+            {reportType !== 'inventory' && (
+              <div className="bg-white border border-slate-200 rounded-xl p-2 flex items-center justify-between gap-2 flex-wrap">
+                <span className="px-2 text-xs font-semibold text-slate-600">
+                  {lang === 'bn' ? 'অর্ডার চ্যানেল:' : 'Order Channel:'}
+                </span>
+                <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg flex-1 sm:flex-none sm:min-w-[320px]">
+                  {(
+                    [
+                      {
+                        key: 'all' as const,
+                        labelEn: 'All',
+                        labelBn: 'সব',
+                        count: channelCounts.all,
+                        icon: null,
+                      },
+                      {
+                        key: 'online' as const,
+                        labelEn: 'Online',
+                        labelBn: 'অনলাইন',
+                        count: channelCounts.online,
+                        icon: Globe,
+                      },
+                      {
+                        key: 'in_shop' as const,
+                        labelEn: 'In Shop',
+                        labelBn: 'দোকানে',
+                        count: channelCounts.inShop,
+                        icon: Store,
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const active = channelFilter === tab.key;
+                    const TabIcon = tab.icon;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setChannelFilter(tab.key)}
+                        className={`min-h-[34px] px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {TabIcon && <TabIcon className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{lang === 'bn' ? tab.labelBn : tab.labelEn}</span>
+                        <span
+                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-full ${
+                            active
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-200/80 text-slate-700'
+                          }`}
+                        >
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Simplified 2-Box Date Range Filter ("From" & "To") + 3 Quick-Select Buttons */}
             <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -965,7 +1061,14 @@ export function AnalyticsReportModal({
                           </div>
                           <p className="text-xs text-slate-500 tabular-nums">
                             {formatDateTime(o.created_at, lang)} ·{' '}
-                            {o.payment_method === 'cod' ? 'COD' : o.payment_method}
+                            {getOrderChannel(o) === 'in_shop'
+                              ? lang === 'bn'
+                                ? 'দোকানে'
+                                : 'In Shop'
+                              : lang === 'bn'
+                                ? 'অনলাইন'
+                                : 'Online'}{' '}
+                            · {o.payment_method === 'cod' ? 'COD' : o.payment_method}
                           </p>
                         </div>
 

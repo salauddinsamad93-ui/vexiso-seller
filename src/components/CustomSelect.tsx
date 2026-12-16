@@ -18,6 +18,7 @@ interface CustomSelectProps {
   buttonClassName?: string;
   menuClassName?: string;
   align?: 'left' | 'right';
+  direction?: 'down' | 'up';
 }
 
 export const CustomSelect: React.FC<CustomSelectProps> = ({
@@ -31,6 +32,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   buttonClassName = '',
   menuClassName = '',
   align = 'left',
+  direction = 'down',
 }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -98,9 +100,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       {open && (
         <div
           role="listbox"
-          className={`absolute z-50 mt-1.5 min-w-[160px] w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-900/5 ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } ${menuClassName}`}
+          className={`absolute z-50 min-w-[160px] w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-900/5 ${
+            direction === 'up' ? 'bottom-full mb-1.5' : 'mt-1.5'
+          } ${align === 'right' ? 'right-0' : 'left-0'} ${menuClassName}`}
         >
           <div className="max-h-60 overflow-y-auto">
             {options.map((option) => {
