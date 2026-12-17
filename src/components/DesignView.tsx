@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   ArrowDown,
   ArrowUp,
@@ -63,11 +62,13 @@ import {
   SupportLinksConfig,
 } from '../types/vexiso';
 import { CategoryMultiSelect } from './CategoryMultiSelect';
+import { MarketingPixelsCard, TrackingPixelsValue } from './MarketingPixelsCard';
 
 interface DesignViewProps {
   store: StoreRecord;
   lang: Language;
   onStoreUpdated: (updated: StoreRecord) => void;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
 const SECTION_LABELS: Record<
@@ -160,7 +161,7 @@ function getInitialStoreCategories(store: StoreRecord): string[] {
   return fromCategory.length > 0 ? fromCategory : ['Electronics & Gadgets'];
 }
 
-export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
+export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: DesignViewProps) {
   const t = COPY[lang];
   const isStarter = (store.plan || 'starter') === 'starter';
   const initialSf = getStorefrontSettings(store);
@@ -218,9 +219,21 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
   const [autoWelcomeMessage, setAutoWelcomeMessage] = useState(
     store.auto_welcome_message ?? existingPayCfgInit.storefront?.auto_welcome_message ?? ''
   );
-  const [storePixelId, setStorePixelId] = useState(
-    store.store_pixel_id ?? existingPayCfgInit.marketing?.fb_pixel_id ?? ''
-  );
+  const [trackingPixels, setTrackingPixels] = useState<TrackingPixelsValue>(() => ({
+    fb_pixel_id:
+      store.store_pixel_id ?? existingPayCfgInit.marketing?.fb_pixel_id ?? '',
+    tiktok_pixel_id:
+      store.tiktok_pixel_id ?? existingPayCfgInit.marketing?.tiktok_pixel_id ?? '',
+    ga4_measurement_id:
+      store.ga4_measurement_id ??
+      existingPayCfgInit.marketing?.ga4_measurement_id ??
+      existingPayCfgInit.marketing?.google_tag_id ??
+      '',
+    gtm_container_id:
+      store.gtm_container_id ?? existingPayCfgInit.marketing?.gtm_container_id ?? '',
+    custom_pixel_code:
+      store.custom_pixel_code ?? existingPayCfgInit.marketing?.custom_pixel_code ?? '',
+  }));
 
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -411,7 +424,11 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
     }
 
     const cleanWelcomeMessage = autoWelcomeMessage.trim();
-    const cleanStorePixelId = storePixelId.replace(/\D/g, '').trim();
+    const cleanStorePixelId = trackingPixels.fb_pixel_id.replace(/\D/g, '').trim();
+    const cleanTiktokPixelId = trackingPixels.tiktok_pixel_id.trim();
+    const cleanGa4Id = trackingPixels.ga4_measurement_id.trim();
+    const cleanGtmId = trackingPixels.gtm_container_id.trim();
+    const cleanCustomPixelCode = trackingPixels.custom_pixel_code.trim();
 
     const existingPayCfg = normalizePaymentConfig(store.payment_config);
     const updatedPayCfg = {
@@ -421,6 +438,11 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         ...existingPayCfg.marketing,
         facebook_url: cleanSupportLinks.facebook || existingPayCfg.marketing?.facebook_url || '',
         fb_pixel_id: cleanStorePixelId,
+        tiktok_pixel_id: cleanTiktokPixelId,
+        ga4_measurement_id: cleanGa4Id,
+        google_tag_id: cleanGa4Id || existingPayCfg.marketing?.google_tag_id || '',
+        gtm_container_id: cleanGtmId,
+        custom_pixel_code: cleanCustomPixelCode,
       },
       storefront: {
         ...existingPayCfg.storefront,
@@ -458,6 +480,10 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         section_order: sectionOrder,
         auto_welcome_message: cleanWelcomeMessage || null,
         store_pixel_id: cleanStorePixelId || null,
+        tiktok_pixel_id: cleanTiktokPixelId || null,
+        ga4_measurement_id: cleanGa4Id || null,
+        gtm_container_id: cleanGtmId || null,
+        custom_pixel_code: cleanCustomPixelCode || null,
         theme: isStarter ? 'vexiso_commerce_v1' : theme,
         theme_id: isStarter ? 'vexiso_commerce_v1' : theme,
         payment_config: updatedPayCfg,
@@ -474,14 +500,17 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
       setTimeout(() => setSavedNotice(false), 3500);
     } catch (err) {
       const rawErr = formatSupabaseError(err, lang);
-      if (/duplicate key|unique constraint|subdomain/i.test(rawErr)) {
-        setErrorMsg(
-          lang === 'bn'
-            ? `"${fullSubdomain}" সাবডোমেইনটি ইতিমধ্যে অন্য একটি দোকানে ব্যবহৃত হচ্ছে। অন্য একটি নাম চেষ্টা করুন।`
-            : `The subdomain "${fullSubdomain}" is already taken by another store. Please choose a different slug.`
+      const displayErr = /duplicate key|unique constraint|subdomain/i.test(rawErr)
+        ? lang === 'bn'
+          ? `"${fullSubdomain}" সাবডোমেইনটি ইতিমধ্যে অন্য একটি দোকানে ব্যবহৃত হচ্ছে। অন্য একটি নাম চেষ্টা করুন।`
+          : `The subdomain "${fullSubdomain}" is already taken by another store. Please choose a different slug.`
+        : rawErr;
+      setErrorMsg(displayErr);
+      if (onErrorToast) {
+        onErrorToast(
+          lang === 'bn' ? 'দোকান সেটিংস সেভ করা যায়নি' : 'Could not save store settings',
+          displayErr
         );
-      } else {
-        setErrorMsg(rawErr);
       }
     } finally {
       setSaving(false);
@@ -1467,95 +1496,71 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
         </div>
       </div>
 
-      {/* 7. Live Chat Auto-Welcome Message & Store-Wide Facebook Pixel */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+      {/* 7. Live Chat Auto-Welcome Message */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-            <Activity className="w-4 h-4" />
+            <MessageCircle className="w-4 h-4" />
           </div>
           <div>
             <h2 className="font-display text-base font-bold text-slate-900">
-              {lang === 'bn'
-                ? 'অটো-রিপ্লাই মেসেজ ও স্টোর পিক্সেল'
-                : 'Live Chat Greeting & Store-Wide Pixel'}
+              {lang === 'bn' ? 'লাইভ চ্যাট অটো-রিপ্লাই মেসেজ' : 'Live Chat Auto-Welcome Message'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {lang === 'bn'
-                ? 'কাস্টমার লাইভ চ্যাটে আসলে স্বয়ংক্রিয় স্বাগত মেসেজ এবং পুরো স্টোরের জন্য Facebook Pixel সেট করুন'
-                : 'Set an automatic Live Chat welcome message and track visitors across your entire storefront'}
+                ? 'কাস্টমার আপনার দোকানের লাইভ চ্যাট খুললে স্বয়ংক্রিয়ভাবে এই স্বাগত বার্তাটি দেখাবে'
+                : 'Shown automatically when a customer opens Live Chat on your storefront'}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Auto-Reply Welcome Message */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="design-auto-welcome"
-              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
-            >
-              <MessageCircle className="w-4 h-4 text-teal-600" />
-              <span>
-                {lang === 'bn'
-                  ? 'অটো-রিপ্লাই স্বাগত মেসেজ (ঐচ্ছিক)'
-                  : 'Auto-Reply Welcome Message (Optional)'}
-              </span>
-            </label>
-            <textarea
-              id="design-auto-welcome"
-              rows={3}
-              value={autoWelcomeMessage}
-              onChange={(e) => {
-                setAutoWelcomeMessage(e.target.value);
-                setSavedNotice(false);
-              }}
-              placeholder={
-                lang === 'bn'
-                  ? 'যেমন: আসসালামু আলাইকুম! আমাদের স্টোরে স্বাগতম। কীভাবে সাহায্য করতে পারি?'
-                  : 'e.g., Assalamu Alaikum! Welcome to our store. How can we help you today?'
-              }
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 resize-y"
-            />
-            <p className="text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'কাস্টমার আপনার দোকানের লাইভ চ্যাট খুললে এই মেসেজটি প্রথমে দেখাবে।'
-                : 'Shown automatically when a customer opens Live Chat on your storefront.'}
-            </p>
-          </div>
-
-          {/* Store-Wide Facebook Pixel ID */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="design-store-pixel"
-              className="text-sm font-medium text-slate-700 flex items-center gap-1.5"
-            >
-              <Activity className="w-4 h-4 text-blue-600" />
-              <span>
-                {lang === 'bn'
-                  ? 'পুরো স্টোরের Facebook Pixel ID (ঐচ্ছিক)'
-                  : 'Store-Wide Facebook Pixel ID (Optional)'}
-              </span>
-            </label>
-            <input
-              id="design-store-pixel"
-              type="text"
-              inputMode="numeric"
-              value={storePixelId}
-              onChange={(e) => {
-                setStorePixelId(e.target.value.replace(/\D/g, ''));
-                setSavedNotice(false);
-              }}
-              placeholder="123456789012345"
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-            />
-            <p className="text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'শুধুমাত্র সংখ্যার Pixel ID দিন — আপনার পুরো দোকান ও চেকআউট ভিজিটর ট্র্যাক করবে।'
-                : 'Numeric Pixel ID only — tracks PageView, AddToCart & Purchase events across your entire storefront.'}
-            </p>
-          </div>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="design-auto-welcome"
+            className="text-sm font-medium text-slate-700 block"
+          >
+            {lang === 'bn'
+              ? 'স্বাগত মেসেজ (ঐচ্ছিক)'
+              : 'Auto-Reply Greeting (Optional)'}
+          </label>
+          <textarea
+            id="design-auto-welcome"
+            rows={2}
+            value={autoWelcomeMessage}
+            onChange={(e) => {
+              setAutoWelcomeMessage(e.target.value);
+              setSavedNotice(false);
+            }}
+            placeholder={
+              lang === 'bn'
+                ? 'যেমন: আসসালামু আলাইকুম! আমাদের স্টোরে স্বাগতম। কীভাবে সাহায্য করতে পারি?'
+                : 'e.g., Assalamu Alaikum! Welcome to our store. How can we help you today?'
+            }
+            className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 resize-y"
+          />
         </div>
       </div>
+
+      {/* 8. Multi-Platform Marketing Pixels & Tracking */}
+      <MarketingPixelsCard
+        value={trackingPixels}
+        onChange={(next) => {
+          setTrackingPixels(next);
+          setSavedNotice(false);
+        }}
+        lang={lang}
+        idPrefix="store-pixel"
+        title={
+          lang === 'bn'
+            ? 'মার্কেটিং পিক্সেল ও ট্র্যাকিং (পুরো স্টোর)'
+            : 'Marketing Pixels & Tracking'
+        }
+        subtitle={
+          lang === 'bn'
+            ? 'পুরো স্টোর ও চেকআউটের ভিজিটর ট্র্যাক করতে Meta, TikTok, GA4, GTM বা কাস্টম স্ক্রিপ্ট যোগ করুন'
+            : 'Track PageView, AddToCart & Purchase events across your entire storefront with Meta, TikTok, GA4, GTM, or custom scripts'
+        }
+      />
 
       {/* 8. Theme Selector */}
       <div className="space-y-3">
@@ -1638,6 +1643,12 @@ export function DesignView({ store, lang, onStoreUpdated }: DesignViewProps) {
       </div>
 
       {/* Bottom Save Bar for convenience on mobile */}
+      {errorMsg && (
+        <div className="flex items-start gap-2.5 p-3.5 text-xs sm:text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
       <div className="flex justify-end pt-1">
         <button
           type="submit"

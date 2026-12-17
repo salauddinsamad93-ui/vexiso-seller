@@ -20,6 +20,7 @@ import {
   PlatformSettingsRecord,
   ProductExtraDetail,
   ProductRecord,
+  PromoCoupon,
   ReturnRequestRecord,
   ReturnRequestStatus,
   ReviewRecord,
@@ -154,6 +155,14 @@ export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
       row.auto_welcome_message ?? row.payment_config?.storefront?.auto_welcome_message ?? '',
     store_pixel_id:
       row.store_pixel_id ?? row.payment_config?.marketing?.fb_pixel_id ?? '',
+    tiktok_pixel_id:
+      row.tiktok_pixel_id ?? row.payment_config?.marketing?.tiktok_pixel_id ?? '',
+    ga4_measurement_id:
+      row.ga4_measurement_id ?? row.payment_config?.marketing?.ga4_measurement_id ?? '',
+    gtm_container_id:
+      row.gtm_container_id ?? row.payment_config?.marketing?.gtm_container_id ?? '',
+    custom_pixel_code:
+      row.custom_pixel_code ?? row.payment_config?.marketing?.custom_pixel_code ?? '',
     store_policies: rawPolicies
       ? {
           ...rawPolicies,
@@ -1942,6 +1951,10 @@ export function normalizeLandingPageRow(raw: Record<string, unknown>): LandingPa
   const cleanPixel = raw.fb_pixel_id
     ? String(raw.fb_pixel_id).replace(/\D/g, '').trim()
     : '';
+  const cleanTiktok = raw.tiktok_pixel_id ? String(raw.tiktok_pixel_id).trim() : '';
+  const cleanGa4 = raw.ga4_measurement_id ? String(raw.ga4_measurement_id).trim() : '';
+  const cleanGtm = raw.gtm_container_id ? String(raw.gtm_container_id).trim() : '';
+  const cleanCustomScript = raw.custom_pixel_code ? String(raw.custom_pixel_code).trim() : '';
 
   return {
     id: String(raw.id || ''),
@@ -1965,6 +1978,10 @@ export function normalizeLandingPageRow(raw: Record<string, unknown>): LandingPa
     packages: normalizeLandingPackages(raw.packages),
     faqs: normalizeLandingFaqs(raw.faqs),
     fb_pixel_id: cleanPixel || null,
+    tiktok_pixel_id: cleanTiktok || null,
+    ga4_measurement_id: cleanGa4 || null,
+    gtm_container_id: cleanGtm || null,
+    custom_pixel_code: cleanCustomScript || null,
     is_active: raw.is_active !== false,
     created_at: String(raw.created_at || new Date().toISOString()),
     updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
@@ -2013,6 +2030,10 @@ export interface UpsertLandingPageInput {
   packages: LandingPagePackage[];
   faqs: LandingPageFaq[];
   fb_pixel_id: string | null;
+  tiktok_pixel_id?: string | null;
+  ga4_measurement_id?: string | null;
+  gtm_container_id?: string | null;
+  custom_pixel_code?: string | null;
   is_active: boolean;
 }
 
@@ -2034,6 +2055,10 @@ export async function upsertStoreLandingPage(
   const cleanPixel = input.fb_pixel_id
     ? input.fb_pixel_id.replace(/\D/g, '').trim()
     : '';
+  const cleanTiktok = input.tiktok_pixel_id ? input.tiktok_pixel_id.trim() : '';
+  const cleanGa4 = input.ga4_measurement_id ? input.ga4_measurement_id.trim() : '';
+  const cleanGtm = input.gtm_container_id ? input.gtm_container_id.trim() : '';
+  const cleanCustomScript = input.custom_pixel_code ? input.custom_pixel_code.trim() : '';
 
   let payload: Record<string, unknown> = {
     store_id: storeId,
@@ -2058,10 +2083,14 @@ export async function upsertStoreLandingPage(
     packages: input.packages,
     faqs: input.faqs,
     fb_pixel_id: cleanPixel || null,
+    tiktok_pixel_id: cleanTiktok || null,
+    ga4_measurement_id: cleanGa4 || null,
+    gtm_container_id: cleanGtm || null,
+    custom_pixel_code: cleanCustomScript || null,
     is_active: Boolean(input.is_active),
   };
 
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 16; attempt++) {
     const query = editingId
       ? supabase
           .from('landing_pages')
@@ -2317,5 +2346,209 @@ export async function submitSubscriptionRequest(
 
   throw new Error('Could not submit subscription request.');
 }
+
+// ============================================================================
+// PROMO CODES (`promo_codes` table filtered by `store_id`)
+// ============================================================================
+
+function normalizePromoCodeRow(raw: Record<string, unknown>): PromoCoupon {
+  const rawType = String(raw.discount_type ?? raw.type ?? 'fixed').toLowerCase();
+  const discountType: 'fixed' | 'percentage' =
+    rawType === 'percentage' || rawType === 'percent' ? 'percentage' : 'fixed';
+  const rawMin = raw.min_order ?? raw.min_order_amount ?? raw.minimum_order ?? 0;
+  const rawUsage = raw.usage_count ?? raw.used_count ?? raw.uses_count ?? 0;
+  const rawActive =
+    raw.is_active !== undefined ? raw.is_active !== false : raw.active !== false;
+  const rawExpires = raw.expires_at ?? raw.expiry_date ?? null;
+
+  return {
+    id: String(raw.id || `cpn-${Date.now()}`),
+    code: String(raw.code || '').trim().toUpperCase(),
+    discount_type: discountType,
+    discount_value: Math.max(0, Number(raw.discount_value ?? raw.value ?? 0) || 0),
+    min_order: Math.max(0, Number(rawMin) || 0),
+    active: Boolean(rawActive),
+    expires_at: rawExpires ? String(rawExpires) : null,
+    usage_count: Math.max(0, Math.floor(Number(rawUsage) || 0)),
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchStorePromoCodes(
+  storeId: string
+): Promise<{ promoCodes: PromoCoupon[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('promo_codes')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { promoCodes: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    promoCodes: ((data as Record<string, unknown>[]) ?? [])
+      .map(normalizePromoCodeRow)
+      .filter((c) => Boolean(c.code)),
+    tableMissing: false,
+  };
+}
+
+export interface UpsertPromoCodeInput {
+  code: string;
+  discount_type: 'fixed' | 'percentage';
+  discount_value: number;
+  min_order: number;
+  active: boolean;
+  expires_at?: string | null;
+  usage_count?: number;
+}
+
+export async function upsertStorePromoCode(
+  storeId: string,
+  input: UpsertPromoCodeInput,
+  editingId?: string
+): Promise<{ promo: PromoCoupon | null; tableMissing: boolean }> {
+  const cleanCode = input.code.trim().toUpperCase().replace(/\s+/g, '');
+  const cleanVal = Math.max(0, Number(input.discount_value || 0));
+  const cleanMin = Math.max(0, Number(input.min_order || 0));
+  const cleanExpires = input.expires_at ? input.expires_at : null;
+  const cleanUsage = Math.max(0, Math.floor(Number(input.usage_count ?? 0) || 0));
+
+  let payload: Record<string, unknown> = {
+    store_id: storeId,
+    code: cleanCode,
+    discount_type: input.discount_type,
+    discount_value: cleanVal,
+    min_order: cleanMin,
+    is_active: Boolean(input.active),
+    expires_at: cleanExpires,
+    usage_count: cleanUsage,
+  };
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const query = editingId
+      ? supabase
+          .from('promo_codes')
+          .update(payload)
+          .eq('id', editingId)
+          .eq('store_id', storeId)
+          .select()
+          .single()
+      : supabase.from('promo_codes').insert(payload).select().single();
+
+    const { data, error } = await query;
+    if (!error) {
+      return {
+        promo: normalizePromoCodeRow(data as Record<string, unknown>),
+        tableMissing: false,
+      };
+    }
+
+    if (isMissingTableError(error)) {
+      return { promo: null, tableMissing: true };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (!missing) throw error;
+
+    const next = { ...payload };
+    if (missing === 'is_active' && !('active' in next)) {
+      delete next.is_active;
+      next.active = Boolean(input.active);
+      payload = next;
+      continue;
+    }
+    if (missing === 'min_order' && !('min_order_amount' in next)) {
+      delete next.min_order;
+      next.min_order_amount = cleanMin;
+      payload = next;
+      continue;
+    }
+    if (missing === 'expires_at' && !('expiry_date' in next)) {
+      delete next.expires_at;
+      next.expiry_date = cleanExpires;
+      payload = next;
+      continue;
+    }
+    if (missing === 'usage_count' && !('used_count' in next)) {
+      delete next.usage_count;
+      next.used_count = cleanUsage;
+      payload = next;
+      continue;
+    }
+    if (missing in next) {
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not save promo code.');
+}
+
+export async function toggleStorePromoCodeActive(
+  storeId: string,
+  promoId: string,
+  isActive: boolean
+): Promise<{ promo: PromoCoupon | null; tableMissing: boolean }> {
+  let payload: Record<string, unknown> = { is_active: isActive };
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data, error } = await supabase
+      .from('promo_codes')
+      .update(payload)
+      .eq('id', promoId)
+      .eq('store_id', storeId)
+      .select()
+      .single();
+
+    if (!error) {
+      return {
+        promo: normalizePromoCodeRow(data as Record<string, unknown>),
+        tableMissing: false,
+      };
+    }
+
+    if (isMissingTableError(error)) {
+      return { promo: null, tableMissing: true };
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing === 'is_active' && !('active' in payload)) {
+      payload = { active: isActive };
+      continue;
+    }
+    throw error;
+  }
+
+  throw new Error('Could not update promo code status.');
+}
+
+export async function deleteStorePromoCode(
+  storeId: string,
+  promoId: string
+): Promise<{ tableMissing: boolean }> {
+  const { error } = await supabase
+    .from('promo_codes')
+    .delete()
+    .eq('id', promoId)
+    .eq('store_id', storeId);
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { tableMissing: true };
+    }
+    throw error;
+  }
+
+  return { tableMissing: false };
+}
+
 
 

@@ -55,6 +55,7 @@ import {
   StoreRecord,
 } from '../types/vexiso';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MarketingPixelsCard } from './MarketingPixelsCard';
 import { ResilientProductImage } from './ResilientProductImage';
 
 interface LandingPagesViewProps {
@@ -65,6 +66,7 @@ interface LandingPagesViewProps {
   tableMissing?: boolean;
   loading: boolean;
   onLandingPagesChange: (next: LandingPageRecord[]) => void;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
 const ACCENT_PRESETS = [
@@ -117,6 +119,10 @@ interface BuilderFormState {
   packages: LandingPagePackage[];
   faqs: LandingPageFaq[];
   fb_pixel_id: string;
+  tiktok_pixel_id: string;
+  ga4_measurement_id: string;
+  gtm_container_id: string;
+  custom_pixel_code: string;
   is_active: boolean;
 }
 
@@ -210,6 +216,7 @@ export function LandingPagesView({
   tableMissing = false,
   loading,
   onLandingPagesChange,
+  onErrorToast,
 }: LandingPagesViewProps) {
   const isBn = lang === 'bn';
   const { stepBack } = useBackNav();
@@ -431,6 +438,10 @@ export function LandingPagesView({
             ],
       faqs: page.faqs.length > 0 ? page.faqs.map((f) => ({ ...f })) : buildDefaultFaqs(lang),
       fb_pixel_id: (page.fb_pixel_id || '').replace(/\D/g, ''),
+      tiktok_pixel_id: page.tiktok_pixel_id || '',
+      ga4_measurement_id: page.ga4_measurement_id || '',
+      gtm_container_id: page.gtm_container_id || '',
+      custom_pixel_code: page.custom_pixel_code || '',
       is_active: page.is_active,
     });
     setEditingId(page.id);
@@ -647,6 +658,10 @@ export function LandingPagesView({
       .filter((f) => f.question.length > 0 && f.answer.length > 0);
 
     const cleanPixel = form.fb_pixel_id.replace(/\D/g, '').trim();
+    const cleanTiktok = form.tiktok_pixel_id.trim();
+    const cleanGa4 = form.ga4_measurement_id.trim();
+    const cleanGtm = form.gtm_container_id.trim();
+    const cleanCustomScript = form.custom_pixel_code.trim();
 
     setSaving(true);
     setErrorMsg(null);
@@ -675,6 +690,10 @@ export function LandingPagesView({
           packages: cleanPackages,
           faqs: cleanFaqs,
           fb_pixel_id: cleanPixel || null,
+          tiktok_pixel_id: cleanTiktok || null,
+          ga4_measurement_id: cleanGa4 || null,
+          gtm_container_id: cleanGtm || null,
+          custom_pixel_code: cleanCustomScript || null,
           is_active: form.is_active,
         },
         editingId || undefined
@@ -694,7 +713,14 @@ export function LandingPagesView({
           : `Landing page "${saved.title}" saved and published!`
       );
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      if (onErrorToast) {
+        onErrorToast(
+          isBn ? 'ল্যান্ডিং পেজ সেভ করা যায়নি' : 'Could not save landing page',
+          msg
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -772,8 +798,6 @@ export function LandingPagesView({
     const selectedProduct = form.product_id ? productById.get(form.product_id) : undefined;
     const selectedProductThumb = getPrimaryProductImage(selectedProduct) || undefined;
     const videoPreview = parseVideoPreview(form.video_url);
-    const pixelDigits = form.fb_pixel_id.replace(/\D/g, '');
-    const pixelValid = pixelDigits.length >= 8;
 
     // Compute live ticking countdown preview parts (DD : HH : MM : SS)
     let remainingTotalSecs = 0;
@@ -1901,55 +1925,57 @@ export function LandingPagesView({
             </div>
           </div>
 
-          {/* Section 6: Facebook Ad Tracking Code (Optional) with Sanitization & Ready Badge */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
-            <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  {isBn
-                    ? '৬. ফেসবুক অ্যাড ট্র্যাকিং কোড (ঐচ্ছিক)'
-                    : '6. Facebook Ad Tracking Code (Optional)'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {isBn
-                    ? 'ফেসবুকে বুস্ট বা অ্যাড চালালে এখানে পিক্সেল কোড বসান, না থাকলে ফাঁকা রাখুন'
-                    : 'Paste your Pixel ID only if you run Facebook ads; otherwise leave blank'}
-                </p>
-              </div>
-              {pixelValid && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold shrink-0">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>
-                    {isBn ? 'ফেসবুক পিক্সেল যুক্ত হয়েছে' : 'Facebook Pixel Ready'}
-                  </span>
-                </span>
-              )}
-            </div>
+          {/* Section 6: Multi-Platform Marketing Pixels & Tracking (Optional) */}
+          <MarketingPixelsCard
+            value={{
+              fb_pixel_id: form.fb_pixel_id,
+              tiktok_pixel_id: form.tiktok_pixel_id,
+              ga4_measurement_id: form.ga4_measurement_id,
+              gtm_container_id: form.gtm_container_id,
+              custom_pixel_code: form.custom_pixel_code,
+            }}
+            onChange={(pixels) =>
+              setForm((f) => ({
+                ...f,
+                fb_pixel_id: pixels.fb_pixel_id,
+                tiktok_pixel_id: pixels.tiktok_pixel_id,
+                ga4_measurement_id: pixels.ga4_measurement_id,
+                gtm_container_id: pixels.gtm_container_id,
+                custom_pixel_code: pixels.custom_pixel_code,
+              }))
+            }
+            lang={lang}
+            idPrefix="lp-pixel"
+            title={
+              isBn
+                ? '৬. মার্কেটিং পিক্সেল ও ট্র্যাকিং (ঐচ্ছিক)'
+                : '6. Marketing Pixels & Tracking (Optional)'
+            }
+            subtitle={
+              isBn
+                ? 'অ্যাড চালালে Meta, TikTok, GA4, GTM বা কাস্টম পিক্সেল কোড বসান; না থাকলে ফাঁকা রাখুন'
+                : 'Connect Meta, TikTok, GA4, GTM, or custom tracking scripts for this page (leave blank if unused)'
+            }
+            placeholders={{
+              fb_pixel_id:
+                store.store_pixel_id || store.payment_config?.marketing?.fb_pixel_id || undefined,
+              tiktok_pixel_id:
+                store.tiktok_pixel_id || store.payment_config?.marketing?.tiktok_pixel_id || undefined,
+              ga4_measurement_id:
+                store.ga4_measurement_id ||
+                store.payment_config?.marketing?.ga4_measurement_id ||
+                undefined,
+              gtm_container_id:
+                store.gtm_container_id || store.payment_config?.marketing?.gtm_container_id || undefined,
+            }}
+          />
 
-            <div className="space-y-1.5">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={form.fb_pixel_id}
-                onChange={(e) => {
-                  const cleanDigits = e.target.value.replace(/\D/g, '').slice(0, 20);
-                  setForm((f) => ({ ...f, fb_pixel_id: cleanDigits }));
-                }}
-                placeholder={
-                  store.payment_config?.marketing?.fb_pixel_id ||
-                  (isBn ? 'যেমন: 123456789012345' : 'e.g., 123456789012345')
-                }
-                className="w-full sm:max-w-sm min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
-              />
-              {pixelDigits.length > 0 && !pixelValid && (
-                <p className="text-[11px] text-amber-700 font-medium">
-                  {isBn
-                    ? 'সঠিক পিক্সেল আইডি নম্বর দিন (কমপক্ষে ৮ সংখ্যা)'
-                    : 'Enter your full numeric Pixel ID (at least 8 digits)'}
-                </p>
-              )}
+          {errorMsg && (
+            <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs sm:text-sm flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
             </div>
-          </div>
+          )}
 
           {/* Submit Footer */}
           <div className="flex items-center justify-end gap-2.5 pt-2">
@@ -2617,7 +2643,17 @@ function buildStarterForm(store: StoreRecord, lang: Language): BuilderFormState 
       },
     ],
     faqs: buildDefaultFaqs(lang),
-    fb_pixel_id: (store.payment_config?.marketing?.fb_pixel_id || '').replace(/\D/g, ''),
+    fb_pixel_id: (store.store_pixel_id || store.payment_config?.marketing?.fb_pixel_id || '').replace(
+      /\D/g,
+      ''
+    ),
+    tiktok_pixel_id: store.tiktok_pixel_id || store.payment_config?.marketing?.tiktok_pixel_id || '',
+    ga4_measurement_id:
+      store.ga4_measurement_id || store.payment_config?.marketing?.ga4_measurement_id || '',
+    gtm_container_id:
+      store.gtm_container_id || store.payment_config?.marketing?.gtm_container_id || '',
+    custom_pixel_code:
+      store.custom_pixel_code || store.payment_config?.marketing?.custom_pixel_code || '',
     is_active: true,
   };
 }

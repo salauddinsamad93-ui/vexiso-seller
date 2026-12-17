@@ -7,12 +7,14 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
   FileText,
   Globe,
   Mail,
   MapPin,
   Megaphone,
   MessageSquare,
+  Pencil,
   Phone,
   Plus,
   RefreshCw,
@@ -31,10 +33,15 @@ import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { formatDateTime, formatTaka, ORDER_STATUS_META } from '../lib/i18n';
 import { formatStoreSubdomain } from '../lib/storeUrl';
 import {
+  deleteStorePromoCode,
   fetchStoreCustomers,
+  fetchStorePromoCodes,
   formatSupabaseError,
+  toggleStorePromoCodeActive,
   updateSellerStore,
+  upsertStorePromoCode,
 } from '../lib/supabase';
+import { MarketingPixelsCard } from './MarketingPixelsCard';
 import {
   BlockedPhoneEntry,
   DEFAULT_MARKETING_CONFIG,
@@ -63,116 +70,315 @@ interface CouponsViewProps {
   store: StoreRecord;
   lang: Language;
   onStoreUpdated: (updated: StoreRecord) => void;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
-export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
-  const paymentConfig = useMemo(
-    () => normalizePaymentConfig(store.payment_config),
-    [store.payment_config]
-  );
-  const coupons = useMemo(
+function toDateInputVal(raw?: string | null): string {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: CouponsViewProps) {
+  const legacyCoupons = useMemo(
     () => normalizeStorePromoCodes(store),
     [store.promo_codes, store.payment_config]
   );
 
+  const [coupons, setCoupons] = useState<PromoCoupon[]>([]);
+  const [tableMissing, setTableMissing] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<'fixed' | 'percentage'>('fixed');
   const [value, setValue] = useState('');
   const [minOrder, setMinOrder] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [formActive, setFormActive] = useState(true);
+
   const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  const persistCoupons = async (nextCoupons: PromoCoupon[], successText: string) => {
-    setSaving(true);
+  const reportError = useCallback(
+    (msg: string, title?: string) => {
+      setErrorMsg(msg);
+      if (onErrorToast) {
+        onErrorToast(
+          title || (lang === 'bn' ? 'প্রোমো কোড সেভ করা যায়নি' : 'Promo code error'),
+          msg
+        );
+      }
+    },
+    [lang, onErrorToast]
+  );
+
+  const loadPromoCodes = useCallback(async () => {
+    setLoading(true);
     setErrorMsg(null);
-    setSavedMsg(null);
     try {
-      const latestPayCfg = normalizePaymentConfig(store.payment_config);
-      const updated = await updateSellerStore(store.id, {
-        promo_codes: toStorePromoCodeEntries(nextCoupons),
-        payment_config: {
-          ...latestPayCfg,
-          coupons: nextCoupons,
-        },
-      });
-      onStoreUpdated(updated);
-      setSavedMsg(successText);
+      const res = await fetchStorePromoCodes(store.id);
+      if (res.tableMissing) {
+        setTableMissing(true);
+        setCoupons(normalizeStorePromoCodes(store));
+      } else {
+        setTableMissing(false);
+        setCoupons(res.promoCodes);
+      }
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      reportError(
+        formatSupabaseError(err, lang),
+        lang === 'bn' ? 'প্রোমো কোড লোড করা যায়নি' : 'Could not load promo codes'
+      );
+      setCoupons(normalizeStorePromoCodes(store));
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
+  }, [store.id]);
+
+  useEffect(() => {
+    void loadPromoCodes();
+  }, [loadPromoCodes]);
+
+  const syncStoreMirror = async (nextCoupons: PromoCoupon[]) => {
+    const latestPayCfg = normalizePaymentConfig(store.payment_config);
+    const updated = await updateSellerStore(store.id, {
+      promo_codes: toStorePromoCodeEntries(nextCoupons),
+      payment_config: {
+        ...latestPayCfg,
+        coupons: nextCoupons,
+      },
+    });
+    onStoreUpdated(updated);
   };
 
-  const handleAddCoupon = async (e: React.FormEvent) => {
+  const resetForm = () => {
+    setEditingId(null);
+    setCode('');
+    setDiscountType('fixed');
+    setValue('');
+    setMinOrder('');
+    setExpiryDate('');
+    setFormActive(true);
+  };
+
+  const startEdit = (coupon: PromoCoupon) => {
+    setEditingId(coupon.id);
+    setCode(coupon.code);
+    setDiscountType(coupon.discount_type);
+    setValue(String(coupon.discount_value));
+    setMinOrder(coupon.min_order && coupon.min_order > 0 ? String(coupon.min_order) : '');
+    setExpiryDate(toDateInputVal(coupon.expires_at));
+    setFormActive(coupon.active);
+    setErrorMsg(null);
+    setSavedMsg(null);
+  };
+
+  const handleSubmitCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setErrorMsg(null);
+    setSavedMsg(null);
+
     const cleanCode = code.trim().toUpperCase().replace(/\s+/g, '');
     const numVal = Number(value);
     const numMin = minOrder.trim() ? Math.max(0, Number(minOrder)) : 0;
 
     if (!cleanCode || cleanCode.length < 3) {
-      setErrorMsg(
-        lang === 'bn' ? 'কমপক্ষে ৩ অক্ষরের কুপন কোড লিখুন (যেমন: EID100)।' : 'Enter a coupon code with at least 3 characters (e.g., EID100).'
+      reportError(
+        lang === 'bn'
+          ? 'কমপক্ষে ৩ অক্ষরের প্রোমো কোড লিখুন (যেমন: EID100)।'
+          : 'Enter a promo code with at least 3 characters (e.g., EID100).'
       );
       return;
     }
     if (!Number.isFinite(numVal) || numVal <= 0) {
-      setErrorMsg(lang === 'bn' ? 'সঠিক ডিসকাউন্ট পরিমাণ দিন।' : 'Enter a valid discount amount.');
+      reportError(lang === 'bn' ? 'সঠিক ডিসকাউন্ট পরিমাণ দিন।' : 'Enter a valid discount value.');
       return;
     }
     if (discountType === 'percentage' && numVal > 90) {
-      setErrorMsg(lang === 'bn' ? 'শতাংশ ডিসকাউন্ট সর্বোচ্চ ৯০% হতে পারে।' : 'Percentage discount cannot exceed 90%.');
+      reportError(
+        lang === 'bn' ? 'শতাংশ ডিসকাউন্ট সর্বোচ্চ ৯০% হতে পারে।' : 'Percentage discount cannot exceed 90%.'
+      );
       return;
     }
-    if (coupons.some((c) => c.code.toUpperCase() === cleanCode)) {
-      setErrorMsg(lang === 'bn' ? 'এই কোডটি আগেই তৈরি করা হয়েছে।' : 'This coupon code already exists.');
+    if (
+      coupons.some(
+        (c) => c.code.toUpperCase() === cleanCode && (!editingId || c.id !== editingId)
+      )
+    ) {
+      reportError(
+        lang === 'bn' ? 'এই প্রোমো কোডটি আগেই তৈরি করা হয়েছে।' : 'This promo code already exists.'
+      );
       return;
     }
 
-    const nextEntry: PromoCoupon = {
-      id: `cpn-${Date.now()}`,
-      code: cleanCode,
-      discount_type: discountType,
-      discount_value: numVal,
-      min_order: Number.isFinite(numMin) ? numMin : 0,
-      active: true,
-      created_at: new Date().toISOString(),
-    };
+    const expiresIso = expiryDate.trim()
+      ? new Date(`${expiryDate.trim()}T23:59:59`).toISOString()
+      : null;
+    const existingEditing = editingId ? coupons.find((c) => c.id === editingId) : undefined;
 
-    await persistCoupons(
-      [nextEntry, ...coupons],
-      lang === 'bn' ? `"${cleanCode}" কুপন চালু হয়েছে!` : `Coupon "${cleanCode}" is now live!`
-    );
-    setCode('');
-    setValue('');
-    setMinOrder('');
+    setSaving(true);
+    try {
+      const res = await upsertStorePromoCode(
+        store.id,
+        {
+          code: cleanCode,
+          discount_type: discountType,
+          discount_value: numVal,
+          min_order: Number.isFinite(numMin) ? numMin : 0,
+          active: formActive,
+          expires_at: expiresIso,
+          usage_count: existingEditing?.usage_count ?? 0,
+        },
+        !tableMissing && editingId ? editingId : undefined
+      );
+
+      let nextCoupons: PromoCoupon[];
+      if (res.tableMissing || !res.promo) {
+        setTableMissing(true);
+        const entry: PromoCoupon = {
+          id: editingId || `cpn-${Date.now()}`,
+          code: cleanCode,
+          discount_type: discountType,
+          discount_value: numVal,
+          min_order: Number.isFinite(numMin) ? numMin : 0,
+          active: formActive,
+          expires_at: expiresIso,
+          usage_count: existingEditing?.usage_count ?? 0,
+          created_at: existingEditing?.created_at || new Date().toISOString(),
+        };
+        const baseList = coupons.length > 0 ? coupons : legacyCoupons;
+        nextCoupons = editingId
+          ? baseList.map((c) => (c.id === editingId ? entry : c))
+          : [entry, ...baseList];
+      } else {
+        const savedPromo = res.promo;
+        nextCoupons = editingId
+          ? coupons.map((c) => (c.id === editingId ? savedPromo : c))
+          : [savedPromo, ...coupons];
+      }
+
+      setCoupons(nextCoupons);
+      await syncStoreMirror(nextCoupons).catch(() => {});
+
+      setSavedMsg(
+        editingId
+          ? lang === 'bn'
+            ? `"${cleanCode}" প্রোমো কোড আপডেট হয়েছে!`
+            : `Promo code "${cleanCode}" updated!`
+          : lang === 'bn'
+            ? `"${cleanCode}" প্রোমো কোড চালু হয়েছে!`
+            : `Promo code "${cleanCode}" created!`
+      );
+      resetForm();
+    } catch (err) {
+      reportError(formatSupabaseError(err, lang));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleToggleCoupon = async (id: string) => {
-    const next = coupons.map((c) => (c.id === id ? { ...c, active: !c.active } : c));
-    await persistCoupons(next, lang === 'bn' ? 'কুপন স্ট্যাটাস আপডেট হয়েছে।' : 'Coupon status updated.');
+  const handleToggleCoupon = async (coupon: PromoCoupon) => {
+    if (busyId || saving) return;
+    const nextActive = !coupon.active;
+    setBusyId(coupon.id);
+    setErrorMsg(null);
+    setSavedMsg(null);
+    try {
+      let nextCoupons: PromoCoupon[];
+      if (!tableMissing) {
+        const res = await toggleStorePromoCodeActive(store.id, coupon.id, nextActive);
+        if (res.tableMissing || !res.promo) {
+          setTableMissing(true);
+          nextCoupons = coupons.map((c) =>
+            c.id === coupon.id ? { ...c, active: nextActive } : c
+          );
+        } else {
+          nextCoupons = coupons.map((c) => (c.id === coupon.id ? res.promo! : c));
+        }
+      } else {
+        nextCoupons = coupons.map((c) =>
+          c.id === coupon.id ? { ...c, active: nextActive } : c
+        );
+      }
+
+      setCoupons(nextCoupons);
+      await syncStoreMirror(nextCoupons).catch(() => {});
+      setSavedMsg(
+        lang === 'bn'
+          ? `প্রোমো কোড স্ট্যাটাস ${nextActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'} করা হয়েছে।`
+          : `Promo code marked ${nextActive ? 'Active' : 'Inactive'}.`
+      );
+    } catch (err) {
+      reportError(
+        formatSupabaseError(err, lang),
+        lang === 'bn' ? 'স্ট্যাটাস আপডেট হয়নি' : 'Could not update promo code'
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleDeleteCoupon = async (id: string) => {
-    const next = coupons.filter((c) => c.id !== id);
-    await persistCoupons(next, lang === 'bn' ? 'কুপন মুছে ফেলা হয়েছে।' : 'Coupon deleted.');
+  const handleDeleteCoupon = async (coupon: PromoCoupon) => {
+    if (busyId || saving) return;
+    setBusyId(coupon.id);
+    setErrorMsg(null);
+    setSavedMsg(null);
+    try {
+      if (!tableMissing) {
+        const res = await deleteStorePromoCode(store.id, coupon.id);
+        if (res.tableMissing) setTableMissing(true);
+      }
+      const nextCoupons = coupons.filter((c) => c.id !== coupon.id);
+      setCoupons(nextCoupons);
+      if (editingId === coupon.id) resetForm();
+      await syncStoreMirror(nextCoupons).catch(() => {});
+      setSavedMsg(
+        lang === 'bn' ? `"${coupon.code}" মুছে ফেলা হয়েছে।` : `Promo code "${coupon.code}" deleted.`
+      );
+    } catch (err) {
+      reportError(
+        formatSupabaseError(err, lang),
+        lang === 'bn' ? 'প্রোমো কোড মুছা যায়নি' : 'Could not delete promo code'
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
     <div className="max-w-3xl space-y-5">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-            <Tag className="w-5 h-5" />
-          </span>
-          <span>{lang === 'bn' ? 'প্রোমো কোড ও কুপন' : 'Promo Codes & Coupons'}</span>
-        </h1>
-        <p className="text-sm text-slate-500 mt-1">
-          {lang === 'bn'
-            ? 'কাস্টমাররা চেকআউটে এই কোডগুলো ব্যবহার করে সাথে সাথে ডিসকাউন্ট পাবে।'
-            : 'Create instant discount codes customers can apply right inside your storefront checkout.'}
-        </p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+              <Tag className="w-5 h-5" />
+            </span>
+            <span>{lang === 'bn' ? 'প্রোমো কোড ও কুপন' : 'Promo Codes & Coupons'}</span>
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {lang === 'bn'
+              ? 'কাস্টমাররা চেকআউটে এই কোডগুলো ব্যবহার করে সাথে সাথে ডিসকাউন্ট পাবে।'
+              : 'Create, edit, and manage discount codes connected directly to your store checkout.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void loadPromoCodes()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+        </button>
       </div>
 
       {errorMsg && (
@@ -189,19 +395,36 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
         </div>
       )}
 
-      {/* Create Coupon Card */}
+      {/* Create / Edit Promo Code Card */}
       <form
-        onSubmit={handleAddCoupon}
+        onSubmit={handleSubmitCoupon}
         className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
       >
-        <p className="text-sm font-bold text-slate-900">
-          {lang === 'bn' ? 'নতুন কুপন তৈরি করুন' : 'Create New Coupon'}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-bold text-slate-900">
+            {editingId
+              ? lang === 'bn'
+                ? 'প্রোমো কোড এডিট করুন'
+                : 'Edit Promo Code'
+              : lang === 'bn'
+                ? 'নতুন প্রোমো কোড তৈরি করুন'
+                : 'Create New Promo Code'}
+          </p>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+            >
+              {lang === 'bn' ? 'এডিট বাতিল' : 'Cancel Edit'}
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
             <label htmlFor="coupon-code" className="block text-xs font-medium text-slate-700">
-              {lang === 'bn' ? 'কুপন কোড *' : 'Coupon Code *'}
+              {lang === 'bn' ? 'প্রোমো কোড *' : 'Promo Code *'}
             </label>
             <input
               id="coupon-code"
@@ -227,7 +450,7 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {lang === 'bn' ? 'নির্দিষ্ট (৳)' : 'Fixed (৳)'}
+                {lang === 'bn' ? 'নির্দিষ্ট (Fixed ৳)' : 'Fixed ৳'}
               </button>
               <button
                 type="button"
@@ -238,7 +461,7 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {lang === 'bn' ? 'শতাংশ (%)' : 'Percent (%)'}
+                {lang === 'bn' ? 'শতাংশ (Percentage %)' : 'Percentage %'}
               </button>
             </div>
           </div>
@@ -247,10 +470,10 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
             <label htmlFor="coupon-val" className="block text-xs font-medium text-slate-700">
               {discountType === 'fixed'
                 ? lang === 'bn'
-                  ? 'ছাড়ের পরিমাণ (৳) *'
+                  ? 'ডিসকাউন্ট পরিমাণ (৳) *'
                   : 'Discount Amount (৳) *'
                 : lang === 'bn'
-                  ? 'ছাড়ের হার (%) *'
+                  ? 'ডিসকাউন্ট হার (%) *'
                   : 'Discount Percent (%) *'}
             </label>
             <input
@@ -267,7 +490,7 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
 
           <div className="space-y-1">
             <label htmlFor="coupon-min" className="block text-xs font-medium text-slate-700">
-              {lang === 'bn' ? 'সর্বনিম্ন অর্ডার (৳) — ঐচ্ছিক' : 'Minimum Order (৳) — Optional'}
+              {lang === 'bn' ? 'সর্বনিম্ন অর্ডার (৳) — ঐচ্ছিক' : 'Minimum Order Amount (৳) — Optional'}
             </label>
             <input
               id="coupon-min"
@@ -279,105 +502,253 @@ export function CouponsView({ store, lang, onStoreUpdated }: CouponsViewProps) {
               className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
             />
           </div>
+
+          <div className="space-y-1">
+            <label htmlFor="coupon-expiry" className="block text-xs font-medium text-slate-700">
+              {lang === 'bn' ? 'মেয়াদ শেষ হওয়ার তারিখ (ঐচ্ছিক)' : 'Expiry Date (Optional)'}
+            </label>
+            <input
+              id="coupon-expiry"
+              type="date"
+              value={expiryDate}
+              onChange={(e) => setExpiryDate(e.target.value)}
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="space-y-1 flex flex-col justify-end">
+            <div className="flex items-center justify-between min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
+              <span className="text-xs font-semibold text-slate-700">
+                {formActive
+                  ? lang === 'bn'
+                    ? 'স্ট্যাটাস: সক্রিয় (Active)'
+                    : 'Status: Active'
+                  : lang === 'bn'
+                    ? 'স্ট্যাটাস: নিষ্ক্রিয় (Inactive)'
+                    : 'Status: Inactive'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={formActive}
+                onClick={() => setFormActive((a) => !a)}
+                className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
+                  formActive ? 'bg-emerald-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                    formActive ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+            >
+              {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+            </button>
+          )}
           <button
             type="submit"
             disabled={saving}
             className="inline-flex items-center gap-1.5 min-h-[42px] px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
           >
-            <Plus className="w-4 h-4" />
-            <span>{saving ? (lang === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...') : lang === 'bn' ? 'কুপন যোগ করুন' : 'Add Coupon'}</span>
+            {editingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            <span>
+              {saving
+                ? lang === 'bn'
+                  ? 'সেভ হচ্ছে...'
+                  : 'Saving...'
+                : editingId
+                  ? lang === 'bn'
+                    ? 'পরিবর্তন সেভ করুন'
+                    : 'Save Changes'
+                  : lang === 'bn'
+                    ? 'প্রোমো কোড যোগ করুন'
+                    : 'Add Promo Code'}
+            </span>
           </button>
         </div>
       </form>
 
-      {/* Active & Inactive Coupons List */}
+      {/* Active & Inactive Promo Codes List */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">
-            {lang === 'bn' ? 'আপনার কুপন তালিকা' : 'Your Promo Codes'} ({coupons.length})
+            {lang === 'bn' ? 'আপনার প্রোমো কোড তালিকা' : 'Your Promo Codes'} ({coupons.length})
           </h2>
         </div>
 
-        {coupons.length === 0 ? (
+        {loading ? (
+          <div className="p-4 space-y-3">
+            {[1, 2].map((i) => (
+              <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+        ) : coupons.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mx-auto">
               <Tag className="w-6 h-6" />
             </div>
             <p className="text-sm font-semibold text-slate-800">
-              {lang === 'bn' ? 'কোনো কুপন এখনো তৈরি করা হয়নি' : 'No promo codes yet'}
+              {lang === 'bn' ? 'কোনো প্রোমো কোড এখনো তৈরি করা হয়নি' : 'No promo codes yet'}
             </p>
             <p className="text-xs text-slate-500">
               {lang === 'bn'
                 ? 'উপরে কোড লিখে আপনার প্রথম ডিসকাউন্ট কুপন তৈরি করুন।'
-                : 'Create your first coupon above to reward shoppers at checkout.'}
+                : 'Create your first promo code above to reward shoppers at checkout.'}
             </p>
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {coupons.map((coupon) => (
-              <div
-                key={coupon.id}
-                className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2.5 py-1 rounded-lg font-mono font-bold text-xs tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-200">
-                      {coupon.code}
-                    </span>
-                    <span className="text-sm font-bold text-emerald-700 font-mono tabular-nums">
-                      {coupon.discount_type === 'fixed'
-                        ? `-${formatTaka(coupon.discount_value, lang)}`
-                        : `-${coupon.discount_value}%`}
-                    </span>
-                    {!coupon.active && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500">
-                        {lang === 'bn' ? 'বন্ধ' : 'Paused'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {coupon.min_order && coupon.min_order > 0
-                      ? lang === 'bn'
-                        ? `সর্বনিম্ন অর্ডার: ${formatTaka(coupon.min_order, lang)}`
-                        : `Min order: ${formatTaka(coupon.min_order, lang)}`
-                      : lang === 'bn'
-                        ? 'যেকোনো অর্ডারে প্রযোজ্য'
-                        : 'Valid on any order total'}
-                  </p>
-                </div>
+            {coupons.map((coupon) => {
+              const isExpired = Boolean(
+                coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now()
+              );
+              const isRowBusy = busyId === coupon.id;
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={coupon.active}
-                    disabled={saving}
-                    onClick={() => handleToggleCoupon(coupon.id)}
-                    className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
-                      coupon.active ? 'bg-emerald-600' : 'bg-slate-200'
-                    }`}
-                  >
-                    <span
-                      className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
-                        coupon.active ? 'translate-x-6' : 'translate-x-1'
+              return (
+                <div
+                  key={coupon.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-1 rounded-lg font-mono font-bold text-xs tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-200">
+                        {coupon.code}
+                      </span>
+                      <span className="text-xs font-medium text-slate-600">
+                        {coupon.discount_type === 'fixed'
+                          ? lang === 'bn'
+                            ? 'Fixed ৳'
+                            : 'Fixed ৳'
+                          : lang === 'bn'
+                            ? 'Percentage %'
+                            : 'Percentage %'}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span className="text-sm font-bold text-emerald-700 font-mono tabular-nums">
+                        {coupon.discount_type === 'fixed'
+                          ? `-${formatTaka(coupon.discount_value, lang)}`
+                          : `-${coupon.discount_value}%`}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${
+                          coupon.active ? 'text-emerald-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {coupon.active
+                          ? lang === 'bn'
+                            ? 'সক্রিয় (Active)'
+                            : 'Active'
+                          : lang === 'bn'
+                            ? 'নিষ্ক্রিয় (Inactive)'
+                            : 'Inactive'}
+                      </span>
+                      {isExpired && (
+                        <span className="text-xs font-semibold text-rose-600">
+                          · {lang === 'bn' ? 'মেয়াদ শেষ' : 'Expired'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 text-xs text-slate-500 flex-wrap tabular-nums">
+                      <span>
+                        {coupon.min_order && coupon.min_order > 0
+                          ? lang === 'bn'
+                            ? `সর্বনিম্ন অর্ডার: ${formatTaka(coupon.min_order, lang)}`
+                            : `Min order: ${formatTaka(coupon.min_order, lang)}`
+                          : lang === 'bn'
+                            ? 'সর্বনিম্ন অর্ডার: নেই'
+                            : 'Min order: None'}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-slate-400" />
+                        {coupon.expires_at
+                          ? lang === 'bn'
+                            ? `মেয়াদ: ${formatDateTime(coupon.expires_at, lang)}`
+                            : `Expires: ${new Date(coupon.expires_at).toLocaleDateString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric',
+                              })}`
+                          : lang === 'bn'
+                            ? 'মেয়াদ: সীমাহীন'
+                            : 'No expiry'}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span className="font-mono font-medium text-slate-600">
+                        {lang === 'bn'
+                          ? `ব্যবহার: ${coupon.usage_count ?? 0} বার`
+                          : `Used: ${coupon.usage_count ?? 0}`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 shrink-0">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={coupon.active}
+                      aria-label={
+                        coupon.active
+                          ? `Deactivate ${coupon.code}`
+                          : `Activate ${coupon.code}`
+                      }
+                      disabled={saving || isRowBusy}
+                      onClick={() => void handleToggleCoupon(coupon)}
+                      className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                        coupon.active ? 'bg-emerald-600' : 'bg-slate-200'
                       }`}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleDeleteCoupon(coupon.id)}
-                    aria-label={`Delete ${coupon.code}`}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                          coupon.active ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving || isRowBusy}
+                      onClick={() => startEdit(coupon)}
+                      aria-label={`Edit ${coupon.code}`}
+                      title={lang === 'bn' ? 'এডিট করুন' : 'Edit'}
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving || isRowBusy}
+                      onClick={() => void handleDeleteCoupon(coupon)}
+                      aria-label={`Delete ${coupon.code}`}
+                      title={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete'}
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -1364,12 +1735,14 @@ interface MarketingPoliciesViewProps {
   store: StoreRecord;
   lang: Language;
   onStoreUpdated: (updated: StoreRecord) => void;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
 export function MarketingPoliciesView({
   store,
   lang,
   onStoreUpdated,
+  onErrorToast,
 }: MarketingPoliciesViewProps) {
   const paymentConfig = useMemo(
     () => normalizePaymentConfig(store.payment_config),
@@ -1384,6 +1757,15 @@ export function MarketingPoliciesView({
   const [form, setForm] = useState<StoreMarketingConfig>(() => ({
     ...DEFAULT_MARKETING_CONFIG,
     ...(paymentConfig.marketing || {}),
+    fb_pixel_id: store.store_pixel_id ?? paymentConfig.marketing?.fb_pixel_id ?? '',
+    tiktok_pixel_id: store.tiktok_pixel_id ?? paymentConfig.marketing?.tiktok_pixel_id ?? '',
+    ga4_measurement_id:
+      store.ga4_measurement_id ??
+      paymentConfig.marketing?.ga4_measurement_id ??
+      paymentConfig.marketing?.google_tag_id ??
+      '',
+    gtm_container_id: store.gtm_container_id ?? paymentConfig.marketing?.gtm_container_id ?? '',
+    custom_pixel_code: store.custom_pixel_code ?? paymentConfig.marketing?.custom_pixel_code ?? '',
   }));
 
   const [returnPolicyEnabled, setReturnPolicyEnabled] = useState<boolean>(() =>
@@ -1473,8 +1855,19 @@ export function MarketingPoliciesView({
       return_refund_policy: returnPolicyEnabled ? combinedReturnSummary : '',
     };
 
+    const cleanMetaPixel = form.fb_pixel_id.replace(/\D/g, '').trim();
+    const cleanTiktok = (form.tiktok_pixel_id || '').trim();
+    const cleanGa4 = (form.ga4_measurement_id || form.google_tag_id || '').trim();
+    const cleanGtm = (form.gtm_container_id || '').trim();
+    const cleanCustomScript = (form.custom_pixel_code || '').trim();
+
     try {
       const updated = await updateSellerStore(store.id, {
+        store_pixel_id: cleanMetaPixel || null,
+        tiktok_pixel_id: cleanTiktok || null,
+        ga4_measurement_id: cleanGa4 || null,
+        gtm_container_id: cleanGtm || null,
+        custom_pixel_code: cleanCustomScript || null,
         return_policy_enabled: returnPolicyEnabled,
         custom_return_policy: cleanCustomReturn,
         custom_refund_policy: cleanCustomRefund,
@@ -1483,8 +1876,13 @@ export function MarketingPoliciesView({
           ...paymentConfig,
           store_policies: cleanedPolicies,
           marketing: {
-            fb_pixel_id: form.fb_pixel_id.trim(),
-            google_tag_id: form.google_tag_id.trim(),
+            ...paymentConfig.marketing,
+            fb_pixel_id: cleanMetaPixel,
+            tiktok_pixel_id: cleanTiktok,
+            ga4_measurement_id: cleanGa4,
+            google_tag_id: cleanGa4,
+            gtm_container_id: cleanGtm,
+            custom_pixel_code: cleanCustomScript,
             facebook_url: form.facebook_url.trim(),
             instagram_url: form.instagram_url.trim(),
             youtube_url: form.youtube_url.trim(),
@@ -1504,7 +1902,12 @@ export function MarketingPoliciesView({
           : 'Marketing & Store Policies saved!'
       );
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      onErrorToast?.(
+        lang === 'bn' ? 'সেটিংস সেভ করা যায়নি' : 'Could Not Save Settings',
+        msg
+      );
     } finally {
       setSaving(false);
     }
@@ -1577,49 +1980,35 @@ export function MarketingPoliciesView({
         </div>
       )}
 
-      {/* Tracking Pixels */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">
-            {lang === 'bn' ? 'অ্যাড ট্র্যাকিং ও অ্যানালিটিক্স' : 'Ad Tracking & Analytics'}
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {lang === 'bn'
-              ? 'Facebook Boost / Meta Ads ও Google Ads ট্র্যাক করার জন্য আইডি দিন।'
-              : 'Add your Meta Pixel or Google Tag ID to measure ad conversions.'}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div className="space-y-1">
-            <label htmlFor="mkt-fb-pixel" className="block text-xs font-medium text-slate-700">
-              Facebook / Meta Pixel ID
-            </label>
-            <input
-              id="mkt-fb-pixel"
-              type="text"
-              value={form.fb_pixel_id}
-              onChange={(e) => setForm((f) => ({ ...f, fb_pixel_id: e.target.value }))}
-              placeholder="e.g., 123456789012345"
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="mkt-gtag" className="block text-xs font-medium text-slate-700">
-              Google Tag / GA4 ID
-            </label>
-            <input
-              id="mkt-gtag"
-              type="text"
-              value={form.google_tag_id}
-              onChange={(e) => setForm((f) => ({ ...f, google_tag_id: e.target.value }))}
-              placeholder="e.g., G-XXXXXXXXXX"
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500"
-            />
-          </div>
-        </div>
-      </div>
+      {/* Multi-Platform Tracking Pixels */}
+      <MarketingPixelsCard
+        value={{
+          fb_pixel_id: form.fb_pixel_id || '',
+          tiktok_pixel_id: form.tiktok_pixel_id || '',
+          ga4_measurement_id: form.ga4_measurement_id || form.google_tag_id || '',
+          gtm_container_id: form.gtm_container_id || '',
+          custom_pixel_code: form.custom_pixel_code || '',
+        }}
+        onChange={(pixels) =>
+          setForm((f) => ({
+            ...f,
+            fb_pixel_id: pixels.fb_pixel_id,
+            tiktok_pixel_id: pixels.tiktok_pixel_id,
+            ga4_measurement_id: pixels.ga4_measurement_id,
+            google_tag_id: pixels.ga4_measurement_id,
+            gtm_container_id: pixels.gtm_container_id,
+            custom_pixel_code: pixels.custom_pixel_code,
+          }))
+        }
+        lang={lang}
+        idPrefix="mkt-pixel"
+        title={lang === 'bn' ? 'মার্কেটিং পিক্সেল ও ট্র্যাকিং' : 'Marketing Pixels & Tracking'}
+        subtitle={
+          lang === 'bn'
+            ? 'Facebook, TikTok, GA4, Google Tag Manager অথবা কাস্টম স্ক্রিপ্ট সেট করুন।'
+            : 'Connect Meta/Facebook, TikTok, GA4, Google Tag Manager, or custom tracking scripts.'
+        }
+      />
 
       {/* Social Media Links */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">

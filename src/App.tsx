@@ -1405,6 +1405,13 @@ export default function App() {
             tableMissing={landingPagesTableMissing}
             loading={dataLoading}
             onLandingPagesChange={setLandingPages}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 
@@ -1471,6 +1478,13 @@ export default function App() {
             store={store}
             lang={lang}
             onStoreUpdated={(updated) => setStore(updated)}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 
@@ -1503,6 +1517,13 @@ export default function App() {
             store={store}
             lang={lang}
             onStoreUpdated={(updated) => setStore(updated)}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 
@@ -1529,6 +1550,13 @@ export default function App() {
             store={store}
             lang={lang}
             onStoreUpdated={(updated) => setStore(updated)}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
       </AppShell>

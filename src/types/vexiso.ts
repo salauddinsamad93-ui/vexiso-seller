@@ -130,11 +130,14 @@ export interface StorefrontSettings {
 export type ProductStatus = 'active' | 'draft';
 
 export interface StorePromoCodeEntry {
+  id?: string;
   code: string;
   discount_type: 'fixed' | 'percentage';
   discount_value: number;
   min_order: number;
   active: boolean;
+  expires_at?: string | null;
+  usage_count?: number;
 }
 
 export interface PromoCoupon {
@@ -144,6 +147,8 @@ export interface PromoCoupon {
   discount_value: number;
   min_order?: number;
   active: boolean;
+  expires_at?: string | null;
+  usage_count?: number;
   created_at: string;
 }
 
@@ -155,6 +160,10 @@ export interface BlockedPhoneEntry {
 
 export interface StoreMarketingConfig {
   fb_pixel_id: string;
+  tiktok_pixel_id?: string;
+  ga4_measurement_id?: string;
+  gtm_container_id?: string;
+  custom_pixel_code?: string;
   google_tag_id: string;
   facebook_url: string;
   instagram_url: string;
@@ -174,6 +183,10 @@ export interface StorePoliciesConfig {
 
 export const DEFAULT_MARKETING_CONFIG: StoreMarketingConfig = {
   fb_pixel_id: '',
+  tiktok_pixel_id: '',
+  ga4_measurement_id: '',
+  gtm_container_id: '',
+  custom_pixel_code: '',
   google_tag_id: '',
   facebook_url: '',
   instagram_url: '',
@@ -250,6 +263,10 @@ export interface StoreRecord {
   section_order?: HomepageSectionItem[] | string[] | null;
   auto_welcome_message?: string | null;
   store_pixel_id?: string | null;
+  tiktok_pixel_id?: string | null;
+  ga4_measurement_id?: string | null;
+  gtm_container_id?: string | null;
+  custom_pixel_code?: string | null;
   payment_config?: Partial<PaymentConfig> | null;
   store_policies?: Partial<StorePoliciesConfig> | null;
   promo_codes?: StorePromoCodeEntry[] | null;
@@ -591,6 +608,10 @@ export interface LandingPageRecord {
   packages: LandingPagePackage[];
   faqs: LandingPageFaq[];
   fb_pixel_id?: string | null;
+  tiktok_pixel_id?: string | null;
+  ga4_measurement_id?: string | null;
+  gtm_container_id?: string | null;
+  custom_pixel_code?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at?: string;
@@ -1005,6 +1026,10 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
     blocked_phones: Array.isArray(raw?.blocked_phones) ? raw.blocked_phones : [],
     marketing: {
       fb_pixel_id: raw?.marketing?.fb_pixel_id ?? '',
+      tiktok_pixel_id: raw?.marketing?.tiktok_pixel_id ?? '',
+      ga4_measurement_id: raw?.marketing?.ga4_measurement_id ?? '',
+      gtm_container_id: raw?.marketing?.gtm_container_id ?? '',
+      custom_pixel_code: raw?.marketing?.custom_pixel_code ?? '',
       google_tag_id: raw?.marketing?.google_tag_id ?? '',
       facebook_url: raw?.marketing?.facebook_url ?? '',
       instagram_url: raw?.marketing?.instagram_url ?? '',
@@ -1242,6 +1267,8 @@ export function normalizeStorePromoCodes(
       discount_value: Number(item.discount_value || 0),
       min_order: Number(item.min_order ?? 0),
       active: item.active !== false,
+      expires_at: item.expires_at ? String(item.expires_at) : null,
+      usage_count: Math.max(0, Math.floor(Number(item.usage_count ?? 0) || 0)),
       created_at: item.created_at || new Date().toISOString(),
     });
   }
@@ -1251,12 +1278,14 @@ export function normalizeStorePromoCodes(
     if (!code) continue;
     if (!byCode.has(code)) {
       byCode.set(code, {
-        id: `cpn-${code}`,
+        id: entry.id || `cpn-${code}`,
         code,
         discount_type: entry.discount_type === 'percentage' ? 'percentage' : 'fixed',
         discount_value: Number(entry.discount_value || 0),
         min_order: Number(entry.min_order ?? 0),
         active: entry.active !== false,
+        expires_at: entry.expires_at ? String(entry.expires_at) : null,
+        usage_count: Math.max(0, Math.floor(Number(entry.usage_count ?? 0) || 0)),
         created_at: new Date().toISOString(),
       });
     }
@@ -1267,11 +1296,14 @@ export function normalizeStorePromoCodes(
 
 export function toStorePromoCodeEntries(coupons: PromoCoupon[]): StorePromoCodeEntry[] {
   return coupons.map((c) => ({
+    id: c.id,
     code: c.code.trim().toUpperCase(),
     discount_type: c.discount_type === 'percentage' ? 'percentage' : 'fixed',
     discount_value: Number(c.discount_value || 0),
     min_order: Math.max(0, Number(c.min_order ?? 0)),
     active: Boolean(c.active),
+    expires_at: c.expires_at || null,
+    usage_count: Math.max(0, Math.floor(Number(c.usage_count ?? 0) || 0)),
   }));
 }
 
