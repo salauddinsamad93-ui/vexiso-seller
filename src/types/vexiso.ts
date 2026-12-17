@@ -538,6 +538,7 @@ export interface LiveToastAlert {
   title: string;
   message: string;
   createdAt: string;
+  variant?: 'info' | 'error';
 }
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {

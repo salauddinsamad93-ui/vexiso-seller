@@ -66,6 +66,7 @@ interface ProductsViewProps {
   loading: boolean;
   onProductsChange: (next: ProductRecord[]) => void;
   onManageStoreCategories: () => void;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
 const MAX_PRODUCT_IMAGES = 6;
@@ -108,6 +109,7 @@ export function ProductsView({
   loading,
   onProductsChange,
   onManageStoreCategories,
+  onErrorToast,
 }: ProductsViewProps) {
   const t = COPY[lang];
   const themeColor = primaryColor || '#F85606';
@@ -139,6 +141,7 @@ export function ProductsView({
 
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalSessionKey, setModalSessionKey] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductFormState>(() => makeEmptyForm());
   const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
@@ -147,6 +150,16 @@ export function ProductsView({
   const [saving, setSaving] = useState(false);
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const reportError = (msg: string, actionLabel?: string) => {
+    setErrorMsg(msg);
+    if (onErrorToast) {
+      onErrorToast(
+        actionLabel || (lang === 'bn' ? 'পণ্য সেভ করা যায়নি' : 'Could not save product'),
+        msg
+      );
+    }
+  };
 
   const { stepBack } = useBackNav();
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null);
@@ -174,6 +187,7 @@ export function ProductsView({
     setMoreOptionsOpen(false);
     setCompressionSummary(null);
     setErrorMsg(null);
+    setModalSessionKey((k) => k + 1);
     setModalOpen(true);
   };
 
@@ -220,6 +234,7 @@ export function ProductsView({
     setMoreOptionsOpen(hasAdvancedFilled);
     setCompressionSummary(null);
     setErrorMsg(null);
+    setModalSessionKey((k) => k + 1);
     setModalOpen(true);
   };
 
@@ -275,7 +290,10 @@ export function ProductsView({
       });
       onProductsChange([cloned, ...products]);
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      reportError(
+        formatSupabaseError(err, lang),
+        lang === 'bn' ? 'পণ্য ক্লোন করা যায়নি' : 'Could not clone product'
+      );
     } finally {
       setCloningId(null);
     }
@@ -324,7 +342,10 @@ export function ProductsView({
         `${batch.length} ${lang === 'bn' ? 'টি ছবি' : batch.length > 1 ? 'photos' : 'photo'}: ${totalOrigKB} KB → ${totalOutKB} KB WebP`
       );
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      reportError(
+        formatSupabaseError(err, lang),
+        lang === 'bn' ? 'ছবি আপলোড ব্যর্থ হয়েছে' : 'Photo upload failed'
+      );
     } finally {
       setCompressing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -380,19 +401,17 @@ export function ProductsView({
     const minPrice = form.min_price.trim() ? Number(form.min_price) : null;
 
     if (form.images.length === 0) {
-      setErrorMsg(
-        lang === 'bn'
-          ? 'কমপক্ষে ১টি পণ্যের ছবি যোগ করুন।'
-          : 'Please add at least 1 product photo.'
+      reportError(
+        lang === 'bn' ? 'কমপক্ষে ১টি পণ্যের ছবি যোগ করুন।' : 'Please add at least 1 product photo.'
       );
       return;
     }
     if (!form.title.trim()) {
-      setErrorMsg(lang === 'bn' ? 'পণ্যের নাম লিখুন।' : 'Please enter a product title.');
+      reportError(lang === 'bn' ? 'পণ্যের নাম লিখুন।' : 'Please enter a product title.');
       return;
     }
     if (rawBuying === '' || !Number.isFinite(buyingPrice) || buyingPrice < 0) {
-      setErrorMsg(
+      reportError(
         lang === 'bn'
           ? 'নিট লাভ হিসাবের জন্য কেনা / উৎপাদন খরচ (৳) লিখুন।'
           : 'Please enter the buying / cost price (৳) for accurate profit tracking.'
@@ -400,19 +419,19 @@ export function ProductsView({
       return;
     }
     if (!Number.isFinite(sellingPrice) || sellingPrice <= 0) {
-      setErrorMsg(
+      reportError(
         lang === 'bn' ? 'সঠিক বিক্রয় মূল্য (৳) লিখুন।' : 'Please enter a valid selling price (৳).'
       );
       return;
     }
     if (rawStock === '' || !Number.isFinite(parsedStock) || parsedStock < 0) {
-      setErrorMsg(
+      reportError(
         lang === 'bn' ? 'পণ্যের স্টক সংখ্যা লিখুন।' : 'Please enter the stock quantity.'
       );
       return;
     }
     if (!form.description.trim()) {
-      setErrorMsg(
+      reportError(
         lang === 'bn' ? 'পণ্যের বিবরণ লিখুন।' : 'Please enter a product description.'
       );
       return;
@@ -485,7 +504,7 @@ export function ProductsView({
       }
       setModalOpen(false);
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      reportError(formatSupabaseError(err, lang));
     } finally {
       setSaving(false);
     }
@@ -499,7 +518,10 @@ export function ProductsView({
       onProductsChange(products.filter((p) => p.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      reportError(
+        formatSupabaseError(err, lang),
+        lang === 'bn' ? 'পণ্য মুছে ফেলা যায়নি' : 'Could not delete product'
+      );
     } finally {
       setDeleting(false);
     }
@@ -1225,6 +1247,7 @@ export function ProductsView({
                       value={form.variants_tree}
                       productImages={form.images}
                       lang={lang}
+                      resetKey={modalSessionKey}
                       onChange={(nextTree) => setForm((f) => ({ ...f, variants_tree: nextTree }))}
                     />
 
@@ -1330,6 +1353,13 @@ export function ProductsView({
                   </div>
                 )}
               </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs sm:text-sm flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
 
               {/* Footer Actions */}
               <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-100">

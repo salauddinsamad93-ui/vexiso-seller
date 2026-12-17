@@ -280,7 +280,12 @@ export default function App() {
       category: NotificationCategory,
       title: string,
       message: string,
-      options?: { force?: boolean; id?: string; skipAddToList?: boolean }
+      options?: {
+        force?: boolean;
+        id?: string;
+        skipAddToList?: boolean;
+        variant?: 'info' | 'error';
+      }
     ) => {
       const prefs = notifPrefsRef.current;
       if (!options?.force && !isCategoryEnabled(prefs, category)) {
@@ -291,7 +296,9 @@ export default function App() {
       const nowIso = new Date().toISOString();
       emittedAlertIdsRef.current.add(alertId);
 
-      triggerOrderPushNotification(title, message, prefs.sound_enabled);
+      if (options?.variant !== 'error') {
+        triggerOrderPushNotification(title, message, prefs.sound_enabled);
+      }
 
       setActiveToast({
         id: alertId,
@@ -299,6 +306,7 @@ export default function App() {
         title,
         message,
         createdAt: nowIso,
+        variant: options?.variant || 'info',
       });
 
       if (toastTimerRef.current) {
@@ -1182,25 +1190,47 @@ export default function App() {
     }
   };
 
-  // Floating Top Live Toast Alert (renders smoothly above both Admin Panel & Live Storefront)
+  // Floating Top Live Toast Alert (renders smoothly above both Admin Panel, Modals & Live Storefront)
   const toastNode = activeToast ? (
     <div
-      role="status"
-      aria-live="polite"
-      className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-[70] bg-slate-900 text-white rounded-xl shadow-2xl border border-slate-700/80 p-3.5 flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200"
+      role={activeToast.variant === 'error' ? 'alert' : 'status'}
+      aria-live={activeToast.variant === 'error' ? 'assertive' : 'polite'}
+      className={`fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-[80] text-white rounded-xl shadow-2xl border p-3.5 flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200 ${
+        activeToast.variant === 'error'
+          ? 'bg-rose-950 border-rose-500/70'
+          : 'bg-slate-900 border-slate-700/80'
+      }`}
     >
-      <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
-        <BellRing className="w-4 h-4" />
+      <div
+        className={`w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0 ${
+          activeToast.variant === 'error' ? 'bg-rose-600' : 'bg-teal-600'
+        }`}
+      >
+        {activeToast.variant === 'error' ? (
+          <AlertCircle className="w-4 h-4" />
+        ) : (
+          <BellRing className="w-4 h-4" />
+        )}
       </div>
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="text-xs font-bold text-white leading-snug">{activeToast.title}</p>
-        <p className="text-xs text-slate-300 leading-relaxed">{activeToast.message}</p>
+        <p
+          className={`text-xs leading-relaxed ${
+            activeToast.variant === 'error' ? 'text-rose-100' : 'text-slate-300'
+          }`}
+        >
+          {activeToast.message}
+        </p>
       </div>
       <button
         type="button"
         onClick={() => setActiveToast(null)}
         aria-label="Dismiss notification"
-        className="w-7 h-7 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
+        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 cursor-pointer ${
+          activeToast.variant === 'error'
+            ? 'text-rose-200 hover:text-white hover:bg-rose-900'
+            : 'text-slate-400 hover:text-white hover:bg-slate-800'
+        }`}
       >
         <X className="w-4 h-4" />
       </button>
@@ -1356,6 +1386,13 @@ export default function App() {
             loading={dataLoading}
             onProductsChange={handleProductsChange}
             onManageStoreCategories={() => handleDrillDownSection('design')}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 
