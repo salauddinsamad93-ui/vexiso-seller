@@ -400,6 +400,12 @@ export const ORDER_STATUS_META: Record<
     colorClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
     dotColor: 'bg-emerald-600',
   },
+  return_requested: {
+    en: 'Return Requested',
+    bn: 'রিটার্ন/রিফান্ড আবেদন',
+    colorClass: 'text-amber-800 bg-amber-50 border-amber-200',
+    dotColor: 'bg-amber-500',
+  },
   cancelled: {
     en: 'Cancelled',
     bn: 'বাতিল',

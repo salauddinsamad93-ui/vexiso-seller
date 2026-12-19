@@ -315,8 +315,8 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
   }> = [
     {
       id: 'approved',
-      labelEn: 'Approve',
-      labelBn: 'অনুমোদন',
+      labelEn: 'Approve / Returned',
+      labelBn: 'অনুমোদন / রিটার্ন',
       icon: <CheckCircle2 className="w-4 h-4 shrink-0" />,
       activeClass: 'border-emerald-500 bg-emerald-50 text-emerald-900',
     },
@@ -768,8 +768,8 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                 : 'Updating...'
               : decision === 'approved'
                 ? lang === 'bn'
-                  ? 'অনুমোদন করুন'
-                  : 'Approve Request'
+                  ? 'অনুমোদন ও রিটার্ন করুন'
+                  : 'Approve / Returned'
                 : decision === 'need_info'
                   ? lang === 'bn'
                     ? 'তথ্য সংশোধন চান'

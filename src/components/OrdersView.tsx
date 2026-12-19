@@ -107,15 +107,30 @@ const COURIER_LABELS: Record<CourierProviderId, { en: string; bn: string }> = {
 
 type DateFilterKey = 'all' | 'today' | '7d' | '30d';
 
+type StatusFilterKey = 'all' | OrderStatus | 'return_refund_req';
+
 const ALL_STATUSES: OrderStatus[] = [
   'pending_12h',
   'confirmed',
   'packed',
   'shipped',
   'delivered',
+  'return_requested',
   'cancelled',
   'returned',
   'refunded',
+];
+
+const STATUS_FILTER_BAR_ITEMS: Array<OrderStatus | 'return_refund_req'> = [
+  'pending_12h',
+  'confirmed',
+  'packed',
+  'shipped',
+  'delivered',
+  'return_refund_req',
+  'returned',
+  'refunded',
+  'cancelled',
 ];
 
 const STATUS_DOT_CLASS: Record<OrderStatus, string> = {
@@ -124,6 +139,7 @@ const STATUS_DOT_CLASS: Record<OrderStatus, string> = {
   packed: 'bg-indigo-500',
   shipped: 'bg-purple-500',
   delivered: 'bg-emerald-500',
+  return_requested: 'bg-amber-500',
   cancelled: 'bg-rose-500',
   returned: 'bg-slate-500',
   refunded: 'bg-teal-600',
@@ -179,6 +195,11 @@ function buildOrderNotificationContent(
         title: `অর্ডার ডেলিভারি সম্পন্ন (${orderCode})`,
         message: `আপনার অর্ডার ${orderCode} সফলভাবে ডেলিভারি হয়েছে। রিভিউ দিতে ভুলবেন না!`,
       };
+    case 'return_requested':
+      return {
+        title: `রিটার্ন / রিফান্ড আবেদন (${orderCode})`,
+        message: `${shop} আপনার অর্ডার ${orderCode}-এর রিটার্ন/রিফান্ড আবেদনটি যাচাই করছে।`,
+      };
     case 'cancelled':
       return {
         title: `অর্ডার বাতিল করা হয়েছে (${orderCode})`,
@@ -227,7 +248,7 @@ export function OrdersView({
 
   const [sectionTab, setSectionTab] = useState<'orders' | 'returns'>('orders');
   const [channelFilter, setChannelFilter] = useState<'all' | OrderChannel>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>('all');
   const [returnSubFilter, setReturnSubFilter] = useState<ReturnSubFilterKey>('all');
   const [dateFilter, setDateFilter] = useState<DateFilterKey>('all');
   const [startDate, setStartDate] = useState<string>('');
@@ -370,6 +391,31 @@ export function OrdersView({
     return null;
   };
 
+  const getActiveReturnBadgeInfo = (
+    order: OrderRecord,
+    linkedReq: ReturnRequestRecord | null
+  ): { en: string; bn: string } | null => {
+    if (order.status === 'returned' || order.status === 'refunded') return null;
+    if (linkedReq) {
+      if (linkedReq.status === 'need_info') {
+        return { en: 'Need Info', bn: 'তথ্য প্রয়োজন' };
+      }
+      if (linkedReq.status === 'approved') {
+        return { en: 'Approved', bn: 'অনুমোদিত' };
+      }
+      if (linkedReq.status === 'pending') {
+        return linkedReq.request_type === 'refund'
+          ? { en: 'Refund Req', bn: 'রিফান্ড আবেদন' }
+          : { en: 'Return Req', bn: 'রিটার্ন আবেদন' };
+      }
+      return null;
+    }
+    if (order.status === 'return_requested') {
+      return { en: 'Return Req', bn: 'রিটার্ন আবেদন' };
+    }
+    return null;
+  };
+
   const getLinkedOrderForReturn = (req: ReturnRequestRecord): OrderRecord | null => {
     if (req.order_id) {
       const byId = orders.find((o) => o.id === req.order_id);
@@ -508,18 +554,31 @@ export function OrdersView({
   }, [channelFilteredOrders, hasCustomDateRange, startDate, endDate, dateCutoff]);
 
   const countsByStatus = useMemo(() => {
-    const map: Record<string, number> = { all: dateFilteredOrders.length };
+    const map: Record<string, number> = {
+      all: dateFilteredOrders.length,
+      return_refund_req: 0,
+    };
     for (const s of ALL_STATUSES) map[s] = 0;
     for (const o of dateFilteredOrders) {
       map[o.status] = (map[o.status] || 0) + 1;
+      const linkedReq = getLinkedReturnRequest(o);
+      if (getActiveReturnBadgeInfo(o, linkedReq) !== null) {
+        map.return_refund_req += 1;
+      }
     }
     return map;
-  }, [dateFilteredOrders]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateFilteredOrders, returnLookupMaps]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dateFilteredOrders.filter((order) => {
-      if (statusFilter !== 'all' && order.status !== statusFilter) return false;
+      if (statusFilter === 'return_refund_req') {
+        const linkedReq = getLinkedReturnRequest(order);
+        if (getActiveReturnBadgeInfo(order, linkedReq) === null) return false;
+      } else if (statusFilter !== 'all' && order.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       const haystack = [
         order.customer_name,
@@ -538,7 +597,8 @@ export function OrdersView({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [dateFilteredOrders, statusFilter, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateFilteredOrders, statusFilter, search, returnLookupMaps]);
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
@@ -1033,17 +1093,17 @@ export function OrdersView({
           </p>
         </div>
 
-        {/* Sleek Channel Filter Bar (All | Online | In Shop | Returns) + Square "+" Button + Date Filter */}
+        {/* Sleek Channel Filter Bar (All | Online | In Shop | Return & Refund) + Square "+" Button + Date Filter */}
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto w-full sm:w-auto">
-          <div className="flex items-center gap-2 flex-nowrap w-full sm:w-auto">
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto flex-1 sm:flex-initial">
+          <div className="flex items-start sm:items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl flex-1 sm:flex-initial min-w-0">
               <button
                 type="button"
                 onClick={() => {
                   setSectionTab('orders');
                   setChannelFilter('all');
                 }}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   sectionTab === 'orders' && channelFilter === 'all'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1061,7 +1121,7 @@ export function OrdersView({
                   setSectionTab('orders');
                   setChannelFilter('online');
                 }}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   sectionTab === 'orders' && channelFilter === 'online'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1080,7 +1140,7 @@ export function OrdersView({
                   setSectionTab('orders');
                   setChannelFilter('in_shop');
                 }}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   sectionTab === 'orders' && channelFilter === 'in_shop'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1096,7 +1156,7 @@ export function OrdersView({
               <button
                 type="button"
                 onClick={() => setSectionTab('returns')}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   sectionTab === 'returns'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1548,21 +1608,28 @@ export function OrdersView({
                   {countsByStatus.all}
                 </span>
               </button>
-              {ALL_STATUSES.map((status) => {
-                const meta = ORDER_STATUS_META[status];
-                const count = countsByStatus[status] || 0;
+              {STATUS_FILTER_BAR_ITEMS.map((itemKey) => {
+                const isReqTab = itemKey === 'return_refund_req';
+                const label = isReqTab
+                  ? lang === 'bn'
+                    ? 'রিটার্ন/রিফান্ড আবেদন'
+                    : 'Return/Refund Req'
+                  : lang === 'bn'
+                    ? ORDER_STATUS_META[itemKey].bn
+                    : ORDER_STATUS_META[itemKey].en;
+                const count = countsByStatus[itemKey] || 0;
                 return (
                   <button
-                    key={status}
+                    key={itemKey}
                     type="button"
-                    onClick={() => setStatusFilter(status)}
+                    onClick={() => setStatusFilter(itemKey)}
                     className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
-                      statusFilter === status
+                      statusFilter === itemKey
                         ? 'bg-white text-slate-900 shadow-xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <span>{lang === 'bn' ? meta.bn : meta.en}</span>
+                    <span>{label}</span>
                     <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
                       {count}
                     </span>
@@ -1630,11 +1697,16 @@ export function OrdersView({
 
             const isExpanded = expandedOrderId === order.id;
             const isLongPressed = longPressedOrderId === order.id;
-            const linkedReturnReq = isExpanded ? getLinkedReturnRequest(order) : null;
+            const linkedReturnReq = getLinkedReturnRequest(order);
+            const activeReturnBadge = getActiveReturnBadgeInfo(order, linkedReturnReq);
+            const showCollapsedReturnBadge =
+              activeReturnBadge !== null &&
+              !(order.status === 'return_requested' && !linkedReturnReq);
             const showLinkedReturnCard =
               isExpanded &&
               (order.status === 'returned' ||
                 order.status === 'refunded' ||
+                order.status === 'return_requested' ||
                 Boolean(linkedReturnReq));
             const matchedOrderReviews =
               isExpanded && order.status === 'delivered' ? getReviewsForOrder(order) : [];
@@ -1748,6 +1820,11 @@ export function OrdersView({
                     <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 tabular-nums">
                       {formatTaka(order.total_amount, lang)}
                     </span>
+                    {showCollapsedReturnBadge && activeReturnBadge && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded-md border border-amber-200 bg-amber-50 text-amber-800 whitespace-nowrap">
+                        {lang === 'bn' ? activeReturnBadge.bn : activeReturnBadge.en}
+                      </span>
+                    )}
                     <span
                       className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${statusMeta.colorClass}`}
                     >

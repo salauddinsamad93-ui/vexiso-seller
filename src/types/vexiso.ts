@@ -13,6 +13,7 @@ export type OrderStatus =
   | 'packed'
   | 'shipped'
   | 'delivered'
+  | 'return_requested'
   | 'cancelled'
   | 'returned'
   | 'refunded';
@@ -1235,6 +1236,15 @@ export function normalizeOrderStatus(rawStatus: unknown): OrderStatus {
   if (s === 'packed' || s === 'packaging' || s === 'ready_to_ship') return 'packed';
   if (s === 'shipped' || s === 'dispatched' || s === 'in_transit' || s === 'on_the_way') return 'shipped';
   if (s === 'delivered' || s === 'completed') return 'delivered';
+  if (
+    s === 'return_requested' ||
+    s === 'return_req' ||
+    s === 'refund_requested' ||
+    s === 'return_/_refund_req' ||
+    s === 'return_refund_requested'
+  ) {
+    return 'return_requested';
+  }
   if (s === 'cancelled' || s === 'canceled') return 'cancelled';
   if (s === 'returned') return 'returned';
   if (s === 'refunded') return 'refunded';

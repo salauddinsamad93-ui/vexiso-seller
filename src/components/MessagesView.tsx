@@ -17,7 +17,7 @@ import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
 import { formatDateTime } from '../lib/i18n';
 import {
   formatSupabaseError,
-  markStoreMessageRead,
+  markStoreMessagesRead,
   sendSellerMessageReply,
 } from '../lib/supabase';
 import {
@@ -77,6 +77,7 @@ export function MessagesView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pollBusyRef = useRef(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   useBackLayer(Boolean(selectedKey), () => setSelectedKey(null));
 
@@ -179,11 +180,9 @@ export function MessagesView({
       onMessagesChange(
         messages.map((m) => (idSet.has(m.id) ? { ...m, is_read: true } : m))
       );
-      for (const id of unreadIds) {
-        markStoreMessageRead(store.id, id).catch(() => {});
-      }
+      markStoreMessagesRead(store.id, unreadIds).catch(() => {});
     }
-  }, [activeThread?.key, activeThread?.items.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeThread?.key, activeThread?.unreadCount, activeThread?.items.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalUnread = useMemo(
     () => threads.reduce((sum, th) => sum + th.unreadCount, 0),
@@ -203,9 +202,7 @@ export function MessagesView({
       onMessagesChange(
         messages.map((m) => (idSet.has(m.id) ? { ...m, is_read: true } : m))
       );
-      for (const id of unreadIds) {
-        markStoreMessageRead(store.id, id).catch(() => {});
-      }
+      markStoreMessagesRead(store.id, unreadIds).catch(() => {});
     }
   };
 
@@ -246,6 +243,9 @@ export function MessagesView({
         );
       }
       setReplyText('');
+      if (composerRef.current) {
+        composerRef.current.style.height = 'auto';
+      }
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
     } finally {
@@ -514,7 +514,7 @@ export function MessagesView({
                                 {msg.subject}
                               </p>
                             )}
-                            <p className="leading-relaxed whitespace-pre-wrap">{msg.message}</p>
+                            <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.message}</p>
                             <p
                               className={`text-[10px] inline-flex items-center gap-1 tabular-nums ${
                                 isSeller ? 'opacity-80' : 'text-slate-400'
@@ -533,7 +533,7 @@ export function MessagesView({
                               style={{ backgroundColor: brandColor, color: brandText }}
                               className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm space-y-1 shadow-2xs"
                             >
-                              <p className="leading-relaxed whitespace-pre-wrap">
+                              <p className="leading-relaxed whitespace-pre-wrap break-words">
                                 {msg.seller_reply}
                               </p>
                               {msg.seller_reply_at && (
@@ -550,27 +550,34 @@ export function MessagesView({
                   })}
                 </div>
 
-                {/* Reply Composer */}
+                {/* Reply Composer (Enter inserts new line; Send button or Ctrl/Cmd+Enter sends) */}
                 <form
                   onSubmit={handleSendReply}
                   className="p-3 bg-white border-t border-slate-200 flex items-end gap-2"
                 >
                   <textarea
-                    rows={2}
+                    ref={composerRef}
+                    rows={1}
+                    enterKeyHint="enter"
                     value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
+                    onChange={(e) => {
+                      setReplyText(e.target.value);
+                      const el = e.currentTarget;
+                      el.style.height = 'auto';
+                      el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault();
                         void submitReply();
                       }
                     }}
                     placeholder={
                       lang === 'bn'
-                        ? 'কাস্টমারকে উত্তর লিখুন... (Enter চাপুন পাঠাতে)'
-                        : 'Write your reply... (Press Enter to send)'
+                        ? 'কাস্টমারকে উত্তর লিখুন... (নতুন লাইনের জন্য Enter, পাঠাতে বোতামে চাপুন)'
+                        : 'Write a reply... (Enter for new line, tap Send or Ctrl+Enter)'
                     }
-                    className="flex-1 min-w-0 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 resize-none"
+                    className="flex-1 min-w-0 min-h-[42px] max-h-[140px] px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 resize-none overflow-y-auto leading-relaxed"
                   />
                   <button
                     type="submit"

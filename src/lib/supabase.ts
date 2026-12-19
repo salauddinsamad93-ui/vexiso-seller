@@ -1200,6 +1200,39 @@ export async function markNotificationRead(
   if (error) throw error;
 }
 
+export async function markAllStoreNotificationsRead(storeId: string): Promise<void> {
+  const { error: notifErr } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('store_id', storeId)
+    .eq('is_read', false);
+
+  if (notifErr && extractMissingColumn(notifErr) === 'is_read') {
+    await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('store_id', storeId)
+      .eq('read', false);
+  }
+
+  // Also clear store-wide announcements in store_notifications without wiping customer-specific order alerts
+  const { error: storeNotifErr } = await supabase
+    .from('store_notifications')
+    .update({ is_read: true })
+    .eq('store_id', storeId)
+    .is('customer_phone', null)
+    .eq('is_read', false);
+
+  if (storeNotifErr && extractMissingColumn(storeNotifErr) === 'is_read') {
+    await supabase
+      .from('store_notifications')
+      .update({ read: true })
+      .eq('store_id', storeId)
+      .is('customer_phone', null)
+      .eq('read', false);
+  }
+}
+
 export async function deleteStoreNotifications(
   storeId: string,
   notificationIds: string[]
@@ -1295,16 +1328,41 @@ export async function fetchStoreMessages(
   };
 }
 
-export async function markStoreMessageRead(storeId: string, messageId: string): Promise<void> {
+export async function markStoreMessagesRead(
+  storeId: string,
+  messageIds: string[]
+): Promise<void> {
+  const ids = Array.from(new Set(messageIds.filter(Boolean)));
+  if (ids.length === 0) return;
+
   const { error } = await supabase
     .from('store_messages')
     .update({ is_read: true })
-    .eq('id', messageId)
-    .eq('store_id', storeId);
+    .eq('store_id', storeId)
+    .in('id', ids);
 
-  if (error && !isMissingTableError(error) && !extractMissingColumn(error)) {
+  if (!error || isMissingTableError(error)) return;
+
+  const missing = extractMissingColumn(error);
+  if (missing === 'is_read') {
+    const { error: readColErr } = await supabase
+      .from('store_messages')
+      .update({ read: true })
+      .eq('store_id', storeId)
+      .in('id', ids);
+    if (readColErr && !isMissingTableError(readColErr) && !extractMissingColumn(readColErr)) {
+      throw readColErr;
+    }
+    return;
+  }
+
+  if (!missing) {
     throw error;
   }
+}
+
+export async function markStoreMessageRead(storeId: string, messageId: string): Promise<void> {
+  await markStoreMessagesRead(storeId, [messageId]);
 }
 
 export async function sendSellerMessageReply(

@@ -58,6 +58,7 @@ import {
   insertAutomatedSellerOrderMessage,
   insertCustomerStoreNotification,
   insertSellerNotificationRecord,
+  markAllStoreNotificationsRead,
   markNotificationRead,
   normalizeLandingPageRow,
   normalizeOrderRow,
@@ -254,17 +255,39 @@ export default function App() {
     [activeSection, handleCloseMobileMore, pushLayer, replaceLayer]
   );
 
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) =>
+      prev.some((n) => !n.is_read) ? prev.map((n) => ({ ...n, is_read: true })) : prev
+    );
+    if (store?.id) {
+      markAllStoreNotificationsRead(store.id).catch(() => {});
+    }
+  }, [store?.id]);
+
   const handleOpenNotifications = useCallback(
     (tab: 'alerts' | 'settings' = 'alerts') => {
       setNotifInitialTab(tab);
+      if (tab === 'alerts') {
+        handleMarkAllNotificationsRead();
+      }
       if (mobileMoreOpen) {
         handleSelectFromMore('notifications');
       } else {
         handleDrillDownSection('notifications');
       }
     },
-    [mobileMoreOpen, handleSelectFromMore, handleDrillDownSection]
+    [mobileMoreOpen, handleSelectFromMore, handleDrillDownSection, handleMarkAllNotificationsRead]
   );
+
+  useEffect(() => {
+    if (
+      activeSection === 'notifications' &&
+      notifInitialTab === 'alerts' &&
+      notifications.some((n) => !n.is_read)
+    ) {
+      handleMarkAllNotificationsRead();
+    }
+  }, [activeSection, notifInitialTab, notifications, handleMarkAllNotificationsRead]);
 
   const handleGoBack = useCallback(() => {
     if (!stepBack()) {
@@ -1047,18 +1070,6 @@ export default function App() {
         await markNotificationRead(store.id, id);
       } catch {
         // Keep UI responsive even if table policy denies update
-      }
-    }
-  };
-
-  const handleMarkAllNotificationsRead = () => {
-    const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.id);
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    if (store?.id) {
-      for (const id of unreadIds) {
-        if (!id.startsWith('live-') && !id.startsWith('order-') && !id.startsWith('review-')) {
-          markNotificationRead(store.id, id).catch(() => {});
-        }
       }
     }
   };
