@@ -110,7 +110,7 @@ const REPORT_META: Record<
 };
 
 export function estimateOrderSales(order: OrderRecord): number {
-  if (order.status === 'cancelled' || order.status === 'returned') return 0;
+  if (order.status === 'cancelled' || order.status === 'returned' || order.status === 'refunded') return 0;
   const items = Array.isArray(order.items) ? order.items : [];
   if (items.length > 0) {
     return Math.round(
@@ -131,7 +131,7 @@ export function estimateOrderSales(order: OrderRecord): number {
 }
 
 export function estimateOrderDiscount(order: OrderRecord): number {
-  if (order.status === 'cancelled' || order.status === 'returned') return 0;
+  if (order.status === 'cancelled' || order.status === 'returned' || order.status === 'refunded') return 0;
   return Math.round(Math.max(0, Number(order.discount_amount || 0)));
 }
 
@@ -139,7 +139,7 @@ export function estimateOrderCost(
   order: OrderRecord,
   productMap: Map<string, ProductRecord>
 ): number {
-  if (order.status === 'cancelled' || order.status === 'returned') return 0;
+  if (order.status === 'cancelled' || order.status === 'returned' || order.status === 'refunded') return 0;
   const items = Array.isArray(order.items) ? order.items : [];
   if (items.length === 0) {
     return Math.round(estimateOrderSales(order) * 0.75);
@@ -175,7 +175,7 @@ export function estimateOrderProfit(
   order: OrderRecord,
   productMap: Map<string, ProductRecord>
 ): number {
-  if (order.status === 'cancelled' || order.status === 'returned') return 0;
+  if (order.status === 'cancelled' || order.status === 'returned' || order.status === 'refunded') return 0;
   return Math.round(
     estimateOrderSales(order) - estimateOrderCost(order, productMap) - estimateOrderDiscount(order)
   );
@@ -335,10 +335,15 @@ export function AnalyticsReportModal({
       if (!inRange(o.created_at)) return false;
       if (reportType === 'pending_12h') return o.status === 'pending_12h';
       if (reportType === 'fulfillment') {
-        return o.status === 'delivered' || o.status === 'cancelled' || o.status === 'returned';
+        return (
+          o.status === 'delivered' ||
+          o.status === 'cancelled' ||
+          o.status === 'returned' ||
+          o.status === 'refunded'
+        );
       }
       if (reportType === 'revenue' || reportType === 'profit') {
-        return o.status !== 'cancelled' && o.status !== 'returned';
+        return o.status !== 'cancelled' && o.status !== 'returned' && o.status !== 'refunded';
       }
       return true;
     });
@@ -512,7 +517,7 @@ export function AnalyticsReportModal({
 
     const delivered = filteredOrders.filter((o) => o.status === 'delivered').length;
     const failed = filteredOrders.filter(
-      (o) => o.status === 'cancelled' || o.status === 'returned'
+      (o) => o.status === 'cancelled' || o.status === 'returned' || o.status === 'refunded'
     ).length;
     const pendingCount = filteredOrders.filter((o) => o.status === 'pending_12h').length;
 

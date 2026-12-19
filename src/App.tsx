@@ -623,16 +623,24 @@ export default function App() {
           const updated = normalizeOrderRow(payload.new as Record<string, unknown>);
           setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
 
-          if (updated.status === 'cancelled' || updated.status === 'returned') {
+          if (
+            updated.status === 'cancelled' ||
+            updated.status === 'returned' ||
+            updated.status === 'refunded'
+          ) {
             emitLiveAlert(
               'cancellations_returns',
               lang === 'bn'
                 ? updated.status === 'cancelled'
                   ? 'অর্ডার বাতিল হয়েছে'
-                  : 'অর্ডার রিটার্ন হয়েছে'
+                  : updated.status === 'refunded'
+                    ? 'অর্ডার রিফান্ড সম্পন্ন হয়েছে'
+                    : 'অর্ডার রিটার্ন হয়েছে'
                 : updated.status === 'cancelled'
                   ? 'Order Cancelled'
-                  : 'Order Returned',
+                  : updated.status === 'refunded'
+                    ? 'Order Refunded'
+                    : 'Order Returned',
               `#${updated.order_number || updated.id.slice(0, 8)} · ${updated.customer_name}`,
               { id: `order-upd-${updated.id}-${updated.status}` }
             );
@@ -1433,6 +1441,13 @@ export default function App() {
             }}
             onReviewsChange={setReviews}
             onReturnRequestsChange={setReturnRequests}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 

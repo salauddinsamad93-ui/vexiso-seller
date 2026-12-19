@@ -412,6 +412,12 @@ export const ORDER_STATUS_META: Record<
     colorClass: 'text-slate-700 bg-slate-100 border-slate-200',
     dotColor: 'bg-slate-500',
   },
+  refunded: {
+    en: 'Refunded',
+    bn: 'রিফান্ড সম্পন্ন',
+    colorClass: 'text-teal-700 bg-teal-50 border-teal-200',
+    dotColor: 'bg-teal-600',
+  },
 };
 
 export const PLAN_META: Record<PlanTier, { en: string; bn: string; style: string }> = {

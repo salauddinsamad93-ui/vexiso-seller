@@ -14,7 +14,8 @@ export type OrderStatus =
   | 'shipped'
   | 'delivered'
   | 'cancelled'
-  | 'returned';
+  | 'returned'
+  | 'refunded';
 
 export type AdvancePaymentMode = 'manual_mfs' | 'personal_auto' | 'official_gateway';
 
@@ -94,6 +95,7 @@ export interface SubscriptionPlanRecord {
   id: string;
   name: string;
   code?: string | null;
+  badge?: string | null;
   price: number;
   duration_days: number;
   description?: string | null;
@@ -520,7 +522,14 @@ export interface NotificationRecord {
   created_at: string;
 }
 
-export type ReturnRequestStatus = 'pending' | 'approved' | 'rejected';
+export type ReturnRequestStatus =
+  | 'pending'
+  | 'need_info'
+  | 'approved'
+  | 'refunded'
+  | 'rejected';
+
+export type ReturnRequestType = 'return' | 'refund' | 'return_refund';
 
 export interface ReturnRequestRecord {
   id: string;
@@ -529,10 +538,16 @@ export interface ReturnRequestRecord {
   order_number?: string | null;
   customer_name: string;
   customer_phone?: string | null;
+  request_type?: ReturnRequestType;
   reason: string;
   photos: string[];
   status: ReturnRequestStatus;
   seller_note?: string | null;
+  refund_method?: string | null;
+  refund_account?: string | null;
+  refund_amount?: number | null;
+  refund_trx_id?: string | null;
+  reviewed_at?: string | null;
   created_at: string;
 }
 
@@ -1221,7 +1236,8 @@ export function normalizeOrderStatus(rawStatus: unknown): OrderStatus {
   if (s === 'shipped' || s === 'dispatched' || s === 'in_transit' || s === 'on_the_way') return 'shipped';
   if (s === 'delivered' || s === 'completed') return 'delivered';
   if (s === 'cancelled' || s === 'canceled') return 'cancelled';
-  if (s === 'returned' || s === 'refunded') return 'returned';
+  if (s === 'returned') return 'returned';
+  if (s === 'refunded') return 'refunded';
   return 'pending_12h';
 }
 

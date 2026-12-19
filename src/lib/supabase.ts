@@ -23,6 +23,7 @@ import {
   PromoCoupon,
   ReturnRequestRecord,
   ReturnRequestStatus,
+  ReturnRequestType,
   ReviewRecord,
   StoreCustomerAddress,
   StoreCustomerRecord,
@@ -1770,14 +1771,56 @@ function parsePhotoArray(raw: unknown): string[] {
   return list.filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
 }
 
+function normalizeReturnRequestType(
+  raw: Record<string, unknown>,
+  refundMethod: string | null,
+  refundAccount: string | null,
+  reason: string
+): ReturnRequestType {
+  const rawType = String(
+    raw.request_type ?? raw.type ?? raw.return_type ?? raw.claim_type ?? ''
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[\s&-]+/g, '_');
+
+  if (rawType === 'return') return 'return';
+  if (rawType === 'refund') return 'refund';
+  if (rawType === 'return_refund' || rawType === 'both' || rawType === 'return_and_refund') {
+    return 'return_refund';
+  }
+
+  const hasRefundDetails = Boolean(refundMethod || refundAccount || raw.refund_amount != null);
+  const mentionsReturn = /return|রিটার্ন|ফেরত|replace|exchange/i.test(reason);
+  const mentionsRefund = /refund|রিফান্ড|টাকা/i.test(reason);
+
+  if (hasRefundDetails && !mentionsReturn) return 'refund';
+  if (hasRefundDetails || (mentionsReturn && mentionsRefund)) return 'return_refund';
+  if (mentionsRefund) return 'refund';
+  return 'return';
+}
+
 export function normalizeReturnRequestRow(raw: Record<string, unknown>): ReturnRequestRecord {
-  const rawStatus = String(raw.status || 'pending').trim().toLowerCase();
+  const rawStatus = String(raw.status || 'pending')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+
   const status: ReturnRequestStatus =
     rawStatus === 'approved' || rawStatus === 'accepted'
       ? 'approved'
-      : rawStatus === 'rejected' || rawStatus === 'declined'
-        ? 'rejected'
-        : 'pending';
+      : rawStatus === 'refunded'
+        ? 'refunded'
+        : rawStatus === 'need_info' ||
+            rawStatus === 'needs_info' ||
+            rawStatus === 'info_needed' ||
+            rawStatus === 'more_info'
+          ? 'need_info'
+          : rawStatus === 'rejected' ||
+              rawStatus === 'declined' ||
+              rawStatus === 'not_eligible'
+            ? 'rejected'
+            : 'pending';
 
   const photos = [
     ...parsePhotoArray(raw.photos),
@@ -1786,6 +1829,27 @@ export function normalizeReturnRequestRow(raw: Record<string, unknown>): ReturnR
     ...parsePhotoArray(raw.evidence_photos),
   ];
   const uniquePhotos = Array.from(new Set(photos));
+
+  const reason = String(raw.reason ?? raw.description ?? raw.message ?? '').trim();
+  const refundMethodRaw =
+    raw.refund_method ?? raw.payout_method ?? raw.mfs_method ?? raw.payment_method ?? null;
+  const refundMethod = refundMethodRaw ? String(refundMethodRaw).trim() : null;
+
+  const refundAccountRaw =
+    raw.refund_account ??
+    raw.refund_number ??
+    raw.payout_account ??
+    raw.account_number ??
+    raw.mfs_number ??
+    null;
+  const refundAccount = refundAccountRaw ? String(refundAccountRaw).trim() : null;
+
+  const rawAmount = raw.refund_amount != null ? Number(raw.refund_amount) : null;
+  const refundAmount =
+    rawAmount !== null && Number.isFinite(rawAmount) && rawAmount >= 0 ? rawAmount : null;
+
+  const refundTrxRaw = raw.refund_trx_id ?? raw.trx_id ?? null;
+  const refundTrxId = refundTrxRaw ? String(refundTrxRaw).trim() : null;
 
   return {
     id: String(raw.id || ''),
@@ -1801,10 +1865,16 @@ export function normalizeReturnRequestRow(raw: Record<string, unknown>): ReturnR
       raw.customer_phone || raw.phone
         ? String(raw.customer_phone || raw.phone)
         : null,
-    reason: String(raw.reason ?? raw.description ?? raw.message ?? '').trim(),
+    request_type: normalizeReturnRequestType(raw, refundMethod, refundAccount, reason),
+    reason,
     photos: uniquePhotos,
     status,
     seller_note: raw.seller_note ? String(raw.seller_note) : null,
+    refund_method: refundMethod,
+    refund_account: refundAccount,
+    refund_amount: refundAmount,
+    refund_trx_id: refundTrxId,
+    reviewed_at: raw.reviewed_at ? String(raw.reviewed_at) : null,
     created_at: String(raw.created_at || new Date().toISOString()),
   };
 }
@@ -1831,19 +1901,36 @@ export async function fetchStoreReturnRequests(
   };
 }
 
+export interface UpdateReturnRequestExtra {
+  refund_amount?: number | null;
+  refund_method?: string | null;
+  refund_trx_id?: string | null;
+}
+
 export async function updateReturnRequestStatus(
   storeId: string,
   requestId: string,
   status: ReturnRequestStatus,
-  sellerNote?: string
+  sellerNote?: string,
+  extra?: UpdateReturnRequestExtra
 ): Promise<ReturnRequestRecord> {
   let payload: Record<string, unknown> = {
     status,
     ...(sellerNote !== undefined ? { seller_note: sellerNote.trim() || null } : {}),
+    ...(extra?.refund_amount !== undefined && extra.refund_amount !== null
+      ? { refund_amount: extra.refund_amount }
+      : {}),
+    ...(extra?.refund_method ? { refund_method: extra.refund_method.trim() } : {}),
+    ...(extra?.refund_trx_id
+      ? {
+          refund_trx_id: extra.refund_trx_id.trim(),
+          trx_id: extra.refund_trx_id.trim(),
+        }
+      : {}),
     reviewed_at: new Date().toISOString(),
   };
 
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     const { data, error } = await supabase
       .from('return_requests')
       .update(payload)
@@ -2227,13 +2314,22 @@ export async function fetchSubscriptionPlans(): Promise<SubscriptionPlanRecord[]
     const rawDays = Number(
       row.duration_days ?? row.days ?? row.validity_days ?? 30
     );
-    const rawFeatures = parseJsonArrayField(row.features)
-      .map((f) => (typeof f === 'string' ? f.trim() : ''))
-      .filter(Boolean);
+    const parsedArr = parseJsonArrayField(row.features);
+    const rawFeatures =
+      parsedArr.length > 0
+        ? parsedArr.map((f) => (typeof f === 'string' ? f.trim() : '')).filter(Boolean)
+        : typeof row.features === 'string'
+          ? row.features
+              .split(/\r?\n|,/)
+              .map((f) => f.trim())
+              .filter(Boolean)
+          : [];
+    const badgeRaw = row.badge ?? row.tag ?? row.highlight_label ?? null;
     return {
       id: String(row.id || ''),
       name: String(row.name ?? row.plan_name ?? row.title ?? 'Plan').trim(),
       code: row.code ? String(row.code) : row.slug ? String(row.slug) : null,
+      badge: badgeRaw ? String(badgeRaw).trim() : null,
       price: Number.isFinite(rawPrice) ? rawPrice : 0,
       duration_days: Number.isFinite(rawDays) && rawDays > 0 ? Math.round(rawDays) : 30,
       description: row.description ? String(row.description).trim() : null,

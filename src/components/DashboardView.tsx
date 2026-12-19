@@ -233,7 +233,7 @@ export function DashboardView({
     const pending12hOrders = orders.filter((o) => o.status === 'pending_12h').length;
 
     const activeOrders = orders.filter(
-      (o) => o.status !== 'cancelled' && o.status !== 'returned'
+      (o) => o.status !== 'cancelled' && o.status !== 'returned' && o.status !== 'refunded'
     );
     const totalSales = activeOrders.reduce((sum, o) => sum + estimateOrderSales(o), 0);
     const totalCost = activeOrders.reduce(
@@ -248,7 +248,7 @@ export function DashboardView({
 
     const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
     const cancelledReturnedCount = orders.filter(
-      (o) => o.status === 'cancelled' || o.status === 'returned'
+      (o) => o.status === 'cancelled' || o.status === 'returned' || o.status === 'refunded'
     ).length;
 
     const lowStockCount = products.filter((p) => Number(p.stock || 0) <= 5).length;
@@ -267,7 +267,7 @@ export function DashboardView({
         const idx = 6 - diffDays;
         orderSeries[idx] += 1;
         if (o.status === 'pending_12h') pendingSeries[idx] += 1;
-        if (o.status === 'cancelled' || o.status === 'returned') {
+        if (o.status === 'cancelled' || o.status === 'returned' || o.status === 'refunded') {
           failSeries[idx] += 1;
         }
       }

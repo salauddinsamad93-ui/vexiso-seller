@@ -863,7 +863,7 @@ export function CustomersView({
         );
 
       const totalSpent = matchedOrders
-        .filter((o) => o.status !== 'cancelled' && o.status !== 'returned')
+        .filter((o) => o.status !== 'cancelled' && o.status !== 'returned' && o.status !== 'refunded')
         .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
       const custNameLower = customer.full_name.trim().toLowerCase();
