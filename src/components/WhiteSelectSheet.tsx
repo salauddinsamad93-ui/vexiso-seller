@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronDown, Search, X } from 'lucide-react';
-import { useBackLayer } from '../lib/backNavigation';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { Language } from '../types/vexiso';
 
 export interface WhiteSelectOption {
@@ -49,8 +49,11 @@ export const WhiteSelectSheet: React.FC<WhiteSelectSheetProps> = ({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const { goBack } = useBackNav();
 
-  useBackLayer(open, () => setOpen(false));
+  useBackLayer(open, () => setOpen(false), {
+    modalKey: `white-select:${title || ariaLabel || 'sheet'}`,
+  });
 
   const selectedOption = options.find((opt) => opt.value === value);
   const showSearch = searchable ?? options.length > 7;
@@ -116,7 +119,9 @@ export const WhiteSelectSheet: React.FC<WhiteSelectSheetProps> = ({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setOpen(false)}
+                    onClick={() => {
+                      if (!goBack()) setOpen(false);
+                    }}
                     aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
                     className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                   >

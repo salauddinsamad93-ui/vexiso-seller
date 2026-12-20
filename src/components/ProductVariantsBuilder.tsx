@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
@@ -9,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import {
   Language,
   ProductVariantLevel2Option,
@@ -172,6 +175,7 @@ interface LinkedPhotoPickerProps {
   productImages: string[];
   selectedImage: string | null;
   onSelect: (url: string | null) => void;
+  onOpenSheet?: () => void;
   lang: Language;
   compact?: boolean;
 }
@@ -180,6 +184,7 @@ function LinkedPhotoPicker({
   productImages,
   selectedImage,
   onSelect,
+  onOpenSheet,
   lang,
   compact = false,
 }: LinkedPhotoPickerProps) {
@@ -192,15 +197,26 @@ function LinkedPhotoPicker({
           <ImageIcon className="w-3 h-3 text-slate-400 shrink-0" />
           <span>{lang === 'bn' ? 'ছবি (ঐচ্ছিক)' : 'Photo (Optional)'}</span>
         </label>
-        {selectedImage && (
-          <button
-            type="button"
-            onClick={() => onSelect(null)}
-            className="text-[11px] font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
-          >
-            {lang === 'bn' ? 'মুছুন' : 'Clear'}
-          </button>
-        )}
+        <div className="flex items-center gap-2.5">
+          {productImages.length > 0 && onOpenSheet && (
+            <button
+              type="button"
+              onClick={onOpenSheet}
+              className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
+            >
+              {lang === 'bn' ? 'ছবি বাছাই' : 'Pick Photo'}
+            </button>
+          )}
+          {selectedImage && (
+            <button
+              type="button"
+              onClick={() => onSelect(null)}
+              className="text-[11px] font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
+            >
+              {lang === 'bn' ? 'মুছুন' : 'Clear'}
+            </button>
+          )}
+        </div>
       </div>
 
       {productImages.length === 0 ? (
@@ -267,14 +283,34 @@ export function ProductVariantsBuilder({
   resetKey,
   onChange,
 }: ProductVariantsBuilderProps) {
-  // Start all saved Level 1, Level 2, and Level 3 cards collapsed on open
-  const [sectionExpanded, setSectionExpanded] = useState(true);
+  // Start Variants section & nested cards collapsed on open so Back navigation steps cleanly
+  const [sectionExpanded, setSectionExpanded] = useState(false);
   const [expandedL1, setExpandedL1] = useState<Set<string>>(() => new Set());
   const [expandedL2, setExpandedL2] = useState<Set<string>>(() => new Set());
   const [expandedL3, setExpandedL3] = useState<Set<string>>(() => new Set());
+  const [photoPickerTarget, setPhotoPickerTarget] = useState<{
+    level: 1 | 2 | 3;
+    l1Id: string;
+    l2Id?: string;
+    l3Id?: string;
+    title: string;
+  } | null>(null);
+
+  const { goBack } = useBackNav();
+
+  useBackLayer(sectionExpanded, () => {
+    setPhotoPickerTarget(null);
+    setSectionExpanded(false);
+  }, { modalKey: 'product-variants' });
+
+  useBackLayer(Boolean(photoPickerTarget), () => setPhotoPickerTarget(null), {
+    productPickerOpen: true,
+    modalKey: 'variant-photo-picker',
+  });
 
   useEffect(() => {
-    setSectionExpanded(true);
+    setSectionExpanded(false);
+    setPhotoPickerTarget(null);
     setExpandedL1(new Set());
     setExpandedL2(new Set());
     setExpandedL3(new Set());
@@ -765,6 +801,13 @@ export function ProductVariantsBuilder({
                           onSelect={(url) =>
                             updateLevel1(opt.id, (prev) => ({ ...prev, image: url }))
                           }
+                          onOpenSheet={() =>
+                            setPhotoPickerTarget({
+                              level: 1,
+                              l1Id: opt.id,
+                              title: l1Title,
+                            })
+                          }
                           lang={lang}
                         />
 
@@ -993,6 +1036,14 @@ export function ProductVariantsBuilder({
                                                 ...prev,
                                                 image: url,
                                               }))
+                                            }
+                                            onOpenSheet={() =>
+                                              setPhotoPickerTarget({
+                                                level: 2,
+                                                l1Id: opt.id,
+                                                l2Id: l2.id,
+                                                title: l2Title,
+                                              })
                                             }
                                             lang={lang}
                                             compact
@@ -1246,6 +1297,15 @@ export function ProductVariantsBuilder({
                                                                   })
                                                                 )
                                                               }
+                                                              onOpenSheet={() =>
+                                                                setPhotoPickerTarget({
+                                                                  level: 3,
+                                                                  l1Id: opt.id,
+                                                                  l2Id: l2.id,
+                                                                  l3Id: l3.id,
+                                                                  title: l3Title,
+                                                                })
+                                                              }
                                                               lang={lang}
                                                               compact
                                                             />
@@ -1276,6 +1336,154 @@ export function ProductVariantsBuilder({
           )}
         </div>
       )}
+
+      {/* Bright-White Variant Photo Picker Sheet */}
+      {photoPickerTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          (() => {
+            const l1Opt = value.options.find((o) => o.id === photoPickerTarget.l1Id);
+            const l2Opt = photoPickerTarget.l2Id
+              ? l1Opt?.sub_options.find((s) => s.id === photoPickerTarget.l2Id)
+              : undefined;
+            const l3Opt = photoPickerTarget.l3Id
+              ? l2Opt?.sub_options.find((s) => s.id === photoPickerTarget.l3Id)
+              : undefined;
+
+            const currentSelected =
+              photoPickerTarget.level === 1
+                ? l1Opt?.image ?? null
+                : photoPickerTarget.level === 2
+                  ? l2Opt?.image ?? null
+                  : l3Opt?.image ?? null;
+
+            const applyPickedPhoto = (url: string | null) => {
+              if (photoPickerTarget.level === 1) {
+                updateLevel1(photoPickerTarget.l1Id, (prev) => ({ ...prev, image: url }));
+              } else if (photoPickerTarget.level === 2 && photoPickerTarget.l2Id) {
+                updateLevel2(photoPickerTarget.l1Id, photoPickerTarget.l2Id, (prev) => ({
+                  ...prev,
+                  image: url,
+                }));
+              } else if (
+                photoPickerTarget.level === 3 &&
+                photoPickerTarget.l2Id &&
+                photoPickerTarget.l3Id
+              ) {
+                updateLevel3(
+                  photoPickerTarget.l1Id,
+                  photoPickerTarget.l2Id,
+                  photoPickerTarget.l3Id,
+                  (prev) => ({ ...prev, image: url })
+                );
+              }
+              setPhotoPickerTarget(null);
+            };
+
+            return (
+              <div
+                className="fixed inset-0 z-[80] bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-label={lang === 'bn' ? 'ভ্যারিয়েন্ট ছবি বাছাই' : 'Pick Variant Photo'}
+                onClick={() => setPhotoPickerTarget(null)}
+              >
+                <div
+                  className="w-full sm:max-w-md max-h-[80vh] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="pt-2.5 pb-1 flex justify-center bg-white sm:hidden shrink-0">
+                    <span className="w-10 h-1 rounded-full bg-slate-200" />
+                  </div>
+
+                  <div className="px-4 py-3 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!goBack()) setPhotoPickerTarget(null);
+                        }}
+                        aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
+                        className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                          {lang === 'bn' ? 'ভ্যারিয়েন্টের ছবি বাছাই করুন' : 'Choose Variant Photo'}
+                        </h3>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {photoPickerTarget.title}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setPhotoPickerTarget(null)}
+                      aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                      className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-4 flex-1 overflow-y-auto bg-white space-y-3 pb-safe">
+                    {productImages.length === 0 ? (
+                      <p className="text-xs text-slate-500 text-center py-6">
+                        {lang === 'bn'
+                          ? 'প্রথমে ওপরে পণ্যের ছবি আপলোড করুন।'
+                          : 'Upload product photos above first.'}
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+                        {productImages.map((imgUrl, idx) => {
+                          const isSelected = currentSelected === imgUrl;
+                          return (
+                            <button
+                              key={`${idx}-${imgUrl.slice(-14)}`}
+                              type="button"
+                              onClick={() => applyPickedPhoto(isSelected ? null : imgUrl)}
+                              className={`relative aspect-square rounded-xl border-2 overflow-hidden bg-slate-50 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-teal-600 ring-2 ring-teal-600/25'
+                                  : 'border-slate-200 hover:border-slate-400'
+                              }`}
+                            >
+                              <ResilientProductImage
+                                src={imgUrl}
+                                alt={`Photo ${idx + 1}`}
+                                iconClassName="w-5 h-5 text-slate-400"
+                              />
+                              {isSelected && (
+                                <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center shadow-xs">
+                                  <Check className="w-3 h-3 stroke-[3]" />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {currentSelected && (
+                      <div className="pt-2 border-t border-slate-100 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => applyPickedPhoto(null)}
+                          className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'লিঙ্ক করা ছবি সরান' : 'Remove Linked Photo'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
     </div>
   );
 }

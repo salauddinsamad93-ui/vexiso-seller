@@ -28,6 +28,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import {
   getContrastTextColor,
   hexToRgba,
@@ -250,6 +251,14 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [settingsSubSection, setSettingsSubSection] = useState<'marketing_pixels' | null>(null);
+
+  const { goBack } = useBackNav();
+  useBackLayer(
+    settingsSubSection === 'marketing_pixels',
+    () => setSettingsSubSection(null),
+    { settingsSubSection: 'marketing_pixels' }
+  );
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -1630,6 +1639,11 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
         onChange={(next) => {
           setTrackingPixels(next);
           setSavedNotice(false);
+        }}
+        expanded={settingsSubSection === 'marketing_pixels'}
+        onExpandedChange={(open) => setSettingsSubSection(open ? 'marketing_pixels' : null)}
+        onBack={() => {
+          if (!goBack()) setSettingsSubSection(null);
         }}
         lang={lang}
         idPrefix="store-pixel"

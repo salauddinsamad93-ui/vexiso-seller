@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -43,6 +44,9 @@ interface MarketingPixelsCardProps {
   title?: string;
   subtitle?: string;
   defaultExpanded?: boolean;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+  onBack?: () => void;
   placeholders?: Partial<TrackingPixelsValue>;
   idPrefix?: string;
 }
@@ -63,11 +67,20 @@ export function MarketingPixelsCard({
   title,
   subtitle,
   defaultExpanded = true,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  onBack,
   placeholders,
   idPrefix = 'pixel',
 }: MarketingPixelsCardProps) {
   const isBn = lang === 'bn';
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
+  const isControlled = typeof controlledExpanded === 'boolean';
+  const expanded = isControlled ? controlledExpanded : internalExpanded;
+  const setExpanded = (next: boolean) => {
+    if (!isControlled) setInternalExpanded(next);
+    onExpandedChange?.(next);
+  };
 
   const metaValid = isValidMetaPixel(value.fb_pixel_id);
   const tiktokValid = isValidTiktokPixel(value.tiktok_pixel_id);
@@ -82,7 +95,13 @@ export function MarketingPixelsCard({
       {/* Clickable Collapsible Header */}
       <button
         type="button"
-        onClick={() => setExpanded((e) => !e)}
+        onClick={() => {
+          if (expanded && onBack) {
+            onBack();
+          } else {
+            setExpanded(!expanded);
+          }
+        }}
         aria-expanded={expanded}
         className="w-full px-4 sm:px-5 py-3.5 bg-slate-50/70 hover:bg-slate-100/70 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
       >
@@ -121,6 +140,21 @@ export function MarketingPixelsCard({
 
       {expanded && (
         <div className="p-4 sm:p-5 border-t border-slate-200 space-y-4">
+          {onBack && (
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{isBn ? 'সেটিংসে ফিরুন' : 'Back to Settings'}</span>
+              </button>
+              <span className="text-[11px] text-slate-400">
+                {isBn ? 'পিক্সেল সাব-সেটিংস' : 'Pixel Sub-Settings'}
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* 1. Meta / Facebook Pixel ID */}
             <div className="space-y-1.5">

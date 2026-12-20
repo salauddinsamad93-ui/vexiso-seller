@@ -175,8 +175,10 @@ export function ProductsView({
   const savedProductImagesRef = useRef<string[]>([]);
   const sessionUploadedUrlsRef = useRef<Set<string>>(new Set());
 
-  useBackLayer(modalOpen, () => setModalOpen(false));
-  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+  useBackLayer(modalOpen, () => setModalOpen(false), { productEditorOpen: true });
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null), {
+    modalKey: 'delete-product',
+  });
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();

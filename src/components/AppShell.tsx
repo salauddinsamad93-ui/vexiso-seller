@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bell,
   CreditCard,
@@ -20,8 +21,11 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  RotateCcw,
+  Settings2,
   ShieldAlert,
   ShoppingBag,
+  Sparkles,
   Store,
   Tag,
   Trash2,
@@ -34,7 +38,7 @@ import {
   hexToRgba,
   isLightHexColor,
 } from '../lib/colorUtils';
-import { COPY, PLAN_META } from '../lib/i18n';
+import { COPY, formatDateTime, PLAN_META } from '../lib/i18n';
 import { formatStoreSubdomain, getSellerStorefrontUrl } from '../lib/storeUrl';
 import {
   AdminSection,
@@ -60,6 +64,14 @@ interface AppShellProps {
   pendingOrdersCount: number;
   unreadMessagesCount?: number;
   notifications: NotificationRecord[];
+  bellOpen: boolean;
+  onToggleBell: () => void;
+  onCloseBell: () => void;
+  onMarkNotificationRead: (id: string) => void;
+  onMarkAllNotificationsRead: () => void;
+  onDeleteNotifications: (ids: string[]) => Promise<void>;
+  onClearReadNotifications: () => Promise<void>;
+  onClearAllNotifications: () => Promise<void>;
   onSelectSection: (section: AdminSection) => void;
   onOpenNotifications: (tab?: 'alerts' | 'settings') => void;
   onOpenSubscription?: () => void;
@@ -87,6 +99,13 @@ export function AppShell({
   pendingOrdersCount,
   unreadMessagesCount = 0,
   notifications,
+  bellOpen,
+  onToggleBell,
+  onCloseBell,
+  onMarkNotificationRead,
+  onDeleteNotifications,
+  onClearReadNotifications,
+  onClearAllNotifications,
   onSelectSection,
   onOpenNotifications,
   onOpenSubscription,
@@ -98,10 +117,20 @@ export function AppShell({
   const t = COPY[lang];
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const [deletingBellId, setDeletingBellId] = useState<string | null>(null);
+  const [clearingBellRead, setClearingBellRead] = useState(false);
+  const [clearingBellAll, setClearingBellAll] = useState(false);
+  const [bellError, setBellError] = useState<string | null>(null);
 
   React.useEffect(() => {
     setLogoImgFailed(false);
   }, [store.logo_url]);
+
+  React.useEffect(() => {
+    if (!bellOpen) setBellError(null);
+  }, [bellOpen]);
+
+  const readCount = notifications.filter((n) => n.is_read).length;
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const planMeta = PLAN_META[store.plan || 'starter'] ?? PLAN_META.starter;
@@ -549,14 +578,15 @@ export function AppShell({
               <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
             </button>
 
-            {/* Notifications Bell -> Opens Clean Full-Screen Notifications View */}
+            {/* Notifications Bell -> Opens Clean Header Bell Notification Panel */}
             <button
               type="button"
-              onClick={() => onOpenNotifications('alerts')}
+              onClick={onToggleBell}
               aria-label={t.header.notifications}
-              style={activeSection === 'notifications' ? activeTabStyle : undefined}
+              aria-expanded={bellOpen}
+              style={bellOpen || activeSection === 'notifications' ? activeTabStyle : undefined}
               className={`relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer ${
-                activeSection === 'notifications'
+                bellOpen || activeSection === 'notifications'
                   ? ''
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
@@ -689,7 +719,7 @@ export function AppShell({
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  onClick={onCloseMobileMore}
+                  onClick={onGoBack}
                   aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
                   className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 cursor-pointer"
                 >
@@ -818,10 +848,7 @@ export function AppShell({
               {onOpenSubscription && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onCloseMobileMore();
-                    onOpenSubscription();
-                  }}
+                  onClick={onOpenSubscription}
                   className="w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-semibold text-amber-900 bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/80 cursor-pointer"
                 >
                   <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
@@ -886,10 +913,10 @@ export function AppShell({
                 type="button"
                 disabled={demoBusy}
                 onClick={() => {
-                  onCloseMobileMore();
                   if (hasDemoData) {
                     onRequestClearDemoData();
                   } else {
+                    onCloseMobileMore();
                     onLoadDemoData();
                   }
                 }}
@@ -930,10 +957,7 @@ export function AppShell({
               {onOpenPlatformTerms && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onCloseMobileMore();
-                    onOpenPlatformTerms();
-                  }}
+                  onClick={onOpenPlatformTerms}
                   className="w-full min-h-[46px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
@@ -953,6 +977,281 @@ export function AppShell({
                 <LogOut className="w-5 h-5" />
                 <span>{t.nav.signOut}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bright-White Header Bell Notification Panel */}
+      {bellOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-950/35 backdrop-blur-[1px] sm:bg-slate-950/20 flex items-end sm:items-start sm:justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.header.notifications}
+          onClick={onCloseBell}
+        >
+          <div
+            className="w-full h-[86dvh] sm:h-auto sm:max-h-[78vh] sm:w-[420px] sm:mt-[60px] sm:mr-6 bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Mobile drag handle */}
+            <div className="pt-2.5 pb-1 flex justify-center bg-white sm:hidden shrink-0">
+              <span className="w-10 h-1 rounded-full bg-slate-200" />
+            </div>
+
+            {/* Bell Panel Top Header */}
+            <div className="px-4 py-3 border-b border-slate-100 bg-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={onGoBack}
+                  aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
+                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                      {lang === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+                    </h2>
+                    {notifications.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-mono font-bold tabular-nums">
+                        {notifications.length}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate">{store.name}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenNotifications('settings')}
+                  title={lang === 'bn' ? 'নোটিফিকেশন সেটিংস' : 'Notification Settings'}
+                  aria-label={lang === 'bn' ? 'নোটিফিকেশন সেটিংস' : 'Notification Settings'}
+                  className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <Settings2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onCloseBell}
+                  aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                  className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Action Toolbar: Clear Read & Clear All */}
+            {notifications.length > 0 && (
+              <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 flex-wrap shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenNotifications('alerts')}
+                  className="text-xs font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
+                >
+                  {lang === 'bn' ? 'সবগুলো দেখুন' : 'Open Full View'}
+                </button>
+
+                <div className="flex items-center gap-2">
+                  {readCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={clearingBellRead || clearingBellAll}
+                      onClick={async () => {
+                        setClearingBellRead(true);
+                        setBellError(null);
+                        try {
+                          await onClearReadNotifications();
+                        } catch (err) {
+                          setBellError(
+                            err instanceof Error
+                              ? err.message
+                              : lang === 'bn'
+                                ? 'পড়া নোটিফিকেশন মুছা যায়নি।'
+                                : 'Could not clear read notifications.'
+                          );
+                        } finally {
+                          setClearingBellRead(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>
+                        {clearingBellRead
+                          ? lang === 'bn'
+                            ? 'মুছছে...'
+                            : 'Clearing...'
+                          : lang === 'bn'
+                            ? 'পড়া মুছুন'
+                            : 'Clear Read'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={clearingBellAll || clearingBellRead}
+                    onClick={async () => {
+                      setClearingBellAll(true);
+                      setBellError(null);
+                      try {
+                        await onClearAllNotifications();
+                      } catch (err) {
+                        setBellError(
+                          err instanceof Error
+                            ? err.message
+                            : lang === 'bn'
+                              ? 'সব নোটিফিকেশন মুছা যায়নি।'
+                              : 'Could not clear all notifications.'
+                        );
+                      } finally {
+                        setClearingBellAll(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>
+                      {clearingBellAll
+                        ? lang === 'bn'
+                          ? 'মুছছে...'
+                          : 'Clearing...'
+                        : lang === 'bn'
+                          ? 'সব মুছুন'
+                          : 'Clear All'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {bellError && (
+              <div className="mx-4 mt-3 p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2 shrink-0">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{bellError}</span>
+              </div>
+            )}
+
+            {/* Notification Rows */}
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 bg-white pb-safe">
+              {notifications.length === 0 ? (
+                <div className="p-10 text-center space-y-2">
+                  <div className="w-11 h-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+                    <Bell className="w-5 h-5" />
+                  </div>
+                  <p className="font-display text-sm font-bold text-slate-900">
+                    {lang === 'bn' ? 'সব পরিষ্কার! কোনো নোটিফিকেশন নেই' : 'All caught up!'}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {lang === 'bn'
+                      ? 'নতুন অর্ডার, রিটার্ন ও অ্যালার্ট এখানে দেখাবে।'
+                      : 'New orders, returns, and store alerts will appear here.'}
+                  </p>
+                </div>
+              ) : (
+                notifications.map((n) => {
+                  const visual =
+                    n.type === 'new_orders'
+                      ? { icon: ShoppingBag, bg: 'bg-indigo-100 text-indigo-700' }
+                      : n.type === 'cancellations_returns'
+                        ? { icon: RotateCcw, bg: 'bg-rose-100 text-rose-700' }
+                        : n.type === 'low_stock'
+                          ? { icon: AlertTriangle, bg: 'bg-amber-100 text-amber-700' }
+                          : n.type === 'new_reviews'
+                            ? { icon: MessageSquare, bg: 'bg-emerald-100 text-emerald-700' }
+                            : n.type === 'new_messages'
+                              ? { icon: MessageCircle, bg: 'bg-cyan-100 text-cyan-700' }
+                              : n.type === 'daily_summary'
+                                ? { icon: Sparkles, bg: 'bg-violet-100 text-violet-700' }
+                                : { icon: Bell, bg: 'bg-teal-100 text-teal-700' };
+                  const ItemIcon = visual.icon;
+
+                  return (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        if (!n.is_read) onMarkNotificationRead(n.id);
+                      }}
+                      className={`px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                        n.is_read
+                          ? 'bg-white hover:bg-slate-50'
+                          : 'bg-indigo-50/40 hover:bg-indigo-50/70'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${visual.bg}`}
+                      >
+                        <ItemIcon className="w-4 h-4" />
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <p
+                            className={`text-xs sm:text-sm leading-snug ${
+                              n.is_read ? 'font-medium text-slate-800' : 'font-bold text-slate-900'
+                            }`}
+                          >
+                            {n.title}
+                          </p>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!n.is_read && (
+                              <span
+                                className="w-2 h-2 rounded-full bg-teal-600 shrink-0"
+                                aria-label="Unread"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              disabled={deletingBellId === n.id}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                if (deletingBellId) return;
+                                setDeletingBellId(n.id);
+                                setBellError(null);
+                                try {
+                                  await onDeleteNotifications([n.id]);
+                                } catch (err) {
+                                  setBellError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : lang === 'bn'
+                                        ? 'নোটিফিকেশন মুছা যায়নি।'
+                                        : 'Could not delete notification.'
+                                  );
+                                } finally {
+                                  setDeletingBellId(null);
+                                }
+                              }}
+                              aria-label={lang === 'bn' ? 'মুছুন' : 'Delete notification'}
+                              className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer"
+                            >
+                              {deletingBellId === n.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
+                        <p className="text-[11px] text-slate-400 tabular-nums">
+                          {formatDateTime(n.created_at, lang)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

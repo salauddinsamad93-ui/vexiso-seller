@@ -8,18 +8,38 @@ import React, {
   useState,
 } from 'react';
 
+export interface NavSnapshot {
+  activeTab?: string;
+  moreSubSection?: string | null;
+  settingsSubSection?: string | null;
+  orderChannel?: string | null;
+  returnViewOpen?: boolean;
+  selectedOrderId?: string | null;
+  productEditorOpen?: boolean;
+  productPickerOpen?: boolean;
+  landingPageEditorOpen?: boolean;
+  chatThreadPhone?: string | null;
+  bellOpen?: boolean;
+  subscriptionStep?: string | null;
+  modalKey?: string | null;
+  [key: string]: unknown;
+}
+
 interface BackLayerEntry {
   token: string;
   onBack: () => void;
+  snapshot?: NavSnapshot;
 }
 
 interface BackNavContextValue {
   canGoBack: boolean;
   navDepth: number;
-  pushLayer: (onBack: () => void) => string;
-  replaceLayer: (token: string, onBack: () => void) => string;
+  isPopping: () => boolean;
+  pushLayer: (onBack: () => void, snapshot?: NavSnapshot) => string;
+  replaceLayer: (token: string, onBack: () => void, snapshot?: NavSnapshot) => string;
   removeLayer: (token: string) => void;
   stepBack: () => boolean;
+  goBack: () => boolean;
   resetToRoot: () => number;
 }
 
@@ -29,6 +49,7 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
   const stackRef = useRef<BackLayerEntry[]>([]);
   const seqRef = useRef(0);
   const alreadyPoppedRef = useRef<Set<string>>(new Set());
+  const isPoppingRef = useRef(false);
   const ignorePopCountRef = useRef(0);
   const ignoreResetTimerRef = useRef<number | null>(null);
   const pendingFallbackTimerRef = useRef<number | null>(null);
@@ -36,6 +57,16 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
 
   const syncLen = useCallback(() => {
     setStackLength(stackRef.current.length);
+  }, []);
+
+  const buildCombinedSnapshot = useCallback((): NavSnapshot => {
+    const merged: NavSnapshot = {};
+    for (const entry of stackRef.current) {
+      if (entry.snapshot) {
+        Object.assign(merged, entry.snapshot);
+      }
+    }
+    return merged;
   }, []);
 
   const scheduleHistoryGo = useCallback((delta: number) => {
@@ -47,12 +78,24 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
     ignoreResetTimerRef.current = window.setTimeout(() => {
       ignoreResetTimerRef.current = null;
       ignorePopCountRef.current = 0;
-    }, 220);
+    }, 240);
 
     try {
       window.history.go(delta);
     } catch {
       ignorePopCountRef.current = Math.max(0, ignorePopCountRef.current - 1);
+    }
+  }, []);
+
+  const runPopCallback = useCallback((entry: BackLayerEntry) => {
+    alreadyPoppedRef.current.add(entry.token);
+    isPoppingRef.current = true;
+    try {
+      entry.onBack();
+    } finally {
+      window.setTimeout(() => {
+        isPoppingRef.current = false;
+      }, 0);
     }
   }, []);
 
@@ -78,9 +121,8 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      alreadyPoppedRef.current.add(top.token);
       syncLen();
-      top.onBack();
+      runPopCallback(top);
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -93,36 +135,62 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
         window.clearTimeout(ignoreResetTimerRef.current);
       }
     };
-  }, [syncLen]);
+  }, [syncLen, runPopCallback]);
+
+  const isPopping = useCallback(() => isPoppingRef.current, []);
 
   const pushLayer = useCallback(
-    (onBack: () => void): string => {
+    (onBack: () => void, snapshot?: NavSnapshot): string => {
+      if (isPoppingRef.current) {
+        return '';
+      }
       seqRef.current += 1;
       const token = `vx-back-${seqRef.current}`;
-      stackRef.current.push({ token, onBack });
+      stackRef.current.push({ token, onBack, snapshot });
       const newDepth = stackRef.current.length;
       syncLen();
 
       try {
-        window.history.pushState({ vexisoNav: true, vexisoToken: token, vexisoDepth: newDepth }, '');
+        window.history.pushState(
+          {
+            vexisoNav: true,
+            vexisoToken: token,
+            vexisoSellerDepth: newDepth,
+            ...buildCombinedSnapshot(),
+          },
+          ''
+        );
       } catch {
         // Ignore restricted history API contexts
       }
       return token;
     },
-    [syncLen]
+    [syncLen, buildCombinedSnapshot]
   );
 
   const replaceLayer = useCallback(
-    (token: string, onBack: () => void): string => {
+    (token: string, onBack: () => void, snapshot?: NavSnapshot): string => {
       const idx = token ? stackRef.current.findIndex((entry) => entry.token === token) : -1;
       if (idx !== -1) {
-        stackRef.current[idx] = { token, onBack };
+        stackRef.current[idx] = { token, onBack, snapshot };
+        try {
+          window.history.replaceState(
+            {
+              vexisoNav: true,
+              vexisoToken: token,
+              vexisoSellerDepth: stackRef.current.length,
+              ...buildCombinedSnapshot(),
+            },
+            ''
+          );
+        } catch {
+          // Ignore restricted history API contexts
+        }
         return token;
       }
-      return pushLayer(onBack);
+      return pushLayer(onBack, snapshot);
     },
-    [pushLayer]
+    [pushLayer, buildCombinedSnapshot]
   );
 
   const removeLayer = useCallback(
@@ -165,9 +233,8 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
         const stillTop = stackRef.current[stackRef.current.length - 1];
         if (stillTop && stillTop.token === targetToken) {
           stackRef.current.pop();
-          alreadyPoppedRef.current.add(targetToken);
           syncLen();
-          stillTop.onBack();
+          runPopCallback(stillTop);
         }
       }, 120);
 
@@ -175,13 +242,12 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
     } catch {
       const popped = stackRef.current.pop();
       if (popped) {
-        alreadyPoppedRef.current.add(popped.token);
         syncLen();
-        popped.onBack();
+        runPopCallback(popped);
       }
     }
     return true;
-  }, [syncLen]);
+  }, [syncLen, runPopCallback]);
 
   const resetToRoot = useCallback((): number => {
     const depth = stackRef.current.length;
@@ -200,13 +266,15 @@ export function BackNavProvider({ children }: { children: React.ReactNode }) {
     () => ({
       canGoBack: stackLength > 0,
       navDepth: stackLength,
+      isPopping,
       pushLayer,
       replaceLayer,
       removeLayer,
       stepBack,
+      goBack: stepBack,
       resetToRoot,
     }),
-    [stackLength, pushLayer, replaceLayer, removeLayer, stepBack, resetToRoot]
+    [stackLength, isPopping, pushLayer, replaceLayer, removeLayer, stepBack, resetToRoot]
   );
 
   return <BackNavContext.Provider value={value}>{children}</BackNavContext.Provider>;
@@ -218,10 +286,12 @@ export function useBackNav(): BackNavContextValue {
     return {
       canGoBack: false,
       navDepth: 0,
+      isPopping: () => false,
       pushLayer: () => '',
       replaceLayer: () => '',
       removeLayer: () => {},
       stepBack: () => false,
+      goBack: () => false,
       resetToRoot: () => 0,
     };
   }
@@ -229,24 +299,46 @@ export function useBackNav(): BackNavContextValue {
 }
 
 /**
- * Registers an open modal, drawer, or expanded detail panel with browser history
- * so hardware Back button and the top-left Back arrow step back cleanly one level,
+ * Registers an open modal, drawer, sub-setting, or expanded detail panel with browser history
+ * so hardware Back button and every Back arrow step back cleanly one level at a time,
  * and closing via × pops the exact history entry cleanly.
  */
-export function useBackLayer(active: boolean, onBack: () => void): void {
-  const { pushLayer, removeLayer } = useBackNav();
+export function useBackLayer(
+  active: boolean,
+  onBack: () => void,
+  snapshot?: NavSnapshot
+): void {
+  const { pushLayer, replaceLayer, removeLayer } = useBackNav();
   const onBackRef = useRef(onBack);
+  const snapshotRef = useRef<NavSnapshot | undefined>(snapshot);
+  const tokenRef = useRef<string>('');
 
   useEffect(() => {
     onBackRef.current = onBack;
   }, [onBack]);
 
+  const snapshotJson = snapshot ? JSON.stringify(snapshot) : '';
+  const prevSnapshotJsonRef = useRef<string>(snapshotJson);
+
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+    if (tokenRef.current && snapshotJson !== prevSnapshotJsonRef.current) {
+      prevSnapshotJsonRef.current = snapshotJson;
+      replaceLayer(tokenRef.current, () => onBackRef.current(), snapshot);
+    } else {
+      prevSnapshotJsonRef.current = snapshotJson;
+    }
+  }, [snapshot, snapshotJson, replaceLayer]);
+
   useEffect(() => {
     if (!active) return;
     const token = pushLayer(() => {
+      tokenRef.current = '';
       onBackRef.current();
-    });
+    }, snapshotRef.current);
+    tokenRef.current = token;
     return () => {
+      tokenRef.current = '';
       removeLayer(token);
     };
   }, [active, pushLayer, removeLayer]);

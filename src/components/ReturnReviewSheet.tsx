@@ -12,7 +12,7 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import { useBackLayer } from '../lib/backNavigation';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { formatTaka } from '../lib/i18n';
 import {
   Language,
@@ -150,7 +150,8 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
   onZoomPhoto,
   onSubmitAction,
 }) => {
-  useBackLayer(open, onClose);
+  const { goBack } = useBackNav();
+  useBackLayer(open, onClose, { modalKey: 'return-review-sheet' });
 
   const [decision, setDecision] = useState<ReturnReviewDecision>('approved');
   const [note, setNote] = useState('');
@@ -380,7 +381,9 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
             <button
               type="button"
               disabled={submitting}
-              onClick={onClose}
+              onClick={() => {
+                if (!goBack()) onClose();
+              }}
               aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
               className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
             >

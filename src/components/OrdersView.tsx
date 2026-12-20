@@ -326,18 +326,48 @@ export function OrdersView({
   }, [returnPolicyEnabled, sectionTab, statusFilter]);
 
   // Step-by-step Back Navigation layers
-  useBackLayer(Boolean(expandedOrderId), () => {
-    setExpandedOrderId(null);
-    setExpandedReviewsOrderId(null);
+  useBackLayer(
+    sectionTab === 'orders' && channelFilter !== 'all',
+    () => setChannelFilter('all'),
+    { orderChannel: channelFilter }
+  );
+  useBackLayer(
+    sectionTab === 'returns',
+    () => setSectionTab('orders'),
+    { returnViewOpen: true }
+  );
+  useBackLayer(
+    Boolean(expandedOrderId),
+    () => {
+      setExpandedOrderId(null);
+      setExpandedReviewsOrderId(null);
+    },
+    { selectedOrderId: expandedOrderId }
+  );
+  useBackLayer(Boolean(expandedReviewsOrderId), () => setExpandedReviewsOrderId(null), {
+    modalKey: 'order-reviews',
   });
-  useBackLayer(Boolean(expandedReviewsOrderId), () => setExpandedReviewsOrderId(null));
-  useBackLayer(Boolean(longPressedOrderId), () => setLongPressedOrderId(null));
-  useBackLayer(Boolean(invoiceOrder), () => setInvoiceOrder(null));
-  useBackLayer(Boolean(posReceiptOrder), () => setPosReceiptOrder(null));
-  useBackLayer(Boolean(courierOrder), () => setCourierOrder(null));
-  useBackLayer(Boolean(lightboxPhoto), () => setLightboxPhoto(null));
-  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
-  useBackLayer(Boolean(deleteReturnTarget), () => setDeleteReturnTarget(null));
+  useBackLayer(Boolean(longPressedOrderId), () => setLongPressedOrderId(null), {
+    modalKey: 'order-quick-actions',
+  });
+  useBackLayer(Boolean(invoiceOrder), () => setInvoiceOrder(null), {
+    modalKey: 'order-invoice',
+  });
+  useBackLayer(Boolean(posReceiptOrder), () => setPosReceiptOrder(null), {
+    modalKey: 'pos-receipt',
+  });
+  useBackLayer(Boolean(courierOrder), () => setCourierOrder(null), {
+    modalKey: 'courier-dispatch',
+  });
+  useBackLayer(Boolean(lightboxPhoto), () => setLightboxPhoto(null), {
+    modalKey: 'photo-zoom',
+  });
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null), {
+    modalKey: 'delete-order',
+  });
+  useBackLayer(Boolean(deleteReturnTarget), () => setDeleteReturnTarget(null), {
+    modalKey: 'delete-return',
+  });
 
   const courierConfig = useMemo(
     () => normalizeCourierConfig(store?.courier_config ?? store?.payment_config?.courier_config),
@@ -3010,12 +3040,22 @@ export function OrdersView({
               className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
             >
               <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50">
-                <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!stepBack()) setCourierOrder(null);
+                    }}
+                    aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
+                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
                     <Truck className="w-4 h-4" />
                   </span>
-                  <div>
-                    <h2 className="font-display text-sm font-bold text-slate-900">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-bold text-slate-900 truncate">
                       {lang === 'bn' ? 'কুরিয়ারে পার্সেল পাঠান' : 'Send Order to Courier'}
                     </h2>
                     <p className="text-[11px] font-mono text-slate-500">
@@ -3134,11 +3174,22 @@ export function OrdersView({
       {lightboxPhoto &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+            className="fixed inset-0 z-[90] bg-slate-950/88 backdrop-blur-xs flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             onClick={() => setLightboxPhoto(null)}
           >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!stepBack()) setLightboxPhoto(null);
+              }}
+              aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
+              className="fixed top-4 left-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
             <button
               type="button"
               onClick={() => setLightboxPhoto(null)}

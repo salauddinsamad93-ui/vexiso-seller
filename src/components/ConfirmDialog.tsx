@@ -26,7 +26,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-[85] bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onCancel}
     >
       <div

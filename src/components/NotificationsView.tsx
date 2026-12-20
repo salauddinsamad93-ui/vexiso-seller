@@ -34,6 +34,7 @@ interface NotificationsViewProps {
   onMarkAllRead: () => void;
   onDeleteNotifications: (ids: string[]) => Promise<void>;
   onClearReadNotifications?: () => Promise<void>;
+  onClearAllNotifications?: () => Promise<void>;
   onUpdatePrefs: (next: NotificationPreferences) => void;
   onSendTestNotification: () => void;
   onRequestBrowserPush: () => void;
@@ -131,6 +132,7 @@ export function NotificationsView({
   onMarkAllRead,
   onDeleteNotifications,
   onClearReadNotifications,
+  onClearAllNotifications,
   onUpdatePrefs,
   onSendTestNotification,
   onRequestBrowserPush,
@@ -139,7 +141,9 @@ export function NotificationsView({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [deletingSingleId, setDeletingSingleId] = useState<string | null>(null);
   const [clearingRead, setClearingRead] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const pressTimerRef = useRef<number | null>(null);
@@ -216,6 +220,46 @@ export function NotificationsView({
       );
     } finally {
       setClearingRead(false);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (!onClearAllNotifications || clearingAll || notifications.length === 0) return;
+    setClearingAll(true);
+    setActionError(null);
+    try {
+      await onClearAllNotifications();
+      exitSelectionMode();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+            ? 'সব নোটিফিকেশন পরিষ্কার করা যায়নি।'
+            : 'Could not clear all notifications.'
+      );
+    } finally {
+      setClearingAll(false);
+    }
+  };
+
+  const handleDeleteSingle = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (deletingSingleId) return;
+    setDeletingSingleId(id);
+    setActionError(null);
+    try {
+      await onDeleteNotifications([id]);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+            ? 'নোটিফিকেশন মুছে ফেলা যায়নি।'
+            : 'Could not delete notification.'
+      );
+    } finally {
+      setDeletingSingleId(null);
     }
   };
 
@@ -401,9 +445,9 @@ export function NotificationsView({
                 {readCount > 0 && onClearReadNotifications && (
                   <button
                     type="button"
-                    disabled={clearingRead}
+                    disabled={clearingRead || clearingAll}
                     onClick={handleClearRead}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>
@@ -414,6 +458,26 @@ export function NotificationsView({
                         : lang === 'bn'
                           ? 'পড়া হয়েছে মুছুন'
                           : 'Clear Read'}
+                    </span>
+                  </button>
+                )}
+
+                {notifications.length > 0 && onClearAllNotifications && (
+                  <button
+                    type="button"
+                    disabled={clearingAll || clearingRead}
+                    onClick={handleClearAll}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {clearingAll
+                        ? lang === 'bn'
+                          ? 'সব মুছছে...'
+                          : 'Clearing All...'
+                        : lang === 'bn'
+                          ? 'সব মুছুন'
+                          : 'Clear All'}
                     </span>
                   </button>
                 )}
@@ -510,12 +574,26 @@ export function NotificationsView({
                           >
                             {n.title}
                           </p>
-                          {!n.is_read && !selectionMode && (
-                            <span
-                              className="w-2.5 h-2.5 rounded-full bg-teal-600 shrink-0 mt-1"
-                              aria-label="Unread"
-                            />
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!n.is_read && !selectionMode && (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full bg-teal-600 shrink-0"
+                                aria-label="Unread"
+                              />
+                            )}
+                            {!selectionMode && (
+                              <button
+                                type="button"
+                                disabled={deletingSingleId === n.id}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => handleDeleteSingle(e, n.id)}
+                                aria-label={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete notification'}
+                                className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
                         <p className="text-[11px] text-slate-400 tabular-nums">

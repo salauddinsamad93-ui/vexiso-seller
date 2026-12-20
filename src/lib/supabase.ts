@@ -1457,16 +1457,66 @@ export async function deleteStoreReview(storeId: string, reviewId: string): Prom
   if (error) throw error;
 }
 
+function normalizeSellerNotificationRow(raw: Record<string, unknown>): NotificationRecord {
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    title: String(raw.title || '').trim() || 'Notification',
+    message: String(raw.message ?? raw.body ?? raw.content ?? '').trim(),
+    type: raw.type ? String(raw.type) : 'new_orders',
+    is_read: Boolean(raw.is_read ?? raw.read ?? false),
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
 export async function fetchStoreNotifications(storeId: string): Promise<NotificationRecord[]> {
+  const merged = new Map<string, NotificationRecord>();
+
   const { data, error } = await supabase
     .from('notifications')
     .select('*')
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
-    .limit(30);
+    .limit(40);
 
-  if (error) throw error;
-  return (data as NotificationRecord[]) ?? [];
+  if (error && !isMissingTableError(error)) throw error;
+  for (const row of (data as Record<string, unknown>[]) ?? []) {
+    const norm = normalizeSellerNotificationRow(row);
+    if (norm.id) merged.set(norm.id, norm);
+  }
+
+  // Also include seller/store-wide alerts from store_notifications (customer_phone IS NULL)
+  const storeNotifRes = await supabase
+    .from('store_notifications')
+    .select('*')
+    .eq('store_id', storeId)
+    .is('customer_phone', null)
+    .order('created_at', { ascending: false })
+    .limit(40);
+
+  if (!storeNotifRes.error) {
+    for (const row of (storeNotifRes.data as Record<string, unknown>[]) ?? []) {
+      const norm = normalizeSellerNotificationRow(row);
+      if (norm.id && !merged.has(norm.id)) merged.set(norm.id, norm);
+    }
+  } else if (extractMissingColumn(storeNotifRes.error) === 'customer_phone') {
+    const fallbackRes = await supabase
+      .from('store_notifications')
+      .select('*')
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false })
+      .limit(40);
+    if (!fallbackRes.error) {
+      for (const row of (fallbackRes.data as Record<string, unknown>[]) ?? []) {
+        const norm = normalizeSellerNotificationRow(row);
+        if (norm.id && !merged.has(norm.id)) merged.set(norm.id, norm);
+      }
+    }
+  }
+
+  return Array.from(merged.values())
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 50);
 }
 
 export async function insertSellerNotificationRecord(input: {
@@ -1490,7 +1540,7 @@ export async function insertSellerNotificationRecord(input: {
       .select()
       .single();
 
-    if (!error && data) return data as NotificationRecord;
+    if (!error && data) return normalizeSellerNotificationRow(data as Record<string, unknown>);
     if (isMissingTableError(error)) return null;
 
     const missing = extractMissingColumn(error);
@@ -1515,7 +1565,27 @@ export async function markNotificationRead(
     .eq('id', notificationId)
     .eq('store_id', storeId);
 
-  if (error) throw error;
+  if (error && extractMissingColumn(error) === 'is_read') {
+    await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('id', notificationId)
+      .eq('store_id', storeId);
+  }
+
+  const { error: storeNotifErr } = await supabase
+    .from('store_notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId)
+    .eq('store_id', storeId);
+
+  if (storeNotifErr && extractMissingColumn(storeNotifErr) === 'is_read') {
+    await supabase
+      .from('store_notifications')
+      .update({ read: true })
+      .eq('id', notificationId)
+      .eq('store_id', storeId);
+  }
 }
 
 export async function markAllStoreNotificationsRead(storeId: string): Promise<void> {
@@ -1541,13 +1611,22 @@ export async function markAllStoreNotificationsRead(storeId: string): Promise<vo
     .is('customer_phone', null)
     .eq('is_read', false);
 
-  if (storeNotifErr && extractMissingColumn(storeNotifErr) === 'is_read') {
-    await supabase
-      .from('store_notifications')
-      .update({ read: true })
-      .eq('store_id', storeId)
-      .is('customer_phone', null)
-      .eq('read', false);
+  if (storeNotifErr) {
+    const missing = extractMissingColumn(storeNotifErr);
+    if (missing === 'is_read') {
+      await supabase
+        .from('store_notifications')
+        .update({ read: true })
+        .eq('store_id', storeId)
+        .is('customer_phone', null)
+        .eq('read', false);
+    } else if (missing === 'customer_phone') {
+      await supabase
+        .from('store_notifications')
+        .update({ is_read: true })
+        .eq('store_id', storeId)
+        .eq('is_read', false);
+    }
   }
 }
 
@@ -1556,7 +1635,13 @@ export async function deleteStoreNotifications(
   notificationIds: string[]
 ): Promise<void> {
   const dbIds = notificationIds.filter(
-    (id) => !id.startsWith('live-') && !id.startsWith('order-') && !id.startsWith('review-')
+    (id) =>
+      !id.startsWith('live-') &&
+      !id.startsWith('order-') &&
+      !id.startsWith('review-') &&
+      !id.startsWith('msg-') &&
+      !id.startsWith('ret-') &&
+      !id.startsWith('auto-confirm-')
   );
   if (dbIds.length === 0) return;
 
@@ -1605,14 +1690,48 @@ export async function clearReadStoreNotifications(storeId: string): Promise<void
     .eq('is_read', true);
 
   if (storeNotifErr && !isMissingTableError(storeNotifErr)) {
-    if (extractMissingColumn(storeNotifErr) === 'is_read') {
+    const missing = extractMissingColumn(storeNotifErr);
+    if (missing === 'is_read') {
       await supabase
         .from('store_notifications')
         .delete()
         .eq('store_id', storeId)
         .is('customer_phone', null)
         .eq('read', true);
-    } else if (!extractMissingColumn(storeNotifErr)) {
+    } else if (missing === 'customer_phone') {
+      await supabase
+        .from('store_notifications')
+        .delete()
+        .eq('store_id', storeId)
+        .eq('is_read', true);
+    } else {
+      throw storeNotifErr;
+    }
+  }
+}
+
+export async function clearAllStoreNotifications(storeId: string): Promise<void> {
+  const { error } = await supabase
+    .from('notifications')
+    .delete()
+    .eq('store_id', storeId);
+
+  if (error && !isMissingTableError(error)) throw error;
+
+  const { error: storeNotifErr } = await supabase
+    .from('store_notifications')
+    .delete()
+    .eq('store_id', storeId)
+    .is('customer_phone', null);
+
+  if (storeNotifErr && !isMissingTableError(storeNotifErr)) {
+    if (extractMissingColumn(storeNotifErr) === 'customer_phone') {
+      const fallback = await supabase
+        .from('store_notifications')
+        .delete()
+        .eq('store_id', storeId);
+      if (fallback.error && !isMissingTableError(fallback.error)) throw fallback.error;
+    } else {
       throw storeNotifErr;
     }
   }

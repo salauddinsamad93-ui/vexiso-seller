@@ -13,7 +13,7 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import { useBackLayer } from '../lib/backNavigation';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
 import { formatDateTime, formatTaka, PLAN_META } from '../lib/i18n';
 import {
@@ -89,13 +89,18 @@ export function SubscriptionModal({
 }: SubscriptionModalProps) {
   const [step, setStep] = useState<'plans' | 'payment'>('plans');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const { goBack } = useBackNav();
 
-  useBackLayer(open, onClose);
-  useBackLayer(open && step === 'payment', () => {
-    setStep('plans');
-    setErrorMsg(null);
-    setSuccessMsg(null);
-  });
+  useBackLayer(open, onClose, { modalKey: 'subscription', subscriptionStep: step });
+  useBackLayer(
+    open && step === 'payment',
+    () => {
+      setStep('plans');
+      setErrorMsg(null);
+      setSuccessMsg(null);
+    },
+    { modalKey: 'subscription', subscriptionStep: 'payment' }
+  );
 
   const summary = useMemo(() => getStoreSubscriptionSummary(store, lang), [store, lang]);
 
@@ -354,7 +359,7 @@ export function SubscriptionModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden sm:bg-slate-950/55 sm:backdrop-blur-xs sm:items-center sm:justify-center sm:p-4"
+      className="fixed inset-0 z-[65] flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden sm:bg-slate-950/55 sm:backdrop-blur-xs sm:items-center sm:justify-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'bn' ? 'সাবস্ক্রিপশন ও প্ল্যান' : 'Subscription & Plan'}
@@ -369,7 +374,12 @@ export function SubscriptionModal({
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={step === 'payment' ? handleBackToPlans : onClose}
+              onClick={() => {
+                if (!goBack()) {
+                  if (step === 'payment') handleBackToPlans();
+                  else onClose();
+                }
+              }}
               aria-label={
                 step === 'payment'
                   ? lang === 'bn'
@@ -580,7 +590,9 @@ export function SubscriptionModal({
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={handleBackToPlans}
+                  onClick={() => {
+                    if (!goBack()) handleBackToPlans();
+                  }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline cursor-pointer py-1"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />

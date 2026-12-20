@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronDown, Search, X } from 'lucide-react';
-import { useBackLayer } from '../lib/backNavigation';
+import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import {
   getCategoryLabel,
   getSubCategoriesForMainCategories,
@@ -27,8 +27,9 @@ export function SubCategorySelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const { goBack } = useBackNav();
 
-  useBackLayer(open, () => setOpen(false));
+  useBackLayer(open, () => setOpen(false), { modalKey: 'sub-category-select' });
 
   const enabledMainCategories = useMemo(
     () => parseStoreCategories(storeCategory),
@@ -141,7 +142,9 @@ export function SubCategorySelect({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setOpen(false)}
+                    onClick={() => {
+                      if (!goBack()) setOpen(false);
+                    }}
                     aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
                     className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                   >

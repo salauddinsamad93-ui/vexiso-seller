@@ -334,20 +334,34 @@ export function LandingPagesView({
   }, [lang, isBn, mode, editingId]);
 
   // Browser back navigation layers (pushState / popstate)
-  useBackLayer(mode === 'editor', () => {
-    setMode('list');
-    setEditingId(null);
-    setProductPickerOpen(false);
-    setOfflinePreviewProduct(null);
-    setErrorMsg(null);
+  useBackLayer(
+    mode === 'editor',
+    () => {
+      setMode('list');
+      setEditingId(null);
+      setProductPickerOpen(false);
+      setOfflinePreviewProduct(null);
+      setErrorMsg(null);
+    },
+    { landingPageEditorOpen: true }
+  );
+  useBackLayer(
+    productPickerOpen,
+    () => {
+      setProductPickerOpen(false);
+    },
+    { productPickerOpen: true }
+  );
+  useBackLayer(
+    Boolean(offlinePreviewProduct),
+    () => {
+      setOfflinePreviewProduct(null);
+    },
+    { modalKey: 'lp-offline-preview' }
+  );
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null), {
+    modalKey: 'lp-delete',
   });
-  useBackLayer(productPickerOpen, () => {
-    setProductPickerOpen(false);
-  });
-  useBackLayer(Boolean(offlinePreviewProduct), () => {
-    setOfflinePreviewProduct(null);
-  });
-  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
 
   const productById = useMemo(() => {
     const map = new Map<string, ProductRecord>();
@@ -2270,7 +2284,9 @@ export function LandingPagesView({
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setOfflinePreviewProduct(null)}
+                    onClick={() => {
+                      if (!stepBack()) setOfflinePreviewProduct(null);
+                    }}
                     aria-label={isBn ? 'পেছনে যান' : 'Go back'}
                     className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                   >

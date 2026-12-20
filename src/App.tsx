@@ -40,6 +40,7 @@ import {
 } from './lib/notifications';
 import {
   autoConfirmPendingOrder,
+  clearAllStoreNotifications,
   clearReadStoreNotifications,
   deleteStoreNotifications,
   deleteStoreOrder,
@@ -108,10 +109,11 @@ export default function App() {
   const [storeLoading, setStoreLoading] = useState(false);
   const [storeError, setStoreError] = useState<string | null>(null);
 
-  const { canGoBack, pushLayer, replaceLayer, removeLayer, stepBack, resetToRoot } = useBackNav();
+  const { canGoBack, pushLayer, removeLayer, stepBack, resetToRoot } = useBackNav();
 
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
   const [platformTermsOpen, setPlatformTermsOpen] = useState(false);
   const [notifInitialTab, setNotifInitialTab] = useState<'alerts' | 'settings'>('alerts');
 
@@ -152,7 +154,10 @@ export default function App() {
   const notifPrefsRef = useRef<NotificationPreferences>(notifPrefs);
   const moreLayerTokenRef = useRef<string>('');
 
-  useBackLayer(clearDemoConfirmOpen, () => setClearDemoConfirmOpen(false));
+  useBackLayer(clearDemoConfirmOpen, () => setClearDemoConfirmOpen(false), {
+    modalKey: 'clear-demo-confirm',
+  });
+  useBackLayer(bellOpen, () => setBellOpen(false), { bellOpen: true });
 
   useEffect(() => {
     ordersRef.current = orders;
@@ -184,10 +189,13 @@ export default function App() {
   const handleOpenMobileMore = useCallback(() => {
     if (mobileMoreOpen) return;
     setMobileMoreOpen(true);
-    moreLayerTokenRef.current = pushLayer(() => {
-      moreLayerTokenRef.current = '';
-      setMobileMoreOpen(false);
-    });
+    moreLayerTokenRef.current = pushLayer(
+      () => {
+        moreLayerTokenRef.current = '';
+        setMobileMoreOpen(false);
+      },
+      { moreSubSection: 'menu' }
+    );
   }, [mobileMoreOpen, pushLayer]);
 
   const handleCloseMobileMore = useCallback(() => {
@@ -206,7 +214,9 @@ export default function App() {
    */
   const handleJumpToSection = useCallback(
     (next: AdminSection) => {
+      setBellOpen(false);
       setMobileMoreOpen(false);
+      setSubscriptionModalOpen(false);
       setPlatformTermsOpen(false);
       setClearDemoConfirmOpen(false);
       moreLayerTokenRef.current = '';
@@ -217,21 +227,28 @@ export default function App() {
   );
 
   /**
-   * Deeper drill-down navigation from Dashboard quick actions / in-page links / Bell icon
+   * Deeper drill-down navigation from Dashboard quick actions / in-page links
    * pushes 1 history entry so the top-left Back arrow and hardware Back return cleanly.
    */
   const handleDrillDownSection = useCallback(
     (next: AdminSection) => {
       if (next === activeSection) return;
       const previous = activeSection;
-      pushLayer(() => {
-        setActiveSection(previous);
-      });
+      pushLayer(
+        () => {
+          setActiveSection(previous);
+        },
+        { activeTab: next }
+      );
       setActiveSection(next);
     },
     [activeSection, pushLayer]
   );
 
+  /**
+   * Selecting an item inside Mobile More keeps the More layer in the stack
+   * so stepping back returns `Sub-screen -> More -> Underlying Tab`.
+   */
   const handleSelectFromMore = useCallback(
     (next: AdminSection) => {
       if (next === activeSection) {
@@ -239,22 +256,21 @@ export default function App() {
         return;
       }
       const previous = activeSection;
+      const hadMoreLayer = Boolean(moreLayerTokenRef.current);
       setMobileMoreOpen(false);
-      const existingMoreTok = moreLayerTokenRef.current;
-      moreLayerTokenRef.current = '';
 
-      if (existingMoreTok) {
-        replaceLayer(existingMoreTok, () => {
+      pushLayer(
+        () => {
           setActiveSection(previous);
-        });
-      } else {
-        pushLayer(() => {
-          setActiveSection(previous);
-        });
-      }
+          if (hadMoreLayer) {
+            setMobileMoreOpen(true);
+          }
+        },
+        { activeTab: next, moreSubSection: next }
+      );
       setActiveSection(next);
     },
-    [activeSection, handleCloseMobileMore, pushLayer, replaceLayer]
+    [activeSection, handleCloseMobileMore, pushLayer]
   );
 
   const handleMarkAllNotificationsRead = useCallback(() => {
@@ -266,11 +282,28 @@ export default function App() {
     }
   }, [store?.id]);
 
+  const handleToggleBell = useCallback(() => {
+    setBellOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        handleMarkAllNotificationsRead();
+      }
+      return next;
+    });
+  }, [handleMarkAllNotificationsRead]);
+
   const handleOpenNotifications = useCallback(
     (tab: 'alerts' | 'settings' = 'alerts') => {
       setNotifInitialTab(tab);
       if (tab === 'alerts') {
         handleMarkAllNotificationsRead();
+      }
+      if (bellOpen) {
+        setBellOpen(false);
+        window.setTimeout(() => {
+          handleDrillDownSection('notifications');
+        }, 40);
+        return;
       }
       if (mobileMoreOpen) {
         handleSelectFromMore('notifications');
@@ -278,7 +311,13 @@ export default function App() {
         handleDrillDownSection('notifications');
       }
     },
-    [mobileMoreOpen, handleSelectFromMore, handleDrillDownSection, handleMarkAllNotificationsRead]
+    [
+      bellOpen,
+      mobileMoreOpen,
+      handleSelectFromMore,
+      handleDrillDownSection,
+      handleMarkAllNotificationsRead,
+    ]
   );
 
   useEffect(() => {
@@ -947,6 +986,60 @@ export default function App() {
           }
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'notifications',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          setNotifications((prev) => prev.filter((n) => n.id !== deletedId));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'store_notifications',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const raw = payload.new as Record<string, unknown>;
+          if (raw.customer_phone) return;
+          const entry: NotificationRecord = {
+            id: String(raw.id || ''),
+            store_id: storeId,
+            title: String(raw.title || 'Notification'),
+            message: String(raw.message ?? raw.body ?? ''),
+            type: raw.type ? String(raw.type) : 'new_orders',
+            is_read: Boolean(raw.is_read ?? raw.read ?? false),
+            created_at: String(raw.created_at || new Date().toISOString()),
+          };
+          if (!entry.id) return;
+          setNotifications((prev) =>
+            prev.some((n) => n.id === entry.id) ? prev : [entry, ...prev]
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'store_notifications',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          setNotifications((prev) => prev.filter((n) => n.id !== deletedId));
+        }
+      )
       .subscribe();
 
     // Gentle polling fallback (25s) so live alerts & bidirectional sync work even if WebSockets are blocked
@@ -1107,6 +1200,23 @@ export default function App() {
       emitLiveAlert(
         'daily_summary',
         lang === 'bn' ? 'পড়া নোটিফিকেশন মুছা যায়নি' : 'Could not clear read notifications',
+        msg,
+        { force: true, skipAddToList: true, variant: 'error' }
+      );
+      throw new Error(msg);
+    }
+  };
+
+  const handleClearAllNotifications = async () => {
+    if (!store?.id) return;
+    try {
+      await clearAllStoreNotifications(store.id);
+      setNotifications([]);
+    } catch (err) {
+      const msg = formatSupabaseError(err, lang);
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'সব নোটিফিকেশন মুছা যায়নি' : 'Could not clear all notifications',
         msg,
         { force: true, skipAddToList: true, variant: 'error' }
       );
@@ -1436,6 +1546,14 @@ export default function App() {
         pendingOrdersCount={pendingOrdersCount}
         unreadMessagesCount={unreadMessagesCount}
         notifications={notifications}
+        bellOpen={bellOpen}
+        onToggleBell={handleToggleBell}
+        onCloseBell={() => setBellOpen(false)}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onDeleteNotifications={handleDeleteNotifications}
+        onClearReadNotifications={handleClearReadNotifications}
+        onClearAllNotifications={handleClearAllNotifications}
         onSelectSection={handleJumpToSection}
         onOpenNotifications={handleOpenNotifications}
         onOpenSubscription={() => setSubscriptionModalOpen(true)}
@@ -1618,6 +1736,7 @@ export default function App() {
             onMarkAllRead={handleMarkAllNotificationsRead}
             onDeleteNotifications={handleDeleteNotifications}
             onClearReadNotifications={handleClearReadNotifications}
+            onClearAllNotifications={handleClearAllNotifications}
             onUpdatePrefs={handleUpdateNotifPrefs}
             onSendTestNotification={handleSendTestNotification}
             onRequestBrowserPush={handleRequestBrowserPush}
