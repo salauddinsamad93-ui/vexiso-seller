@@ -17,9 +17,9 @@ export async function compressImageToWebP(
   file: File,
   options?: { maxWidth?: number; maxHeight?: number; targetMaxKB?: number }
 ): Promise<CompressedImageResult> {
-  const maxWidth = options?.maxWidth ?? 1080;
-  const maxHeight = options?.maxHeight ?? 1080;
-  const targetMaxKB = options?.targetMaxKB ?? 78;
+  const maxWidth = options?.maxWidth ?? 1000;
+  const maxHeight = options?.maxHeight ?? 1000;
+  const targetMaxKB = options?.targetMaxKB ?? 75;
 
   const originalSizeKB = Math.max(1, Math.round(file.size / 1024));
 
@@ -37,7 +37,7 @@ export async function compressImageToWebP(
     throw new Error('Canvas 2D context is not available in this browser.');
   }
 
-  let quality = 0.82;
+  let quality = 0.78;
   let blob: Blob | null = null;
 
   // Adaptive loop: step down quality, and if still > targetMaxKB, step down dimensions slightly

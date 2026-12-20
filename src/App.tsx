@@ -40,6 +40,7 @@ import {
 } from './lib/notifications';
 import {
   autoConfirmPendingOrder,
+  clearReadStoreNotifications,
   deleteStoreNotifications,
   deleteStoreOrder,
   deleteStoreProduct,
@@ -66,6 +67,7 @@ import {
   normalizeReviewRow,
   normalizeStoreMessageRow,
   normalizeStoreRow,
+  runDailyStorageAndDbCleanup,
   supabase,
 } from './lib/supabase';
 import {
@@ -584,6 +586,7 @@ export default function App() {
   useEffect(() => {
     if (!store?.id) return;
     loadStoreData(store.id);
+    void runDailyStorageAndDbCleanup(store.id);
   }, [store?.id, loadStoreData]);
 
   // Run 12-hour auto-confirm sweep immediately on orders load/change AND every 15 seconds
@@ -1076,27 +1079,91 @@ export default function App() {
 
   const handleDeleteNotifications = async (ids: string[]) => {
     if (!ids.length) return;
-    const idSet = new Set(ids);
-    setNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
     if (store?.id) {
       try {
         await deleteStoreNotifications(store.id, ids);
-      } catch {
-        // Keep UI responsive even if table policy restricts delete
+      } catch (err) {
+        const msg = formatSupabaseError(err, lang);
+        emitLiveAlert(
+          'daily_summary',
+          lang === 'bn' ? 'নোটিফিকেশন মুছা যায়নি' : 'Could not delete notifications',
+          msg,
+          { force: true, skipAddToList: true, variant: 'error' }
+        );
+        throw new Error(msg);
       }
+    }
+    const idSet = new Set(ids);
+    setNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
+  };
+
+  const handleClearReadNotifications = async () => {
+    if (!store?.id) return;
+    try {
+      await clearReadStoreNotifications(store.id);
+      setNotifications((prev) => prev.filter((n) => !n.is_read));
+    } catch (err) {
+      const msg = formatSupabaseError(err, lang);
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'পড়া নোটিফিকেশন মুছা যায়নি' : 'Could not clear read notifications',
+        msg,
+        { force: true, skipAddToList: true, variant: 'error' }
+      );
+      throw new Error(msg);
     }
   };
 
   const handleDeleteOrder = async (orderId: string) => {
     if (!store?.id) return;
-    await deleteStoreOrder(store.id, orderId);
-    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    const targetOrder = orders.find((o) => o.id === orderId) ?? null;
+    try {
+      const res = await deleteStoreOrder(store.id, orderId, targetOrder);
+      knownOrderIdsRef.current.delete(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      if (res.deletedReturnRequestIds.length > 0) {
+        const reqSet = new Set(res.deletedReturnRequestIds);
+        res.deletedReturnRequestIds.forEach((id) => knownReturnIdsRef.current.delete(id));
+        setReturnRequests((prev) => prev.filter((r) => !reqSet.has(r.id)));
+      }
+    } catch (err) {
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'অর্ডার মুছে ফেলা যায়নি' : 'Could not delete order',
+        formatSupabaseError(err, lang),
+        { force: true, skipAddToList: true, variant: 'error' }
+      );
+      throw err;
+    }
   };
 
   const handleDeleteProduct = async (productId: string) => {
     if (!store?.id) return;
-    await deleteStoreProduct(store.id, productId);
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    const targetProduct = products.find((p) => p.id === productId) ?? null;
+    try {
+      const cascade = await deleteStoreProduct(store.id, productId, {
+        product: targetProduct,
+        otherProducts: products.filter((p) => p.id !== productId),
+      });
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+      if (cascade.deletedLandingPageIds.length > 0) {
+        const lpSet = new Set(cascade.deletedLandingPageIds);
+        setLandingPages((prev) => prev.filter((lp) => !lpSet.has(lp.id)));
+      }
+      if (cascade.deletedReviewIds.length > 0) {
+        const revSet = new Set(cascade.deletedReviewIds);
+        cascade.deletedReviewIds.forEach((id) => knownReviewIdsRef.current.delete(id));
+        setReviews((prev) => prev.filter((r) => !revSet.has(r.id)));
+      }
+    } catch (err) {
+      emitLiveAlert(
+        'daily_summary',
+        lang === 'bn' ? 'পণ্য মুছে ফেলা যায়নি' : 'Could not delete product',
+        formatSupabaseError(err, lang),
+        { force: true, skipAddToList: true, variant: 'error' }
+      );
+      throw err;
+    }
   };
 
   const handleProductsChange = (nextProducts: ProductRecord[]) => {
@@ -1404,6 +1471,17 @@ export default function App() {
             products={products}
             loading={dataLoading}
             onProductsChange={handleProductsChange}
+            onProductCascadeDeleted={(_productId, cascade) => {
+              if (cascade.deletedLandingPageIds.length > 0) {
+                const lpSet = new Set(cascade.deletedLandingPageIds);
+                setLandingPages((prev) => prev.filter((lp) => !lpSet.has(lp.id)));
+              }
+              if (cascade.deletedReviewIds.length > 0) {
+                const revSet = new Set(cascade.deletedReviewIds);
+                cascade.deletedReviewIds.forEach((id) => knownReviewIdsRef.current.delete(id));
+                setReviews((prev) => prev.filter((r) => !revSet.has(r.id)));
+              }
+            }}
             onManageStoreCategories={() => handleDrillDownSection('design')}
             onErrorToast={(title, message) =>
               emitLiveAlert('daily_summary', title, message, {
@@ -1496,6 +1574,13 @@ export default function App() {
               setMessagesTableMissing(tableMissing);
               knownMessageIdsRef.current = new Set(refreshed.map((m) => m.id));
             }}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 
@@ -1532,6 +1617,7 @@ export default function App() {
             onMarkRead={handleMarkNotificationRead}
             onMarkAllRead={handleMarkAllNotificationsRead}
             onDeleteNotifications={handleDeleteNotifications}
+            onClearReadNotifications={handleClearReadNotifications}
             onUpdatePrefs={handleUpdateNotifPrefs}
             onSendTestNotification={handleSendTestNotification}
             onRequestBrowserPush={handleRequestBrowserPush}
@@ -1560,6 +1646,18 @@ export default function App() {
             orders={orders}
             reviews={reviews}
             onStoreUpdated={(updated) => setStore(updated)}
+            onMessagesDeleted={(deletedIds) => {
+              const idSet = new Set(deletedIds);
+              deletedIds.forEach((id) => knownMessageIdsRef.current.delete(id));
+              setMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
+            }}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
           />
         )}
 

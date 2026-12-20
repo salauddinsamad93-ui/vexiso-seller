@@ -47,7 +47,12 @@ import {
   STORE_SUBDOMAIN_SUFFIX,
   STOREFRONT_BASE_URL,
 } from '../lib/storeUrl';
-import { formatSupabaseError, updateSellerStore } from '../lib/supabase';
+import {
+  checkAndResolveAvailableStoreSlug,
+  deleteStorageFilesByUrls,
+  formatSupabaseError,
+  updateSellerStore,
+} from '../lib/supabase';
 import {
   getStorefrontSettings,
   HomepageSectionId,
@@ -170,6 +175,8 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
   const [slugInput, setSlugInput] = useState(() =>
     extractStoreSlug(store.subdomain, store.name)
   );
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
+  const [slugAutoNote, setSlugAutoNote] = useState<string | null>(null);
   const [tagline, setTagline] = useState(store.tagline || '');
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
     getInitialStoreCategories(store)
@@ -246,6 +253,8 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+  const savedLogoRef = useRef<string>(store.logo_url || '');
+  const savedBannerRef = useRef<string>(store.banner_url || '');
 
   const previewSlug = sanitizeStoreSlug(slugInput) || 'your-store';
   const previewSubdomain = `${previewSlug}${STORE_SUBDOMAIN_SUFFIX}`;
@@ -264,6 +273,8 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
       .replace(/-{2,}/g, '-')
       .slice(0, 40);
     setSlugInput(cleaned);
+    setSlugManuallyEdited(true);
+    setSlugAutoNote(null);
     setSavedNotice(false);
   };
 
@@ -334,15 +345,23 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
 
     try {
       const compressed = await compressImageToWebP(file, {
-        maxWidth: kind === 'logo' ? 400 : 1280,
+        maxWidth: kind === 'logo' ? 400 : 1000,
         maxHeight: kind === 'logo' ? 400 : 640,
-        targetMaxKB: kind === 'logo' ? 50 : 80,
+        targetMaxKB: kind === 'logo' ? 50 : 75,
       });
       const uploaded = await uploadOrEncodeWebP(compressed, store.id, 'branding');
       if (kind === 'logo') {
+        const previousTemp = logoUrl.trim();
+        if (previousTemp && previousTemp !== savedLogoRef.current && previousTemp !== uploaded.url) {
+          deleteStorageFilesByUrls([previousTemp]).catch(() => {});
+        }
         setLogoLoadFailed(false);
         setLogoUrl(uploaded.url);
       } else {
+        const previousTemp = bannerUrl.trim();
+        if (previousTemp && previousTemp !== savedBannerRef.current && previousTemp !== uploaded.url) {
+          deleteStorageFilesByUrls([previousTemp]).catch(() => {});
+        }
         setBannerLoadFailed(false);
         setBannerUrl(uploaded.url);
       }
@@ -456,16 +475,23 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
       },
     };
 
-    const fullSubdomain = `${cleanSlug}${STORE_SUBDOMAIN_SUFFIX}`;
+    const finalLogoUrl = logoUrl.trim() || null;
+    const finalBannerUrl = bannerUrl.trim() || null;
 
     setSaving(true);
+    setSlugAutoNote(null);
+    let attemptedSubdomain = `${cleanSlug}${STORE_SUBDOMAIN_SUFFIX}`;
     try {
-      const patch: Partial<StoreRecord> = {
+      const resolved = await checkAndResolveAvailableStoreSlug(store.id, cleanSlug);
+      attemptedSubdomain = resolved.subdomain;
+
+      const patch: Partial<StoreRecord> & { slug?: string } = {
         name: cleanName,
-        subdomain: fullSubdomain,
+        slug: resolved.slug,
+        subdomain: resolved.subdomain,
         tagline: tagline.trim() || null,
-        logo_url: logoUrl.trim() || null,
-        banner_url: bannerUrl.trim() || null,
+        logo_url: finalLogoUrl,
+        banner_url: finalBannerUrl,
         primary_color: primaryColor,
         category: serializeStoreCategories(cleanCategories),
         custom_categories: cleanCategories,
@@ -494,7 +520,37 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
       }
 
       const updated = await updateSellerStore(store.id, patch);
+
+      // Delete old logo / banner files from Storage if replaced or removed
+      const obsoleteStorageUrls: string[] = [];
+      if (savedLogoRef.current && savedLogoRef.current !== (updated.logo_url || '')) {
+        obsoleteStorageUrls.push(savedLogoRef.current);
+      }
+      if (savedBannerRef.current && savedBannerRef.current !== (updated.banner_url || '')) {
+        obsoleteStorageUrls.push(savedBannerRef.current);
+      }
+      if (obsoleteStorageUrls.length > 0) {
+        deleteStorageFilesByUrls(obsoleteStorageUrls).catch(() => {});
+      }
+      savedLogoRef.current = updated.logo_url || '';
+      savedBannerRef.current = updated.banner_url || '';
+
+      try {
+        window.localStorage.removeItem('vexiso_store_slug');
+        window.localStorage.removeItem('vexiso_active_store_slug');
+      } catch {
+        // ignore storage restrictions
+      }
+
       setSlugInput(extractStoreSlug(updated.subdomain, updated.name));
+      setSlugManuallyEdited(false);
+      if (resolved.wasAdjusted) {
+        setSlugAutoNote(
+          lang === 'bn'
+            ? `"${cleanSlug}" আগে থেকেই অন্য দোকানে ব্যবহৃত হচ্ছে, তাই আপনার লিংক "${resolved.slug}" হিসেবে আপডেট হয়েছে।`
+            : `"${cleanSlug}" was already taken, so your storefront slug was saved as "${resolved.slug}".`
+        );
+      }
       onStoreUpdated(updated);
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3500);
@@ -502,8 +558,8 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
       const rawErr = formatSupabaseError(err, lang);
       const displayErr = /duplicate key|unique constraint|subdomain/i.test(rawErr)
         ? lang === 'bn'
-          ? `"${fullSubdomain}" সাবডোমেইনটি ইতিমধ্যে অন্য একটি দোকানে ব্যবহৃত হচ্ছে। অন্য একটি নাম চেষ্টা করুন।`
-          : `The subdomain "${fullSubdomain}" is already taken by another store. Please choose a different slug.`
+          ? `"${attemptedSubdomain}" সাবডোমেইনটি ইতিমধ্যে অন্য একটি দোকানে ব্যবহৃত হচ্ছে। অন্য একটি নাম চেষ্টা করুন।`
+          : `The subdomain "${attemptedSubdomain}" is already taken by another store. Please choose a different slug.`
         : rawErr;
       setErrorMsg(displayErr);
       if (onErrorToast) {
@@ -602,7 +658,13 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
               required
               value={name}
               onChange={(e) => {
-                setName(e.target.value);
+                const nextName = e.target.value;
+                setName(nextName);
+                if (!slugManuallyEdited) {
+                  const synced = sanitizeStoreSlug(nextName);
+                  if (synced) setSlugInput(synced);
+                }
+                setSlugAutoNote(null);
                 setSavedNotice(false);
               }}
               placeholder={lang === 'bn' ? 'যেমন: দেশবাজার' : 'e.g., Desh Bajar'}
@@ -612,10 +674,26 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
 
           {/* Subdomain Prefix */}
           <div className="space-y-1.5">
-            <label htmlFor="design-subdomain" className="block text-sm font-medium text-slate-700">
-              {lang === 'bn' ? 'দোকানের সাবডোমেইন প্রিফিক্স' : 'Store Subdomain Prefix'}{' '}
-              <span className="text-rose-500">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="design-subdomain" className="block text-sm font-medium text-slate-700">
+                {lang === 'bn' ? 'দোকানের সাবডোমেইন প্রিফিক্স' : 'Store Subdomain Prefix'}{' '}
+                <span className="text-rose-500">*</span>
+              </label>
+              {slugManuallyEdited && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlugManuallyEdited(false);
+                    const synced = sanitizeStoreSlug(name);
+                    if (synced) setSlugInput(synced);
+                    setSavedNotice(false);
+                  }}
+                  className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
+                >
+                  {lang === 'bn' ? 'নামের সাথে সিঙ্ক' : 'Sync with Name'}
+                </button>
+              )}
+            </div>
             <div className="flex items-stretch border border-slate-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-teal-600/20 focus-within:border-teal-600">
               <input
                 id="design-subdomain"
@@ -630,6 +708,11 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
                 {STORE_SUBDOMAIN_SUFFIX}
               </span>
             </div>
+            {slugAutoNote && (
+              <p className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                {slugAutoNote}
+              </p>
+            )}
           </div>
 
           {/* Tagline */}

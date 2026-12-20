@@ -32,6 +32,8 @@ import {
 } from '../lib/i18n';
 import { compressImageToWebP, uploadOrEncodeWebP } from '../lib/imageCompressor';
 import {
+  collectProductImageUrls,
+  deleteStorageFilesByUrls,
   deleteStoreProduct,
   formatSupabaseError,
   upsertStoreProduct,
@@ -65,6 +67,10 @@ interface ProductsViewProps {
   products: ProductRecord[];
   loading: boolean;
   onProductsChange: (next: ProductRecord[]) => void;
+  onProductCascadeDeleted?: (
+    productId: string,
+    cascade: { deletedLandingPageIds: string[]; deletedReviewIds: string[] }
+  ) => void;
   onManageStoreCategories: () => void;
   onErrorToast?: (title: string, message: string) => void;
 }
@@ -108,6 +114,7 @@ export function ProductsView({
   products,
   loading,
   onProductsChange,
+  onProductCascadeDeleted,
   onManageStoreCategories,
   onErrorToast,
 }: ProductsViewProps) {
@@ -165,6 +172,8 @@ export function ProductsView({
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const savedProductImagesRef = useRef<string[]>([]);
+  const sessionUploadedUrlsRef = useRef<Set<string>>(new Set());
 
   useBackLayer(modalOpen, () => setModalOpen(false));
   useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
@@ -183,6 +192,8 @@ export function ProductsView({
 
   const openAddModal = () => {
     setEditingId(null);
+    savedProductImagesRef.current = [];
+    sessionUploadedUrlsRef.current.clear();
     setForm(makeEmptyForm());
     setMoreOptionsOpen(false);
     setCompressionSummary(null);
@@ -196,6 +207,9 @@ export function ProductsView({
     const resolvedTree = normalizeVariantsTree(product.variants_tree, product.variants);
     const resolvedCost =
       product.cost_price ?? product.buying_price ?? product.purchase_price ?? product.cost ?? null;
+
+    savedProductImagesRef.current = collectProductImageUrls(product);
+    sessionUploadedUrlsRef.current.clear();
 
     const hasAdvancedFilled = Boolean(
       getProductVideoUrl(product) ||
@@ -324,12 +338,13 @@ export function ProductsView({
 
       for (const file of batch) {
         const compressed = await compressImageToWebP(file, {
-          maxWidth: 1080,
-          maxHeight: 1080,
-          targetMaxKB: 78,
+          maxWidth: 1000,
+          maxHeight: 1000,
+          targetMaxKB: 75,
         });
         const uploaded = await uploadOrEncodeWebP(compressed, storeId, 'products');
         uploadedUrls.push(uploaded.url);
+        sessionUploadedUrlsRef.current.add(uploaded.url);
         totalOrigKB += compressed.originalSizeKB;
         totalOutKB += compressed.sizeKB;
       }
@@ -353,10 +368,25 @@ export function ProductsView({
   };
 
   const removeImageAt = (index: number) => {
+    const removedUrl = form.images[index];
+    if (
+      removedUrl &&
+      sessionUploadedUrlsRef.current.has(removedUrl) &&
+      !savedProductImagesRef.current.includes(removedUrl)
+    ) {
+      const usedElsewhere = products.some(
+        (p) => p.id !== editingId && collectProductImageUrls(p).includes(removedUrl)
+      );
+      if (!usedElsewhere) {
+        sessionUploadedUrlsRef.current.delete(removedUrl);
+        void deleteStorageFilesByUrls([removedUrl]).catch(() => {});
+      }
+    }
+
     setForm((prev) => {
-      const removedUrl = prev.images[index];
+      const nextRemovedUrl = prev.images[index];
       const nextImages = prev.images.filter((_, i) => i !== index);
-      const clearRemoved = (img: string | null) => (img === removedUrl ? null : img);
+      const clearRemoved = (img: string | null) => (img === nextRemovedUrl ? null : img);
       return {
         ...prev,
         images: nextImages,
@@ -497,6 +527,23 @@ export function ProductsView({
         editingId || undefined
       );
 
+      const savedUrls = new Set(collectProductImageUrls(saved));
+      const otherProductUrls = new Set(
+        products
+          .filter((p) => p.id !== saved.id)
+          .flatMap((p) => collectProductImageUrls(p))
+      );
+      const candidateOrphans = [
+        ...savedProductImagesRef.current,
+        ...Array.from(sessionUploadedUrlsRef.current),
+      ];
+      const orphanUrls = Array.from(new Set(candidateOrphans)).filter(
+        (u) => !savedUrls.has(u) && !otherProductUrls.has(u)
+      );
+      if (orphanUrls.length > 0) {
+        void deleteStorageFilesByUrls(orphanUrls).catch(() => {});
+      }
+
       if (editingId) {
         onProductsChange(products.map((p) => (p.id === editingId ? saved : p)));
       } else {
@@ -514,8 +561,13 @@ export function ProductsView({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteStoreProduct(storeId, deleteTarget.id);
-      onProductsChange(products.filter((p) => p.id !== deleteTarget.id));
+      const target = deleteTarget;
+      const cascadeRes = await deleteStoreProduct(storeId, target.id, {
+        product: target,
+        otherProducts: products.filter((p) => p.id !== target.id),
+      });
+      onProductsChange(products.filter((p) => p.id !== target.id));
+      onProductCascadeDeleted?.(target.id, cascadeRes);
       setDeleteTarget(null);
     } catch (err) {
       reportError(

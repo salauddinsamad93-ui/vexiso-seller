@@ -38,6 +38,8 @@ import {
   sanitizeLandingPageSlug,
 } from '../lib/storeUrl';
 import {
+  collectProductImageUrls,
+  deleteStorageFilesByUrls,
   deleteStoreLandingPage,
   fetchStoreProducts,
   formatSupabaseError,
@@ -221,6 +223,8 @@ export function LandingPagesView({
   const isBn = lang === 'bn';
   const { stepBack } = useBackNav();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const savedHeroImageRef = useRef<string>('');
+  const sessionUploadedHeroUrlsRef = useRef<Set<string>>(new Set());
 
   const [mode, setMode] = useState<'list' | 'editor'>('list');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -384,7 +388,19 @@ export function LandingPagesView({
     }
   };
 
+  const isHeroUrlStillReferenced = (url: string, excludeLandingPageId?: string) => {
+    const clean = url.trim();
+    if (!clean) return false;
+    const usedByProduct = products.some((p) => collectProductImageUrls(p).includes(clean));
+    if (usedByProduct) return true;
+    return landingPages.some(
+      (lp) => lp.id !== excludeLandingPageId && (lp.hero_image || '').trim() === clean
+    );
+  };
+
   const openCreateBuilder = () => {
+    savedHeroImageRef.current = '';
+    sessionUploadedHeroUrlsRef.current.clear();
     setForm(buildStarterForm(store, lang));
     setEditingId(null);
     setSlugTouched(false);
@@ -394,6 +410,8 @@ export function LandingPagesView({
   };
 
   const openEditBuilder = (page: LandingPageRecord) => {
+    savedHeroImageRef.current = (page.hero_image || '').trim();
+    sessionUploadedHeroUrlsRef.current.clear();
     const fallbackBenefits = isBn
       ? [...DEFAULT_STARTER_BENEFITS_BN]
       : [...DEFAULT_STARTER_BENEFITS_EN];
@@ -563,11 +581,12 @@ export function LandingPagesView({
     setErrorMsg(null);
     try {
       const compressed = await compressImageToWebP(file, {
-        maxWidth: 1280,
-        maxHeight: 1280,
-        targetMaxKB: 95,
+        maxWidth: 1000,
+        maxHeight: 1000,
+        targetMaxKB: 75,
       });
       const uploaded = await uploadOrEncodeWebP(compressed, store.id, 'products');
+      sessionUploadedHeroUrlsRef.current.add(uploaded.url);
       setForm((prev) => ({ ...prev, hero_image: uploaded.url }));
     } catch (err) {
       setErrorMsg(formatSupabaseError(err, lang));
@@ -699,6 +718,14 @@ export function LandingPagesView({
         editingId || undefined
       );
 
+      const nextHeroClean = (saved.hero_image || '').trim();
+      const orphanCandidates = Array.from(
+        new Set([savedHeroImageRef.current, ...Array.from(sessionUploadedHeroUrlsRef.current)])
+      ).filter((u) => u && u !== nextHeroClean && !isHeroUrlStillReferenced(u, saved.id));
+      if (orphanCandidates.length > 0) {
+        void deleteStorageFilesByUrls(orphanCandidates).catch(() => {});
+      }
+
       if (editingId) {
         onLandingPagesChange(landingPages.map((p) => (p.id === editingId ? saved : p)));
       } else {
@@ -777,11 +804,24 @@ export function LandingPagesView({
     setDeleting(true);
     setErrorMsg(null);
     try {
-      await deleteStoreLandingPage(store.id, deleteTarget.id);
+      const heroUrl = (deleteTarget.hero_image || '').trim();
+      await deleteStoreLandingPage(store.id, deleteTarget.id, {
+        heroImageUrl: heroUrl || null,
+        isSharedWithProduct: heroUrl
+          ? isHeroUrlStillReferenced(heroUrl, deleteTarget.id)
+          : true,
+      });
       onLandingPagesChange(landingPages.filter((p) => p.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
-      setErrorMsg(formatSupabaseError(err, lang));
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      if (onErrorToast) {
+        onErrorToast(
+          isBn ? 'ল্যান্ডিং পেজ মুছে ফেলা যায়নি' : 'Could not delete landing page',
+          msg
+        );
+      }
     } finally {
       setDeleting(false);
     }

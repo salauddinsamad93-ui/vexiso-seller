@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -33,6 +34,7 @@ import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { formatDateTime, formatTaka, ORDER_STATUS_META } from '../lib/i18n';
 import { formatStoreSubdomain } from '../lib/storeUrl';
 import {
+  deleteStoreCustomer,
   deleteStorePromoCode,
   fetchStoreCustomers,
   fetchStorePromoCodes,
@@ -265,8 +267,12 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
           : [savedPromo, ...coupons];
       }
 
+      if (res.tableMissing || !res.promo) {
+        await syncStoreMirror(nextCoupons);
+      } else {
+        await syncStoreMirror(nextCoupons).catch(() => {});
+      }
       setCoupons(nextCoupons);
-      await syncStoreMirror(nextCoupons).catch(() => {});
 
       setSavedMsg(
         editingId
@@ -309,8 +315,12 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
         );
       }
 
+      if (tableMissing) {
+        await syncStoreMirror(nextCoupons);
+      } else {
+        await syncStoreMirror(nextCoupons).catch(() => {});
+      }
       setCoupons(nextCoupons);
-      await syncStoreMirror(nextCoupons).catch(() => {});
       setSavedMsg(
         lang === 'bn'
           ? `প্রোমো কোড স্ট্যাটাস ${nextActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'} করা হয়েছে।`
@@ -337,9 +347,13 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
         if (res.tableMissing) setTableMissing(true);
       }
       const nextCoupons = coupons.filter((c) => c.id !== coupon.id);
+      if (tableMissing) {
+        await syncStoreMirror(nextCoupons);
+      } else {
+        await syncStoreMirror(nextCoupons).catch(() => {});
+      }
       setCoupons(nextCoupons);
       if (editingId === coupon.id) resetForm();
-      await syncStoreMirror(nextCoupons).catch(() => {});
       setSavedMsg(
         lang === 'bn' ? `"${coupon.code}" মুছে ফেলা হয়েছে।` : `Promo code "${coupon.code}" deleted.`
       );
@@ -766,6 +780,8 @@ interface CustomersViewProps {
   orders: OrderRecord[];
   reviews: ReviewRecord[];
   onStoreUpdated: (updated: StoreRecord) => void;
+  onMessagesDeleted?: (deletedIds: string[]) => void;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
 interface CustomerDirectoryEntry {
@@ -803,6 +819,8 @@ export function CustomersView({
   orders,
   reviews,
   onStoreUpdated,
+  onMessagesDeleted,
+  onErrorToast,
 }: CustomersViewProps) {
   const [rawCustomers, setRawCustomers] = useState<StoreCustomerRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -814,8 +832,12 @@ export function CustomersView({
   const [search, setSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [blockingPhone, setBlockingPhone] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StoreCustomerRecord | null>(null);
+  const [alsoDeleteMsgs, setAlsoDeleteMsgs] = useState(false);
+  const [deletingCustomer, setDeletingCustomer] = useState(false);
 
   useBackLayer(Boolean(selectedCustomerId), () => setSelectedCustomerId(null));
+  useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
 
   const loadCustomers = useCallback(
     async (silent = false) => {
@@ -935,6 +957,39 @@ export function CustomersView({
       onStoreUpdated(updated);
     } finally {
       setBlockingPhone(null);
+    }
+  };
+
+  const openDeleteCustomerDialog = (customer: StoreCustomerRecord) => {
+    setAlsoDeleteMsgs(false);
+    setDeleteTarget(customer);
+  };
+
+  const handleConfirmDeleteCustomer = async () => {
+    if (!deleteTarget || deletingCustomer) return;
+    setDeletingCustomer(true);
+    setErrorMsg(null);
+    try {
+      const res = await deleteStoreCustomer(store.id, deleteTarget, {
+        deleteMessagesAndNotifications: alsoDeleteMsgs,
+      });
+      setRawCustomers((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      if (selectedCustomerId === deleteTarget.id) {
+        setSelectedCustomerId(null);
+      }
+      if (res.deletedMessageIds.length > 0 && onMessagesDeleted) {
+        onMessagesDeleted(res.deletedMessageIds);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      onErrorToast?.(
+        lang === 'bn' ? 'কাস্টমার মুছে ফেলা যায়নি' : 'Could Not Delete Customer',
+        msg
+      );
+    } finally {
+      setDeletingCustomer(false);
     }
   };
 
@@ -1082,10 +1137,17 @@ export function CustomersView({
                 const isBlocked = digits ? blockedSet.has(digits) : false;
 
                 return (
-                  <button
+                  <div
                     key={customer.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedCustomerId(customer.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedCustomerId(customer.id);
+                      }
+                    }}
                     className="w-full text-left px-4 py-3.5 hover:bg-slate-50/90 active:bg-slate-100/70 transition-colors cursor-pointer"
                   >
                     {/* Desktop Line */}
@@ -1111,7 +1173,18 @@ export function CustomersView({
                       </div>
                       <div className="col-span-2 text-right flex items-center justify-end gap-1.5 text-xs text-slate-500 tabular-nums">
                         <span className="truncate">{formatDateTime(customer.created_at, lang)}</span>
-                        <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDeleteCustomerDialog(customer);
+                          }}
+                          title={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
+                          aria-label={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
+                          className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
@@ -1146,10 +1219,21 @@ export function CustomersView({
                         <span className="font-mono font-bold text-sm text-emerald-700 tabular-nums">
                           {formatTaka(totalSpent, lang)}
                         </span>
-                        <ChevronRight className="w-4 h-4 text-slate-300" />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDeleteCustomerDialog(customer);
+                          }}
+                          title={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
+                          aria-label={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
+                          className="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -1232,6 +1316,16 @@ export function CustomersView({
                       <span>{lang === 'bn' ? 'নম্বর ব্লক' : 'Block Phone'}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => openDeleteCustomerDialog(customer)}
+                    title={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
+                    aria-label={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
+                    className="min-h-[36px] px-2.5 text-xs font-semibold text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{lang === 'bn' ? 'মুছুন' : 'Delete'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setSelectedCustomerId(null)}
@@ -1467,6 +1561,82 @@ export function CustomersView({
           </div>
         );
       })()}
+
+      {deleteTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => {
+              if (!deletingCustomer) setDeleteTarget(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="p-5 space-y-3">
+                <div className="flex items-start gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                    <Trash2 className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-bold text-slate-900">
+                      {lang === 'bn' ? 'কাস্টমার মুছে ফেলবেন?' : 'Delete Customer?'}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                      {lang === 'bn'
+                        ? `আপনি কি নিশ্চিতভাবে "${deleteTarget.full_name}" (${deleteTarget.phone || '—'}) কাস্টমার প্রোফাইলটি Supabase থেকে স্থায়ীভাবে মুছে ফেলতে চান?`
+                        : `Permanently delete customer "${deleteTarget.full_name}" (${deleteTarget.phone || '—'}) from Supabase?`}
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={alsoDeleteMsgs}
+                    onChange={(e) => setAlsoDeleteMsgs(e.target.checked)}
+                    disabled={deletingCustomer}
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-medium text-slate-700 leading-relaxed">
+                    {lang === 'bn'
+                      ? 'এই কাস্টমারের সব চ্যাট মেসেজ ও নোটিফিকেশনও স্থায়ীভাবে মুছে ফেলুন'
+                      : "Also permanently delete this customer's chat messages & notifications"}
+                  </span>
+                </label>
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deletingCustomer}
+                  onClick={() => setDeleteTarget(null)}
+                  className="min-h-[40px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingCustomer}
+                  onClick={() => void handleConfirmDeleteCustomer()}
+                  className="min-h-[40px] px-4 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {deletingCustomer
+                    ? lang === 'bn'
+                      ? 'মুছে ফেলা হচ্ছে...'
+                      : 'Deleting...'
+                    : lang === 'bn'
+                      ? 'স্থায়ীভাবে মুছুন'
+                      : 'Delete Permanently'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -1812,8 +1982,74 @@ export function MarketingPoliciesView({
   });
 
   const [saving, setSaving] = useState(false);
+  const [togglingPolicy, setTogglingPolicy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  const handleToggleReturnPolicy = async () => {
+    if (togglingPolicy || saving) return;
+    const nextEnabled = !returnPolicyEnabled;
+    setReturnPolicyEnabled(nextEnabled);
+    setTogglingPolicy(true);
+    setErrorMsg(null);
+    setSavedMsg(null);
+
+    const cleanCustomReturn = customReturnPolicy.trim();
+    const cleanCustomRefund = customRefundPolicy.trim();
+    const combinedReturnSummary = [cleanCustomReturn, cleanCustomRefund]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const cleanedPolicies: StorePoliciesConfig = {
+      terms_conditions: policies.terms_conditions.trim() || defaultPolicies.terms_conditions,
+      privacy_policy: policies.privacy_policy.trim() || defaultPolicies.privacy_policy,
+      shipping_delivery_policy:
+        policies.shipping_delivery_policy.trim() ||
+        defaultPolicies.shipping_delivery_policy ||
+        '',
+      return_policy_enabled: nextEnabled,
+      custom_return_policy: cleanCustomReturn,
+      custom_refund_policy: cleanCustomRefund,
+      return_refund_policy: nextEnabled ? combinedReturnSummary : '',
+    };
+
+    try {
+      const updated = await updateSellerStore(store.id, {
+        return_policy_enabled: nextEnabled,
+        custom_return_policy: cleanCustomReturn,
+        custom_refund_policy: cleanCustomRefund,
+        store_policies: cleanedPolicies,
+        payment_config: {
+          ...paymentConfig,
+          store_policies: cleanedPolicies,
+          marketing: {
+            ...paymentConfig.marketing,
+            return_policy: nextEnabled ? combinedReturnSummary : '',
+          },
+        },
+      });
+      onStoreUpdated(updated);
+      setSavedMsg(
+        nextEnabled
+          ? lang === 'bn'
+            ? 'রিটার্ন ও রিফান্ড সিস্টেম চালু করা হয়েছে।'
+            : 'Return & Refund feature enabled across Orders & Storefront.'
+          : lang === 'bn'
+            ? 'রিটার্ন ও রিফান্ড সিস্টেম বন্ধ করা হয়েছে।'
+            : 'Return & Refund feature hidden across Orders & Storefront.'
+      );
+    } catch (err) {
+      setReturnPolicyEnabled(!nextEnabled);
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      onErrorToast?.(
+        lang === 'bn' ? 'পলিসি টগল আপডেট ব্যর্থ' : 'Could Not Update Policy Toggle',
+        msg
+      );
+    } finally {
+      setTogglingPolicy(false);
+    }
+  };
 
   const handleResetDefaultPolicies = () => {
     const freshDefaults = buildDefaultStorePolicies(store, lang);
@@ -2064,32 +2300,37 @@ export function MarketingPoliciesView({
         </div>
       </div>
 
-      {/* Custom Return & Refund Policies (Seller-Controlled Toggle + Blank Custom Inputs) */}
+      {/* Custom Return & Refund Policies (Seller-Controlled Toggle + Conditional Custom Inputs) */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
-        <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-100">
+        <div
+          className={`flex items-start justify-between gap-4 ${
+            returnPolicyEnabled ? 'pb-3 border-b border-slate-100' : ''
+          }`}
+        >
           <div className="space-y-0.5">
             <h2 className="text-sm font-bold text-slate-900">
               {lang === 'bn'
-                ? 'স্টোরফ্রন্টে রিটার্ন ও রিফান্ড পলিসি চালু করুন'
-                : 'Enable Return & Refund Policy on Storefront'}
+                ? 'স্টোরফ্রন্ট ও অর্ডারে রিটার্ন ও রিফান্ড চালু করুন'
+                : 'Enable Return & Refund Policy'}
             </h2>
             <p className="text-xs text-slate-500">
               {lang === 'bn'
-                ? 'চালু করলে আপনার নিজের লেখা রিটার্ন ও রিফান্ড নিয়ম স্টোরফ্রন্টে দেখাবে। কোনো পূর্বনির্ধারিত শর্ত চাপিয়ে দেওয়া নেই।'
-                : 'Toggle ON to show your own return & refund rules on your storefront. No fixed rules are imposed.'}
+                ? 'চালু করলে অর্ডার প্যানেল ও স্টোরফ্রন্টে রিটার্ন/রিফান্ড অপশন ও আপনার নিয়মাবলী দেখাবে। বন্ধ রাখলে সব রিটার্ন অপশন লুকানো থাকবে।'
+                : 'Toggle ON to enable Return & Refund tabs across Orders & Storefront. Turn OFF to keep your shop clean without return/refund options.'}
             </p>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={returnPolicyEnabled}
+            disabled={togglingPolicy || saving}
             aria-label={
               lang === 'bn'
-                ? 'স্টোরফ্রন্টে রিটার্ন ও রিফান্ড পলিসি চালু করুন'
-                : 'Enable Return & Refund Policy on Storefront'
+                ? 'রিটার্ন ও রিফান্ড পলিসি চালু বা বন্ধ করুন'
+                : 'Enable Return & Refund Policy'
             }
-            onClick={() => setReturnPolicyEnabled((prev) => !prev)}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+            onClick={() => void handleToggleReturnPolicy()}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-60 ${
               returnPolicyEnabled ? 'bg-violet-600' : 'bg-slate-200'
             }`}
           >
@@ -2101,53 +2342,55 @@ export function MarketingPoliciesView({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4">
-          <div className="space-y-1.5">
-            <label htmlFor="policy-custom-return" className="block text-sm font-bold text-slate-900">
-              {lang === 'bn' ? 'কাস্টম রিটার্ন পলিসি (Custom Return Policy)' : 'Custom Return Policy'}
-            </label>
-            <p className="text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'কোন ক্ষেত্রে এবং কত দিনের মধ্যে পণ্য রিটার্ন করা যাবে — আপনার নিজের ভাষায় লিখুন।'
-                : 'Write your store’s own return conditions, eligibility, and inspection instructions.'}
-            </p>
-            <textarea
-              id="policy-custom-return"
-              rows={3}
-              value={customReturnPolicy}
-              onChange={(e) => setCustomReturnPolicy(e.target.value)}
-              placeholder={
-                lang === 'bn'
-                  ? `উদাহরণ: ${activeStoreName}-এর নিজস্ব রিটার্ন নিয়মাবলী এখানে লিখুন...`
-                  : `Write ${activeStoreName}'s custom return rules here...`
-              }
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
-            />
-          </div>
+        {returnPolicyEnabled && (
+          <div className="grid grid-cols-1 gap-4">
+            <div className="space-y-1.5">
+              <label htmlFor="policy-custom-return" className="block text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'কাস্টম রিটার্ন পলিসি (Custom Return Policy)' : 'Custom Return Policy'}
+              </label>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'কোন ক্ষেত্রে এবং কত দিনের মধ্যে পণ্য রিটার্ন করা যাবে — আপনার নিজের ভাষায় লিখুন।'
+                  : 'Write your store’s own return conditions, eligibility, and inspection instructions.'}
+              </p>
+              <textarea
+                id="policy-custom-return"
+                rows={3}
+                value={customReturnPolicy}
+                onChange={(e) => setCustomReturnPolicy(e.target.value)}
+                placeholder={
+                  lang === 'bn'
+                    ? `উদাহরণ: ${activeStoreName}-এর নিজস্ব রিটার্ন নিয়মাবলী এখানে লিখুন...`
+                    : `Write ${activeStoreName}'s custom return rules here...`
+                }
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
+              />
+            </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="policy-custom-refund" className="block text-sm font-bold text-slate-900">
-              {lang === 'bn' ? 'কাস্টম রিফান্ড পলিসি (Custom Refund Policy)' : 'Custom Refund Policy'}
-            </label>
-            <p className="text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'টাকা ফেরত দেওয়ার মাধ্যম ও নিয়মাবলী আপনার দোকান অনুযায়ী লিখুন।'
-                : 'Write your store’s own refund process, payment channels, and conditions.'}
-            </p>
-            <textarea
-              id="policy-custom-refund"
-              rows={3}
-              value={customRefundPolicy}
-              onChange={(e) => setCustomRefundPolicy(e.target.value)}
-              placeholder={
-                lang === 'bn'
-                  ? `উদাহরণ: ${activeStoreName}-এর নিজস্ব রিফান্ড নিয়মাবলী এখানে লিখুন...`
-                  : `Write ${activeStoreName}'s custom refund rules here...`
-              }
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
-            />
+            <div className="space-y-1.5">
+              <label htmlFor="policy-custom-refund" className="block text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'কাস্টম রিফান্ড পলিসি (Custom Refund Policy)' : 'Custom Refund Policy'}
+              </label>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'টাকা ফেরত দেওয়ার মাধ্যম ও নিয়মাবলী আপনার দোকান অনুযায়ী লিখুন।'
+                  : 'Write your store’s own refund process, payment channels, and conditions.'}
+              </p>
+              <textarea
+                id="policy-custom-refund"
+                rows={3}
+                value={customRefundPolicy}
+                onChange={(e) => setCustomRefundPolicy(e.target.value)}
+                placeholder={
+                  lang === 'bn'
+                    ? `উদাহরণ: ${activeStoreName}-এর নিজস্ব রিফান্ড নিয়মাবলী এখানে লিখুন...`
+                    : `Write ${activeStoreName}'s custom refund rules here...`
+                }
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Universal Terms, Privacy & Shipping Policies */}

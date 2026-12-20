@@ -44,6 +44,7 @@ import {
 import { formatStoreSubdomain } from '../lib/storeUrl';
 import {
   deleteStoreOrder,
+  deleteStoreReturnRequest,
   formatSupabaseError,
   insertAutomatedSellerOrderMessage,
   insertCustomerStoreNotification,
@@ -107,7 +108,7 @@ const COURIER_LABELS: Record<CourierProviderId, { en: string; bn: string }> = {
 
 type DateFilterKey = 'all' | 'today' | '7d' | '30d';
 
-type StatusFilterKey = 'all' | OrderStatus | 'return_refund_req';
+type StatusFilterKey = 'all' | OrderStatus;
 
 const ALL_STATUSES: OrderStatus[] = [
   'pending_12h',
@@ -121,15 +122,12 @@ const ALL_STATUSES: OrderStatus[] = [
   'refunded',
 ];
 
-const STATUS_FILTER_BAR_ITEMS: Array<OrderStatus | 'return_refund_req'> = [
+const STATUS_FILTER_BAR_ITEMS: OrderStatus[] = [
   'pending_12h',
   'confirmed',
   'packed',
   'shipped',
   'delivered',
-  'return_refund_req',
-  'returned',
-  'refunded',
   'cancelled',
 ];
 
@@ -145,7 +143,14 @@ const STATUS_DOT_CLASS: Record<OrderStatus, string> = {
   refunded: 'bg-teal-600',
 };
 
-type ReturnSubFilterKey = 'all' | ReturnRequestStatus;
+type ReturnSubFilterKey =
+  | 'all'
+  | 'pending'
+  | 'need_info'
+  | 'approved'
+  | 'returned'
+  | 'refunded'
+  | 'rejected';
 
 const RETURN_SUB_FILTERS: Array<{
   key: ReturnSubFilterKey;
@@ -153,9 +158,10 @@ const RETURN_SUB_FILTERS: Array<{
   bn: string;
 }> = [
   { key: 'all', en: 'All', bn: 'সব' },
-  { key: 'pending', en: 'Pending', bn: 'অপেক্ষমাণ' },
+  { key: 'pending', en: 'Pending / Req', bn: 'অপেক্ষমাণ' },
   { key: 'need_info', en: 'Need Info', bn: 'তথ্য প্রয়োজন' },
   { key: 'approved', en: 'Approved', bn: 'অনুমোদিত' },
+  { key: 'returned', en: 'Returned', bn: 'রিটার্ন হয়েছে' },
   { key: 'refunded', en: 'Refunded', bn: 'রিফান্ড সম্পন্ন' },
   { key: 'rejected', en: 'Not Eligible', bn: 'প্রযোজ্য নয়' },
 ];
@@ -245,6 +251,7 @@ export function OrdersView({
 
   const dynamicStoreName =
     (store?.name || formatStoreSubdomain(store?.subdomain, '') || 'Store').trim();
+  const returnPolicyEnabled = Boolean(store?.return_policy_enabled);
 
   const [sectionTab, setSectionTab] = useState<'orders' | 'returns'>('orders');
   const [channelFilter, setChannelFilter] = useState<'all' | OrderChannel>('all');
@@ -264,6 +271,8 @@ export function OrdersView({
 
   const [deleteTarget, setDeleteTarget] = useState<OrderRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteReturnTarget, setDeleteReturnTarget] = useState<ReturnRequestRecord | null>(null);
+  const [deletingReturn, setDeletingReturn] = useState(false);
 
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
   const [posReceiptOrder, setPosReceiptOrder] = useState<OrderRecord | null>(null);
@@ -303,6 +312,19 @@ export function OrdersView({
   const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const suppressNextClickIdRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    if (!returnPolicyEnabled) {
+      if (sectionTab === 'returns') setSectionTab('orders');
+      if (
+        statusFilter === 'returned' ||
+        statusFilter === 'refunded' ||
+        statusFilter === 'return_requested'
+      ) {
+        setStatusFilter('all');
+      }
+    }
+  }, [returnPolicyEnabled, sectionTab, statusFilter]);
+
   // Step-by-step Back Navigation layers
   useBackLayer(Boolean(expandedOrderId), () => {
     setExpandedOrderId(null);
@@ -315,6 +337,7 @@ export function OrdersView({
   useBackLayer(Boolean(courierOrder), () => setCourierOrder(null));
   useBackLayer(Boolean(lightboxPhoto), () => setLightboxPhoto(null));
   useBackLayer(Boolean(deleteTarget), () => setDeleteTarget(null));
+  useBackLayer(Boolean(deleteReturnTarget), () => setDeleteReturnTarget(null));
 
   const courierConfig = useMemo(
     () => normalizeCourierConfig(store?.courier_config ?? store?.payment_config?.courier_config),
@@ -331,34 +354,6 @@ export function OrdersView({
         labelEn: COURIER_LABELS[id].en,
       }));
   }, [courierConfig, lang]);
-
-  const pendingReturnCount = useMemo(
-    () =>
-      returnRequests.filter(
-        (r) => r.status === 'pending' || r.status === 'need_info'
-      ).length,
-    [returnRequests]
-  );
-
-  const returnCountsByStatus = useMemo(() => {
-    const counts: Record<ReturnSubFilterKey, number> = {
-      all: returnRequests.length,
-      pending: 0,
-      need_info: 0,
-      approved: 0,
-      refunded: 0,
-      rejected: 0,
-    };
-    for (const r of returnRequests) {
-      counts[r.status] = (counts[r.status] || 0) + 1;
-    }
-    return counts;
-  }, [returnRequests]);
-
-  const filteredReturnRequests = useMemo(() => {
-    if (returnSubFilter === 'all') return returnRequests;
-    return returnRequests.filter((r) => r.status === returnSubFilter);
-  }, [returnRequests, returnSubFilter]);
 
   const returnLookupMaps = useMemo(() => {
     const byOrderId = new Map<string, ReturnRequestRecord>();
@@ -434,6 +429,102 @@ export function OrdersView({
     return null;
   };
 
+  // Consolidated Return & Refund cases (all return_requests + standalone return_requested/returned/refunded orders without a row)
+  const consolidatedReturnCases = useMemo(() => {
+    const cases: Array<{
+      key: string;
+      req: ReturnRequestRecord | null;
+      order: OrderRecord | null;
+      createdAt: string;
+    }> = [];
+
+    for (const req of returnRequests) {
+      cases.push({
+        key: `req-${req.id}`,
+        req,
+        order: getLinkedOrderForReturn(req),
+        createdAt: req.created_at,
+      });
+    }
+
+    for (const ord of orders) {
+      if (
+        ord.status === 'return_requested' ||
+        ord.status === 'returned' ||
+        ord.status === 'refunded'
+      ) {
+        const linked = getLinkedReturnRequest(ord);
+        if (!linked) {
+          cases.push({
+            key: `ord-${ord.id}`,
+            req: null,
+            order: ord,
+            createdAt: ord.created_at,
+          });
+        }
+      }
+    }
+
+    cases.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    return cases;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnRequests, orders, returnLookupMaps]);
+
+  const matchesReturnSubFilter = (
+    c: { req: ReturnRequestRecord | null; order: OrderRecord | null },
+    sub: ReturnSubFilterKey
+  ): boolean => {
+    if (sub === 'all') return true;
+    if (sub === 'pending') {
+      return c.req?.status === 'pending' || (!c.req && c.order?.status === 'return_requested');
+    }
+    if (sub === 'need_info') return c.req?.status === 'need_info';
+    if (sub === 'approved') return c.req?.status === 'approved';
+    if (sub === 'returned') return c.order?.status === 'returned';
+    if (sub === 'refunded') return c.req?.status === 'refunded' || c.order?.status === 'refunded';
+    if (sub === 'rejected') return c.req?.status === 'rejected';
+    return false;
+  };
+
+  const pendingReturnCount = useMemo(
+    () =>
+      consolidatedReturnCases.filter(
+        (c) =>
+          c.req?.status === 'pending' ||
+          c.req?.status === 'need_info' ||
+          (!c.req && c.order?.status === 'return_requested')
+      ).length,
+    [consolidatedReturnCases]
+  );
+
+  const returnCountsByStatus = useMemo(() => {
+    const counts: Record<ReturnSubFilterKey, number> = {
+      all: consolidatedReturnCases.length,
+      pending: 0,
+      need_info: 0,
+      approved: 0,
+      returned: 0,
+      refunded: 0,
+      rejected: 0,
+    };
+    for (const c of consolidatedReturnCases) {
+      if (matchesReturnSubFilter(c, 'pending')) counts.pending += 1;
+      if (matchesReturnSubFilter(c, 'need_info')) counts.need_info += 1;
+      if (matchesReturnSubFilter(c, 'approved')) counts.approved += 1;
+      if (matchesReturnSubFilter(c, 'returned')) counts.returned += 1;
+      if (matchesReturnSubFilter(c, 'refunded')) counts.refunded += 1;
+      if (matchesReturnSubFilter(c, 'rejected')) counts.rejected += 1;
+    }
+    return counts;
+  }, [consolidatedReturnCases]);
+
+  const filteredReturnCases = useMemo(() => {
+    if (returnSubFilter === 'all') return consolidatedReturnCases;
+    return consolidatedReturnCases.filter((c) => matchesReturnSubFilter(c, returnSubFilter));
+  }, [consolidatedReturnCases, returnSubFilter]);
+
   const hasCustomDateRange = Boolean(startDate || endDate);
   const hasPending12h = useMemo(
     () => orders.some((o) => o.status === 'pending_12h'),
@@ -488,12 +579,16 @@ export function OrdersView({
 
   const statusSelectOptions = useMemo(
     () =>
-      ALL_STATUSES.map((st) => ({
+      ALL_STATUSES.filter((st) =>
+        returnPolicyEnabled
+          ? true
+          : st !== 'returned' && st !== 'refunded' && st !== 'return_requested'
+      ).map((st) => ({
         value: st,
         label: lang === 'bn' ? ORDER_STATUS_META[st].bn : ORDER_STATUS_META[st].en,
         dotClass: STATUS_DOT_CLASS[st],
       })),
-    [lang]
+    [lang, returnPolicyEnabled]
   );
 
   const dateCutoff = useMemo(() => {
@@ -556,27 +651,18 @@ export function OrdersView({
   const countsByStatus = useMemo(() => {
     const map: Record<string, number> = {
       all: dateFilteredOrders.length,
-      return_refund_req: 0,
     };
     for (const s of ALL_STATUSES) map[s] = 0;
     for (const o of dateFilteredOrders) {
       map[o.status] = (map[o.status] || 0) + 1;
-      const linkedReq = getLinkedReturnRequest(o);
-      if (getActiveReturnBadgeInfo(o, linkedReq) !== null) {
-        map.return_refund_req += 1;
-      }
     }
     return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateFilteredOrders, returnLookupMaps]);
+  }, [dateFilteredOrders]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dateFilteredOrders.filter((order) => {
-      if (statusFilter === 'return_refund_req') {
-        const linkedReq = getLinkedReturnRequest(order);
-        if (getActiveReturnBadgeInfo(order, linkedReq) === null) return false;
-      } else if (statusFilter !== 'all' && order.status !== statusFilter) {
+      if (statusFilter !== 'all' && order.status !== statusFilter) {
         return false;
       }
       if (!q) return true;
@@ -597,8 +683,7 @@ export function OrdersView({
         .toLowerCase();
       return haystack.includes(q);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateFilteredOrders, statusFilter, search, returnLookupMaps]);
+  }, [dateFilteredOrders, statusFilter, search]);
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
@@ -687,8 +772,12 @@ export function OrdersView({
     setDeleting(true);
     setErrorMsg(null);
     try {
-      await deleteStoreOrder(storeId, deleteTarget.id);
+      const res = await deleteStoreOrder(storeId, deleteTarget.id, deleteTarget);
       onOrdersChange(orders.filter((o) => o.id !== deleteTarget.id));
+      if (res.deletedReturnRequestIds.length > 0 && onReturnRequestsChange) {
+        const removedSet = new Set(res.deletedReturnRequestIds);
+        onReturnRequestsChange(returnRequests.filter((r) => !removedSet.has(r.id)));
+      }
       if (expandedOrderId === deleteTarget.id) setExpandedOrderId(null);
       if (longPressedOrderId === deleteTarget.id) setLongPressedOrderId(null);
       setDeleteTarget(null);
@@ -701,6 +790,28 @@ export function OrdersView({
       );
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleConfirmDeleteReturnRequest = async () => {
+    if (!deleteReturnTarget) return;
+    setDeletingReturn(true);
+    setErrorMsg(null);
+    try {
+      await deleteStoreReturnRequest(storeId, deleteReturnTarget);
+      onReturnRequestsChange?.(
+        returnRequests.filter((r) => r.id !== deleteReturnTarget.id)
+      );
+      setDeleteReturnTarget(null);
+    } catch (err) {
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      onErrorToast?.(
+        lang === 'bn' ? 'রিটার্ন অনুরোধ মুছে ফেলা যায়নি' : 'Could Not Delete Return Request',
+        msg
+      );
+    } finally {
+      setDeletingReturn(false);
     }
   };
 
@@ -1153,21 +1264,23 @@ export function OrdersView({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setSectionTab('returns')}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  sectionTab === 'returns'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
-                <span>{lang === 'bn' ? 'রিটার্ন ও রিফান্ড' : 'Return & Refund'}</span>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
-                  {pendingReturnCount}
-                </span>
-              </button>
+              {returnPolicyEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setSectionTab('returns')}
+                  className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    sectionTab === 'returns'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                  <span>{lang === 'bn' ? 'রিটার্ন ও রিফান্ড' : 'Return & Refund'}</span>
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold bg-[#EF4444] text-white leading-none">
+                    {pendingReturnCount}
+                  </span>
+                </button>
+              )}
             </div>
 
             <button
@@ -1287,8 +1400,8 @@ export function OrdersView({
         </div>
       )}
 
-      {sectionTab === 'returns' ? (
-        returnRequestsTableMissing ? (
+      {sectionTab === 'returns' && returnPolicyEnabled ? (
+        returnRequestsTableMissing && consolidatedReturnCases.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
               <RotateCcw className="w-6 h-6" />
@@ -1335,13 +1448,13 @@ export function OrdersView({
               })}
             </div>
 
-            {filteredReturnRequests.length === 0 ? (
+            {filteredReturnCases.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2.5">
                 <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
                   <RotateCcw className="w-6 h-6" />
                 </div>
                 <p className="text-base font-semibold text-slate-900">
-                  {returnRequests.length === 0
+                  {consolidatedReturnCases.length === 0
                     ? lang === 'bn'
                       ? 'এখনো কোনো রিটার্ন বা রিফান্ড অনুরোধ আসেনি'
                       : 'No return or refund requests yet'
@@ -1350,7 +1463,7 @@ export function OrdersView({
                       : 'No requests match this filter'}
                 </p>
                 <p className="text-sm text-slate-500 max-w-sm mx-auto">
-                  {returnRequests.length === 0
+                  {consolidatedReturnCases.length === 0
                     ? lang === 'bn'
                       ? 'কোনো ক্রেতা রিটার্ন/রিফান্ড আবেদন করলে এখানে বিস্তারিত ও ছবি দেখা যাবে।'
                       : 'Any return or refund request submitted by customers will sync here automatically.'
@@ -1358,7 +1471,7 @@ export function OrdersView({
                       ? 'অন্যান্য অনুরোধ দেখতে "সব" ফিল্টারে ক্লিক করুন।'
                       : 'Switch back to All to inspect other return & refund requests.'}
                 </p>
-                {returnSubFilter !== 'all' && returnRequests.length > 0 && (
+                {returnSubFilter !== 'all' && consolidatedReturnCases.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setReturnSubFilter('all')}
@@ -1370,16 +1483,50 @@ export function OrdersView({
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredReturnRequests.map((req) => {
+                {filteredReturnCases.map(({ key, req, order: linkedOrder }) => {
                   const reqCode =
-                    req.order_number || req.order_id?.slice(0, 8) || req.id.slice(0, 8);
-                  const statusMeta = RETURN_STATUS_META[req.status];
-                  const reqTypeMeta = RETURN_TYPE_META[req.request_type || 'return'];
-                  const linkedOrder = getLinkedOrderForReturn(req);
+                    req?.order_number ||
+                    linkedOrder?.order_number ||
+                    linkedOrder?.order_code ||
+                    req?.order_id?.slice(0, 8) ||
+                    linkedOrder?.id.slice(0, 8) ||
+                    req?.id.slice(0, 8) ||
+                    '';
+                  const customerName =
+                    req?.customer_name || linkedOrder?.customer_name || 'Customer';
+                  const customerPhone =
+                    req?.customer_phone ||
+                    linkedOrder?.customer_phone ||
+                    linkedOrder?.sender_phone ||
+                    null;
+                  const createdAt = req?.created_at || linkedOrder?.created_at || '';
+
+                  const reqTypeMeta =
+                    RETURN_TYPE_META[
+                      req?.request_type ||
+                        (linkedOrder?.status === 'refunded' ? 'refund' : 'return_refund')
+                    ];
+                  const statusBadge = req
+                    ? {
+                        label:
+                          lang === 'bn'
+                            ? RETURN_STATUS_META[req.status].bn
+                            : RETURN_STATUS_META[req.status].en,
+                        className: RETURN_STATUS_META[req.status].badgeClass,
+                      }
+                    : linkedOrder
+                      ? {
+                          label:
+                            lang === 'bn'
+                              ? ORDER_STATUS_META[linkedOrder.status].bn
+                              : ORDER_STATUS_META[linkedOrder.status].en,
+                          className: ORDER_STATUS_META[linkedOrder.status].colorClass,
+                        }
+                      : null;
 
                   return (
                     <div
-                      key={req.id}
+                      key={key}
                       className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
@@ -1389,34 +1536,50 @@ export function OrdersView({
                               #{reqCode}
                             </span>
                             <span className="text-sm font-semibold text-slate-800 truncate">
-                              {req.customer_name}
+                              {customerName}
                             </span>
                             <span
                               className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${reqTypeMeta.badgeClass}`}
                             >
                               {lang === 'bn' ? reqTypeMeta.bn : reqTypeMeta.en}
                             </span>
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${statusMeta.badgeClass}`}
-                            >
-                              {lang === 'bn' ? statusMeta.bn : statusMeta.en}
-                            </span>
+                            {statusBadge && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${statusBadge.className}`}
+                              >
+                                {statusBadge.label}
+                              </span>
+                            )}
+                            {linkedOrder &&
+                              req &&
+                              (linkedOrder.status === 'returned' ||
+                                linkedOrder.status === 'refunded') && (
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${ORDER_STATUS_META[linkedOrder.status].colorClass}`}
+                                >
+                                  {lang === 'bn'
+                                    ? ORDER_STATUS_META[linkedOrder.status].bn
+                                    : ORDER_STATUS_META[linkedOrder.status].en}
+                                </span>
+                              )}
                           </div>
 
                           <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
-                            {req.customer_phone && (
+                            {customerPhone && (
                               <a
-                                href={`tel:${req.customer_phone}`}
+                                href={`tel:${customerPhone}`}
                                 className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline"
                               >
                                 <Phone className="w-3 h-3" />
-                                <span>{req.customer_phone}</span>
+                                <span>{customerPhone}</span>
                               </a>
                             )}
-                            <span className="inline-flex items-center gap-1 tabular-nums">
-                              <Clock className="w-3 h-3" />
-                              <span>{formatDateTime(req.created_at, lang)}</span>
-                            </span>
+                            {createdAt && (
+                              <span className="inline-flex items-center gap-1 tabular-nums">
+                                <Clock className="w-3 h-3" />
+                                <span>{formatDateTime(createdAt, lang)}</span>
+                              </span>
+                            )}
                             {linkedOrder && (
                               <span className="font-mono font-semibold text-slate-700 tabular-nums">
                                 {formatTaka(linkedOrder.total_amount, lang)}
@@ -1425,92 +1588,136 @@ export function OrdersView({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => openReturnReviewSheet(req, linkedOrder)}
-                          className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl shrink-0 whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>
-                            {lang === 'bn' ? 'যাচাই / সিদ্ধান্ত' : 'Review / Action'}
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2">
-                        <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
-                          {req.reason ||
-                            (lang === 'bn'
-                              ? 'কোনো লিখিত কারণ দেওয়া হয়নি।'
-                              : 'No written reason provided.')}
-                        </p>
-
-                        {(req.refund_method || req.refund_account) && (
-                          <div className="flex items-center gap-2 text-xs text-slate-700 pt-2 border-t border-slate-200/70">
-                            <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                            <span className="text-slate-500">
-                              {lang === 'bn' ? 'রিফান্ড অ্যাকাউন্ট:' : 'Refund Account:'}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openReturnReviewSheet(req, linkedOrder)}
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>
+                              {lang === 'bn' ? 'যাচাই / সিদ্ধান্ত' : 'Review / Action'}
                             </span>
-                            <span className="font-mono font-semibold text-slate-900">
-                              {[req.refund_method, req.refund_account].filter(Boolean).join(' · ')}
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                          </button>
 
-                      {req.photos.length > 0 && (
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          {req.photos.map((photoUrl, idx) => (
+                          {req ? (
                             <button
-                              key={`${req.id}-photo-${idx}`}
                               type="button"
-                              onClick={() => setLightboxPhoto(photoUrl)}
-                              className="group relative w-16 h-16 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden cursor-pointer hover:border-teal-500 transition-colors"
-                              aria-label={
-                                lang === 'bn' ? 'ছবি বড় করে দেখুন' : 'Zoom verification photo'
-                              }
+                              onClick={() => setDeleteReturnTarget(req)}
+                              title={lang === 'bn' ? 'অনুরোধ মুছুন' : 'Delete Request'}
+                              aria-label={lang === 'bn' ? 'অনুরোধ মুছুন' : 'Delete Request'}
+                              className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
                             >
-                              <ResilientProductImage
-                                src={photoUrl}
-                                alt={`Return proof ${idx + 1}`}
-                                iconClassName="w-5 h-5 text-slate-400"
-                              />
-                              <span className="absolute inset-0 bg-slate-900/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                                <ZoomIn className="w-4 h-4" />
-                              </span>
+                              <Trash2 className="w-4 h-4" />
                             </button>
-                          ))}
+                          ) : linkedOrder ? (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(linkedOrder)}
+                              title={lang === 'bn' ? 'অর্ডার মুছুন' : 'Delete Order'}
+                              aria-label={lang === 'bn' ? 'অর্ডার মুছুন' : 'Delete Order'}
+                              className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          ) : null}
                         </div>
-                      )}
+                      </div>
 
-                      {(req.status === 'refunded' &&
-                        (req.refund_amount != null || req.refund_method || req.refund_trx_id)) && (
-                        <div className="flex items-center gap-2 text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2 flex-wrap">
-                          <Wallet className="w-3.5 h-3.5 shrink-0" />
-                          <span className="font-semibold">
-                            {lang === 'bn' ? 'রিফান্ড তথ্য:' : 'Refund Details:'}
-                          </span>
-                          <span className="font-mono tabular-nums">
-                            {[
-                              req.refund_amount != null
-                                ? formatTaka(req.refund_amount, lang)
-                                : null,
-                              req.refund_method,
-                              req.refund_trx_id ? `TrxID: ${req.refund_trx_id}` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        </div>
-                      )}
+                      {req ? (
+                        <>
+                          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2">
+                            <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                              {req.reason ||
+                                (lang === 'bn'
+                                  ? 'কোনো লিখিত কারণ দেওয়া হয়নি।'
+                                  : 'No written reason provided.')}
+                            </p>
 
-                      {req.seller_note && (
-                        <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
-                          <span className="font-semibold text-slate-800">
-                            {lang === 'bn' ? 'আপনার নোট: ' : 'Seller Note: '}
-                          </span>
-                          {req.seller_note}
-                        </p>
+                            {(req.refund_method || req.refund_account) && (
+                              <div className="flex items-center gap-2 text-xs text-slate-700 pt-2 border-t border-slate-200/70">
+                                <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                                <span className="text-slate-500">
+                                  {lang === 'bn' ? 'রিফান্ড অ্যাকাউন্ট:' : 'Refund Account:'}
+                                </span>
+                                <span className="font-mono font-semibold text-slate-900">
+                                  {[req.refund_method, req.refund_account].filter(Boolean).join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {req.photos.length > 0 && (
+                            <div className="flex items-center gap-2.5 flex-wrap">
+                              {req.photos.map((photoUrl, idx) => (
+                                <button
+                                  key={`${req.id}-photo-${idx}`}
+                                  type="button"
+                                  onClick={() => setLightboxPhoto(photoUrl)}
+                                  className="group relative w-16 h-16 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden cursor-pointer hover:border-teal-500 transition-colors"
+                                  aria-label={
+                                    lang === 'bn' ? 'ছবি বড় করে দেখুন' : 'Zoom verification photo'
+                                  }
+                                >
+                                  <ResilientProductImage
+                                    src={photoUrl}
+                                    alt={`Return proof ${idx + 1}`}
+                                    iconClassName="w-5 h-5 text-slate-400"
+                                  />
+                                  <span className="absolute inset-0 bg-slate-900/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                                    <ZoomIn className="w-4 h-4" />
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {(req.status === 'refunded' &&
+                            (req.refund_amount != null || req.refund_method || req.refund_trx_id)) && (
+                            <div className="flex items-center gap-2 text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2 flex-wrap">
+                              <Wallet className="w-3.5 h-3.5 shrink-0" />
+                              <span className="font-semibold">
+                                {lang === 'bn' ? 'রিফান্ড তথ্য:' : 'Refund Details:'}
+                              </span>
+                              <span className="font-mono tabular-nums">
+                                {[
+                                  req.refund_amount != null
+                                    ? formatTaka(req.refund_amount, lang)
+                                    : null,
+                                  req.refund_method,
+                                  req.refund_trx_id ? `TrxID: ${req.refund_trx_id}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            </div>
+                          )}
+
+                          {req.seller_note && (
+                            <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                              <span className="font-semibold text-slate-800">
+                                {lang === 'bn' ? 'আপনার নোট: ' : 'Seller Note: '}
+                              </span>
+                              {req.seller_note}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        linkedOrder && (
+                          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-600">
+                            {linkedOrder.status === 'refunded'
+                              ? lang === 'bn'
+                                ? 'এই অর্ডারটি রিফান্ড সম্পন্ন হিসেবে মার্ক করা আছে। প্রয়োজনে যাচাই / সিদ্ধান্ত থেকে রিফান্ড তথ্য আপডেট করুন।'
+                                : 'This order is marked Refunded. Use Review / Action to update refund details or notify the customer.'
+                              : linkedOrder.status === 'returned'
+                                ? lang === 'bn'
+                                  ? 'এই অর্ডারটি রিটার্ন হিসেবে মার্ক করা আছে। রিফান্ড সম্পন্ন করতে বা ক্রেতাকে জানাতে যাচাই / সিদ্ধান্ত ব্যবহার করুন।'
+                                  : 'This order is marked Returned. Use Review / Action to mark Refunded or notify the customer.'
+                                : lang === 'bn'
+                                  ? 'এই অর্ডারটির স্ট্যাটাস Return Requested হিসেবে রয়েছে।'
+                                  : 'This order currently has status Return Requested.'}
+                          </div>
+                        )
                       )}
                     </div>
                   );
@@ -1609,12 +1816,8 @@ export function OrdersView({
                 </span>
               </button>
               {STATUS_FILTER_BAR_ITEMS.map((itemKey) => {
-                const isReqTab = itemKey === 'return_refund_req';
-                const label = isReqTab
-                  ? lang === 'bn'
-                    ? 'রিটার্ন/রিফান্ড আবেদন'
-                    : 'Return/Refund Req'
-                  : lang === 'bn'
+                const label =
+                  lang === 'bn'
                     ? ORDER_STATUS_META[itemKey].bn
                     : ORDER_STATUS_META[itemKey].en;
                 const count = countsByStatus[itemKey] || 0;
@@ -1697,12 +1900,16 @@ export function OrdersView({
 
             const isExpanded = expandedOrderId === order.id;
             const isLongPressed = longPressedOrderId === order.id;
-            const linkedReturnReq = getLinkedReturnRequest(order);
-            const activeReturnBadge = getActiveReturnBadgeInfo(order, linkedReturnReq);
+            const linkedReturnReq = returnPolicyEnabled ? getLinkedReturnRequest(order) : null;
+            const activeReturnBadge = returnPolicyEnabled
+              ? getActiveReturnBadgeInfo(order, linkedReturnReq)
+              : null;
             const showCollapsedReturnBadge =
+              returnPolicyEnabled &&
               activeReturnBadge !== null &&
               !(order.status === 'return_requested' && !linkedReturnReq);
             const showLinkedReturnCard =
+              returnPolicyEnabled &&
               isExpanded &&
               (order.status === 'returned' ||
                 order.status === 'refunded' ||
@@ -2430,14 +2637,29 @@ export function OrdersView({
         title={lang === 'bn' ? 'অর্ডার মুছে ফেলবেন?' : 'Delete Order?'}
         message={
           lang === 'bn'
-            ? `আপনি কি নিশ্চিতভাবে অর্ডার #${deleteTarget?.order_number || deleteTarget?.id.slice(0, 8)} (${deleteTarget?.customer_name}) স্থায়ীভাবে Supabase থেকে মুছে ফেলতে চান?`
-            : `Are you sure you want to permanently delete order #${deleteTarget?.order_number || deleteTarget?.id.slice(0, 8)} (${deleteTarget?.customer_name}) from Supabase?`
+            ? `আপনি কি নিশ্চিতভাবে অর্ডার #${deleteTarget?.order_number || deleteTarget?.id.slice(0, 8)} (${deleteTarget?.customer_name}) ও সংযুক্ত রিটার্ন অনুরোধ/ছবি স্থায়ীভাবে Supabase থেকে মুছে ফেলতে চান?`
+            : `Are you sure you want to permanently delete order #${deleteTarget?.order_number || deleteTarget?.id.slice(0, 8)} (${deleteTarget?.customer_name}) and any linked return proof from Supabase?`
         }
         confirmLabel={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete Order'}
         cancelLabel={t.products.cancel}
         loading={deleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteReturnTarget)}
+        title={lang === 'bn' ? 'রিটার্ন/রিফান্ড অনুরোধ মুছবেন?' : 'Delete Return Request?'}
+        message={
+          lang === 'bn'
+            ? `আপনি কি নিশ্চিতভাবে #${deleteReturnTarget?.order_number || deleteReturnTarget?.id.slice(0, 8)} অনুরোধটি ও প্রমাণ ছবি স্থায়ীভাবে মুছে ফেলতে চান?`
+            : `Permanently delete return/refund request #${deleteReturnTarget?.order_number || deleteReturnTarget?.id.slice(0, 8)} and its proof photos?`
+        }
+        confirmLabel={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Request'}
+        cancelLabel={t.products.cancel}
+        loading={deletingReturn}
+        onConfirm={handleConfirmDeleteReturnRequest}
+        onCancel={() => setDeleteReturnTarget(null)}
       />
 
       {/* 1-Click Printable Order Invoice & Packing Slip Modal (Portal -> clean 1-page PDF) */}

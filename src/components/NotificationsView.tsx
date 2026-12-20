@@ -33,6 +33,7 @@ interface NotificationsViewProps {
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onDeleteNotifications: (ids: string[]) => Promise<void>;
+  onClearReadNotifications?: () => Promise<void>;
   onUpdatePrefs: (next: NotificationPreferences) => void;
   onSendTestNotification: () => void;
   onRequestBrowserPush: () => void;
@@ -129,6 +130,7 @@ export function NotificationsView({
   onMarkRead,
   onMarkAllRead,
   onDeleteNotifications,
+  onClearReadNotifications,
   onUpdatePrefs,
   onSendTestNotification,
   onRequestBrowserPush,
@@ -137,12 +139,15 @@ export function NotificationsView({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [clearingRead, setClearingRead] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const pressTimerRef = useRef<number | null>(null);
   const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const didLongPressRef = useRef(false);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const readCount = notifications.filter((n) => n.is_read).length;
   const allSelected = notifications.length > 0 && selectedIds.size === notifications.length;
 
   const clearPressTimer = () => {
@@ -178,11 +183,39 @@ export function NotificationsView({
   const handleDeleteSelected = async () => {
     if (selectedIds.size === 0 || deleting) return;
     setDeleting(true);
+    setActionError(null);
     try {
       await onDeleteNotifications(Array.from(selectedIds));
       exitSelectionMode();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+            ? 'নোটিফিকেশন মুছে ফেলা যায়নি।'
+            : 'Could not delete notifications.'
+      );
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleClearRead = async () => {
+    if (!onClearReadNotifications || clearingRead || readCount === 0) return;
+    setClearingRead(true);
+    setActionError(null);
+    try {
+      await onClearReadNotifications();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+            ? 'পড়া নোটিফিকেশন পরিষ্কার করা যায়নি।'
+            : 'Could not clear read notifications.'
+      );
+    } finally {
+      setClearingRead(false);
     }
   };
 
@@ -364,16 +397,45 @@ export function NotificationsView({
                 )}
               </div>
 
-              {notifications.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectionMode(true)}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
-                >
-                  <CheckSquare className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{lang === 'bn' ? 'সিলেক্ট করুন' : 'Select'}</span>
-                </button>
-              )}
+              <div className="flex items-center gap-2 flex-wrap">
+                {readCount > 0 && onClearReadNotifications && (
+                  <button
+                    type="button"
+                    disabled={clearingRead}
+                    onClick={handleClearRead}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {clearingRead
+                        ? lang === 'bn'
+                          ? 'মুছছে...'
+                          : 'Clearing...'
+                        : lang === 'bn'
+                          ? 'পড়া হয়েছে মুছুন'
+                          : 'Clear Read'}
+                    </span>
+                  </button>
+                )}
+
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectionMode(true)}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5 text-slate-500" />
+                    <span>{lang === 'bn' ? 'সিলেক্ট করুন' : 'Select'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {actionError && (
+            <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{actionError}</span>
             </div>
           )}
 

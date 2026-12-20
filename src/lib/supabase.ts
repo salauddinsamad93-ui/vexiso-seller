@@ -34,6 +34,7 @@ import {
   SubscriptionPlanRecord,
   SubscriptionRequestRecord,
 } from '../types/vexiso';
+import { sanitizeStoreSlug, STORE_SUBDOMAIN_SUFFIX } from './storeUrl';
 
 // Initialized with environment overrides and direct Supabase fallback credentials
 export const SUPABASE_URL: string =
@@ -189,6 +190,108 @@ function isMissingTableError(error: { code?: string; message?: string } | null):
 }
 
 /**
+ * Extracts `{ bucket, path }` from a Supabase Storage public/authenticated URL.
+ * Safely ignores `data:` URLs and third-party external image links.
+ */
+export function extractStorageObjectFromUrl(
+  rawUrl: string | null | undefined
+): { bucket: string; path: string } | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = parsed.pathname || '';
+    const match = pathname.match(
+      /\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/
+    ) || pathname.match(/\/storage\/v1\/object\/([^/]+)\/(.+)$/);
+
+    if (!match?.[1] || !match?.[2]) return null;
+    const bucket = decodeURIComponent(match[1]);
+    const path = decodeURIComponent(match[2]).replace(/^\/+/, '');
+    if (!bucket || !path) return null;
+    return { bucket, path };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Permanently removes all matching Supabase Storage objects across buckets in batches.
+ */
+export async function deleteStorageFilesByUrls(
+  urls: Array<string | null | undefined>
+): Promise<void> {
+  const byBucket = new Map<string, Set<string>>();
+
+  for (const url of urls) {
+    const parsed = extractStorageObjectFromUrl(url);
+    if (!parsed) continue;
+    if (!byBucket.has(parsed.bucket)) {
+      byBucket.set(parsed.bucket, new Set());
+    }
+    byBucket.get(parsed.bucket)!.add(parsed.path);
+  }
+
+  for (const [bucket, pathSet] of byBucket.entries()) {
+    const allPaths = Array.from(pathSet);
+    for (let i = 0; i < allPaths.length; i += 50) {
+      const chunk = allPaths.slice(i, i + 50);
+      const { error } = await supabase.storage.from(bucket).remove(chunk);
+      if (error) {
+        const msg = String(error.message || '');
+        const status = Number((error as { statusCode?: unknown; status?: unknown }).statusCode ?? (error as { status?: unknown }).status ?? 0);
+        if (status !== 404 && !/not found|does not exist/i.test(msg)) {
+          throw error;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Collects every image URL referenced on a product (primary, gallery, and nested variants tree).
+ */
+export function collectProductImageUrls(
+  product: Partial<ProductRecord> | null | undefined
+): string[] {
+  if (!product) return [];
+  const urls = new Set<string>();
+  const add = (val: unknown) => {
+    if (typeof val === 'string' && val.trim()) urls.add(val.trim());
+  };
+
+  add(product.image_url);
+  add(product.image);
+  if (Array.isArray(product.images)) {
+    for (const img of product.images) add(img);
+  }
+  if (Array.isArray(product.variants?._gallery)) {
+    for (const img of product.variants._gallery) add(img);
+  }
+
+  const tree = product.variants_tree ?? product.variants?._variants_tree;
+  if (tree && Array.isArray(tree.options)) {
+    for (const l1 of tree.options) {
+      add(l1.image);
+      if (Array.isArray(l1.sub_options)) {
+        for (const l2 of l1.sub_options) {
+          add(l2.image);
+          if (Array.isArray(l2.sub_options)) {
+            for (const l3 of l2.sub_options) {
+              add(l3.image);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return Array.from(urls);
+}
+
+/**
  * Resolves the seller's store row strictly isolated to the authenticated user.
  */
 export async function fetchSellerStore(userId: string): Promise<StoreRecord | null> {
@@ -272,13 +375,77 @@ export async function createSellerStore(input: CreateStoreInput): Promise<StoreR
   throw new Error('Could not create store.');
 }
 
+/**
+ * Checks whether a desired store slug/subdomain is free (excluding `storeId`)
+ * and appends `-2`, `-3`, ... if another seller already owns that exact slug.
+ */
+export async function checkAndResolveAvailableStoreSlug(
+  storeId: string,
+  desiredSlug: string
+): Promise<{ slug: string; subdomain: string; wasAdjusted: boolean }> {
+  const cleanBase = sanitizeStoreSlug(desiredSlug) || 'store';
+  let checkSlugCol = true;
+
+  for (let suffix = 1; suffix <= 50; suffix++) {
+    const candidate = suffix === 1 ? cleanBase : `${cleanBase.slice(0, 36)}-${suffix}`;
+    const candidateSubdomain = `${candidate}${STORE_SUBDOMAIN_SUFFIX}`;
+
+    const subRes = await supabase
+      .from('stores')
+      .select('id')
+      .eq('subdomain', candidateSubdomain)
+      .neq('id', storeId)
+      .limit(1);
+
+    if (subRes.error) {
+      const missing = extractMissingColumn(subRes.error);
+      if (missing !== 'subdomain') throw subRes.error;
+    } else if ((subRes.data ?? []).length > 0) {
+      continue;
+    }
+
+    if (checkSlugCol) {
+      const slugRes = await supabase
+        .from('stores')
+        .select('id')
+        .eq('slug', candidate)
+        .neq('id', storeId)
+        .limit(1);
+
+      if (slugRes.error) {
+        const missing = extractMissingColumn(slugRes.error);
+        if (missing === 'slug') {
+          checkSlugCol = false;
+        } else {
+          throw slugRes.error;
+        }
+      } else if ((slugRes.data ?? []).length > 0) {
+        continue;
+      }
+    }
+
+    return {
+      slug: candidate,
+      subdomain: candidateSubdomain,
+      wasAdjusted: candidate !== cleanBase,
+    };
+  }
+
+  const fallback = `${cleanBase.slice(0, 32)}-${Date.now().toString().slice(-4)}`;
+  return {
+    slug: fallback,
+    subdomain: `${fallback}${STORE_SUBDOMAIN_SUFFIX}`,
+    wasAdjusted: true,
+  };
+}
+
 export async function updateSellerStore(
   storeId: string,
-  patch: Partial<StoreRecord>
+  patch: Partial<StoreRecord> & { slug?: string }
 ): Promise<StoreRecord> {
   let payload: Record<string, unknown> = { ...patch };
 
-  for (let attempt = 0; attempt < 26; attempt++) {
+  for (let attempt = 0; attempt < 28; attempt++) {
     const { data, error } = await supabase
       .from('stores')
       .update(payload)
@@ -642,7 +809,103 @@ export async function upsertStoreProduct(
   throw new Error('Could not save product.');
 }
 
-export async function deleteStoreProduct(storeId: string, productId: string): Promise<void> {
+export async function deleteStoreProduct(
+  storeId: string,
+  productId: string,
+  options?: { product?: Partial<ProductRecord> | null; otherProducts?: ProductRecord[] }
+): Promise<{ deletedLandingPageIds: string[]; deletedReviewIds: string[] }> {
+  let targetProduct = options?.product ?? null;
+  if (!targetProduct) {
+    const { data: prodRow } = await supabase
+      .from('products')
+      .select('*')
+      .eq('id', productId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+    if (prodRow) {
+      targetProduct = normalizeProductRow(prodRow as Record<string, unknown>);
+    }
+  }
+
+  const sharedOtherUrls = new Set<string>();
+  for (const other of options?.otherProducts ?? []) {
+    for (const u of collectProductImageUrls(other)) {
+      sharedOtherUrls.add(u);
+    }
+  }
+
+  const deletedLandingPageIds: string[] = [];
+  const landingHeroUrls: string[] = [];
+
+  const lpRes = await supabase
+    .from('landing_pages')
+    .select('id, hero_image')
+    .eq('store_id', storeId)
+    .eq('product_id', productId);
+
+  if (lpRes.error) {
+    if (!isMissingTableError(lpRes.error) && extractMissingColumn(lpRes.error) !== 'product_id') {
+      throw lpRes.error;
+    }
+  } else {
+    const lpRows = (lpRes.data as Array<{ id?: string; hero_image?: string | null }>) ?? [];
+    for (const lp of lpRows) {
+      if (lp.id) deletedLandingPageIds.push(String(lp.id));
+      if (lp.hero_image) landingHeroUrls.push(String(lp.hero_image));
+    }
+    if (deletedLandingPageIds.length > 0) {
+      const { error: lpDelErr } = await supabase
+        .from('landing_pages')
+        .delete()
+        .eq('store_id', storeId)
+        .eq('product_id', productId);
+      if (lpDelErr && !isMissingTableError(lpDelErr)) throw lpDelErr;
+    }
+  }
+
+  const deletedReviewIds: string[] = [];
+  const reviewMediaUrls: string[] = [];
+  const revRes = await supabase
+    .from('reviews')
+    .select('*')
+    .eq('store_id', storeId)
+    .eq('product_id', productId);
+
+  if (revRes.error) {
+    if (!isMissingTableError(revRes.error) && extractMissingColumn(revRes.error) !== 'product_id') {
+      throw revRes.error;
+    }
+  } else {
+    const revRows = (revRes.data as Record<string, unknown>[]) ?? [];
+    for (const rev of revRows) {
+      if (rev.id) deletedReviewIds.push(String(rev.id));
+      reviewMediaUrls.push(
+        ...parsePhotoArray(rev.media_urls),
+        ...parsePhotoArray(rev.photos),
+        ...parsePhotoArray(rev.images)
+      );
+    }
+    if (reviewMediaUrls.length > 0) {
+      await deleteStorageFilesByUrls(reviewMediaUrls);
+    }
+    if (deletedReviewIds.length > 0) {
+      const { error: revDelErr } = await supabase
+        .from('reviews')
+        .delete()
+        .eq('store_id', storeId)
+        .eq('product_id', productId);
+      if (revDelErr && !isMissingTableError(revDelErr)) throw revDelErr;
+    }
+  }
+
+  const productUrls = collectProductImageUrls(targetProduct);
+  const deletableUrls = [...productUrls, ...landingHeroUrls].filter(
+    (u) => !sharedOtherUrls.has(u)
+  );
+  if (deletableUrls.length > 0) {
+    await deleteStorageFilesByUrls(deletableUrls);
+  }
+
   const { error } = await supabase
     .from('products')
     .delete()
@@ -650,6 +913,8 @@ export async function deleteStoreProduct(storeId: string, productId: string): Pr
     .eq('store_id', storeId);
 
   if (error) throw error;
+
+  return { deletedLandingPageIds, deletedReviewIds };
 }
 
 export async function fetchStoreOrders(storeId: string): Promise<OrderRecord[]> {
@@ -952,7 +1217,59 @@ export async function autoConfirmPendingOrder(
   throw firstAttempt.error;
 }
 
-export async function deleteStoreOrder(storeId: string, orderId: string): Promise<void> {
+export async function deleteStoreOrder(
+  storeId: string,
+  orderId: string,
+  order?: Partial<OrderRecord> | null
+): Promise<{ deletedReturnRequestIds: string[] }> {
+  const deletedReturnRequestIds: string[] = [];
+
+  const retRes = await supabase
+    .from('return_requests')
+    .select('*')
+    .eq('store_id', storeId);
+
+  if (retRes.error) {
+    if (!isMissingTableError(retRes.error)) throw retRes.error;
+  } else {
+    const orderCodeClean = String(order?.order_code || order?.order_number || '')
+      .trim()
+      .toLowerCase();
+    const matchedRows = ((retRes.data as Record<string, unknown>[]) ?? []).filter((row) => {
+      if (row.order_id && String(row.order_id) === orderId) return true;
+      const reqOrderNum = String(row.order_number || row.order_code || '')
+        .trim()
+        .toLowerCase();
+      return Boolean(orderCodeClean && reqOrderNum && reqOrderNum === orderCodeClean);
+    });
+
+    if (matchedRows.length > 0) {
+      const proofUrls: string[] = [];
+      for (const row of matchedRows) {
+        if (row.id) deletedReturnRequestIds.push(String(row.id));
+        proofUrls.push(
+          ...parsePhotoArray(row.photos),
+          ...parsePhotoArray(row.proof_images),
+          ...parsePhotoArray(row.images),
+          ...parsePhotoArray(row.photo_urls),
+          ...parsePhotoArray(row.evidence_photos)
+        );
+      }
+
+      if (proofUrls.length > 0) {
+        await deleteStorageFilesByUrls(proofUrls);
+      }
+
+      const { error: delReqErr } = await supabase
+        .from('return_requests')
+        .delete()
+        .eq('store_id', storeId)
+        .in('id', deletedReturnRequestIds);
+
+      if (delReqErr && !isMissingTableError(delReqErr)) throw delReqErr;
+    }
+  }
+
   const { error } = await supabase
     .from('orders')
     .delete()
@@ -960,6 +1277,7 @@ export async function deleteStoreOrder(storeId: string, orderId: string): Promis
     .eq('store_id', storeId);
 
   if (error) throw error;
+  return { deletedReturnRequestIds };
 }
 
 export function normalizeReviewRow(raw: Record<string, unknown>): ReviewRecord {
@@ -1248,7 +1566,56 @@ export async function deleteStoreNotifications(
     .eq('store_id', storeId)
     .in('id', dbIds);
 
-  if (error) throw error;
+  if (error && !isMissingTableError(error)) throw error;
+
+  const { error: storeNotifErr } = await supabase
+    .from('store_notifications')
+    .delete()
+    .eq('store_id', storeId)
+    .in('id', dbIds);
+
+  if (storeNotifErr && !isMissingTableError(storeNotifErr)) throw storeNotifErr;
+}
+
+export async function clearReadStoreNotifications(storeId: string): Promise<void> {
+  const { error } = await supabase
+    .from('notifications')
+    .delete()
+    .eq('store_id', storeId)
+    .eq('is_read', true);
+
+  if (error && !isMissingTableError(error)) {
+    if (extractMissingColumn(error) === 'is_read') {
+      const fallback = await supabase
+        .from('notifications')
+        .delete()
+        .eq('store_id', storeId)
+        .eq('read', true);
+      if (fallback.error && !isMissingTableError(fallback.error)) throw fallback.error;
+    } else {
+      throw error;
+    }
+  }
+
+  const { error: storeNotifErr } = await supabase
+    .from('store_notifications')
+    .delete()
+    .eq('store_id', storeId)
+    .is('customer_phone', null)
+    .eq('is_read', true);
+
+  if (storeNotifErr && !isMissingTableError(storeNotifErr)) {
+    if (extractMissingColumn(storeNotifErr) === 'is_read') {
+      await supabase
+        .from('store_notifications')
+        .delete()
+        .eq('store_id', storeId)
+        .is('customer_phone', null)
+        .eq('read', true);
+    } else if (!extractMissingColumn(storeNotifErr)) {
+      throw storeNotifErr;
+    }
+  }
 }
 
 // ============================================================================
@@ -1512,6 +1879,22 @@ export async function sendSellerMessageReply(
   }
 
   throw new Error('Could not send reply.');
+}
+
+export async function deleteStoreMessagesByIds(
+  storeId: string,
+  messageIds: string[]
+): Promise<void> {
+  const cleanIds = Array.from(new Set(messageIds.filter(Boolean)));
+  if (cleanIds.length === 0) return;
+
+  const { error } = await supabase
+    .from('store_messages')
+    .delete()
+    .eq('store_id', storeId)
+    .in('id', cleanIds);
+
+  if (error) throw error;
 }
 
 /**
@@ -1804,6 +2187,94 @@ export async function upsertStoreCustomerFromOrder(
   }
 }
 
+export async function deleteStoreCustomer(
+  storeId: string,
+  customer: { id: string; phone?: string | null },
+  options?: { deleteMessagesAndNotifications?: boolean }
+): Promise<{ deletedMessageIds: string[] }> {
+  const { error } = await supabase
+    .from('store_customers')
+    .delete()
+    .eq('id', customer.id)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
+
+  const deletedMessageIds: string[] = [];
+
+  if (options?.deleteMessagesAndNotifications) {
+    const cleanPhone = customer.phone?.trim() || '';
+
+    // 1. Permanently delete matching store_messages rows
+    const msgRes = await supabase
+      .from('store_messages')
+      .select('id, customer_id, customer_phone')
+      .eq('store_id', storeId);
+
+    if (msgRes.error) {
+      if (!isMissingTableError(msgRes.error)) throw msgRes.error;
+    } else {
+      const matchingMsgIds = ((msgRes.data as Array<{
+        id?: string;
+        customer_id?: string | null;
+        customer_phone?: string | null;
+      }>) ?? [])
+        .filter((row) => {
+          if (row.customer_id && String(row.customer_id) === customer.id) return true;
+          if (cleanPhone && row.customer_phone && phonesMatch(row.customer_phone, cleanPhone)) {
+            return true;
+          }
+          return false;
+        })
+        .map((row) => String(row.id || ''))
+        .filter(Boolean);
+
+      if (matchingMsgIds.length > 0) {
+        deletedMessageIds.push(...matchingMsgIds);
+        const { error: msgDelErr } = await supabase
+          .from('store_messages')
+          .delete()
+          .eq('store_id', storeId)
+          .in('id', matchingMsgIds);
+
+        if (msgDelErr && !isMissingTableError(msgDelErr)) throw msgDelErr;
+      }
+    }
+
+    // 2. Permanently delete matching customer store_notifications rows if phone is present
+    if (cleanPhone) {
+      const notifRes = await supabase
+        .from('store_notifications')
+        .select('id, customer_phone')
+        .eq('store_id', storeId);
+
+      if (notifRes.error) {
+        if (!isMissingTableError(notifRes.error)) throw notifRes.error;
+      } else {
+        const matchingNotifIds = ((notifRes.data as Array<{
+          id?: string;
+          customer_phone?: string | null;
+        }>) ?? [])
+          .filter((row) => row.customer_phone && phonesMatch(row.customer_phone, cleanPhone))
+          .map((row) => String(row.id || ''))
+          .filter(Boolean);
+
+        if (matchingNotifIds.length > 0) {
+          const { error: notifDelErr } = await supabase
+            .from('store_notifications')
+            .delete()
+            .eq('store_id', storeId)
+            .in('id', matchingNotifIds);
+
+          if (notifDelErr && !isMissingTableError(notifDelErr)) throw notifDelErr;
+        }
+      }
+    }
+  }
+
+  return { deletedMessageIds };
+}
+
 // ============================================================================
 // RETURN & REFUND REQUESTS (`return_requests`)
 // ============================================================================
@@ -1882,6 +2353,7 @@ export function normalizeReturnRequestRow(raw: Record<string, unknown>): ReturnR
 
   const photos = [
     ...parsePhotoArray(raw.photos),
+    ...parsePhotoArray(raw.proof_images),
     ...parsePhotoArray(raw.images),
     ...parsePhotoArray(raw.photo_urls),
     ...parsePhotoArray(raw.evidence_photos),
@@ -2009,6 +2481,40 @@ export async function updateReturnRequestStatus(
   }
 
   throw new Error('Could not update return request.');
+}
+
+export async function deleteStoreReturnRequest(
+  storeId: string,
+  req: { id: string; photos?: string[] | null }
+): Promise<void> {
+  const { data: rowData } = await supabase
+    .from('return_requests')
+    .select('*')
+    .eq('id', req.id)
+    .eq('store_id', storeId)
+    .maybeSingle();
+
+  const rawRow = (rowData as Record<string, unknown> | null) ?? null;
+  const proofUrls = [
+    ...(req.photos ?? []),
+    ...(rawRow ? parsePhotoArray(rawRow.photos) : []),
+    ...(rawRow ? parsePhotoArray(rawRow.proof_images) : []),
+    ...(rawRow ? parsePhotoArray(rawRow.images) : []),
+    ...(rawRow ? parsePhotoArray(rawRow.photo_urls) : []),
+    ...(rawRow ? parsePhotoArray(rawRow.evidence_photos) : []),
+  ];
+
+  if (proofUrls.length > 0) {
+    await deleteStorageFilesByUrls(proofUrls);
+  }
+
+  const { error } = await supabase
+    .from('return_requests')
+    .delete()
+    .eq('id', req.id)
+    .eq('store_id', storeId);
+
+  if (error) throw error;
 }
 
 // ============================================================================
@@ -2287,7 +2793,11 @@ export async function toggleLandingPageActive(
   return normalizeLandingPageRow(data as Record<string, unknown>);
 }
 
-export async function deleteStoreLandingPage(storeId: string, pageId: string): Promise<void> {
+export async function deleteStoreLandingPage(
+  storeId: string,
+  pageId: string,
+  options?: { heroImageUrl?: string | null; isSharedWithProduct?: boolean }
+): Promise<void> {
   const { error } = await supabase
     .from('landing_pages')
     .delete()
@@ -2295,6 +2805,10 @@ export async function deleteStoreLandingPage(storeId: string, pageId: string): P
     .eq('store_id', storeId);
 
   if (error) throw error;
+
+  if (options?.heroImageUrl && !options.isSharedWithProduct) {
+    await deleteStorageFilesByUrls([options.heroImageUrl]);
+  }
 }
 
 // ============================================================================
@@ -2702,6 +3216,104 @@ export async function deleteStorePromoCode(
   }
 
   return { tableMissing: false };
+}
+
+// ============================================================================
+// LIGHTWEIGHT 24-HOUR AUTOMATIC STORAGE & DB CLEANUP
+// ============================================================================
+
+export async function runDailyStorageAndDbCleanup(storeId: string): Promise<void> {
+  if (!storeId || typeof window === 'undefined') return;
+  const cacheKey = `vexiso_last_cleanup_${storeId}`;
+  const now = Date.now();
+  const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+  try {
+    const prevRaw = window.localStorage.getItem(cacheKey);
+    const prevTs = prevRaw ? Number(prevRaw) : 0;
+    if (Number.isFinite(prevTs) && prevTs > 0 && now - prevTs < twentyFourHoursMs) {
+      return;
+    }
+    window.localStorage.setItem(cacheKey, String(now));
+  } catch {
+    return;
+  }
+
+  const cutoff30Iso = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const cutoff60Iso = new Date(now - 60 * 24 * 60 * 60 * 1000).toISOString();
+
+  // 1. Delete read notifications > 30 days and very old notifications > 60 days
+  for (const table of ['notifications', 'store_notifications'] as const) {
+    try {
+      const readRes = await supabase
+        .from(table)
+        .delete()
+        .eq('store_id', storeId)
+        .eq('is_read', true)
+        .lt('created_at', cutoff30Iso);
+
+      if (readRes.error && extractMissingColumn(readRes.error) === 'is_read') {
+        await supabase
+          .from(table)
+          .delete()
+          .eq('store_id', storeId)
+          .eq('read', true)
+          .lt('created_at', cutoff30Iso);
+      }
+
+      await supabase
+        .from(table)
+        .delete()
+        .eq('store_id', storeId)
+        .lt('created_at', cutoff60Iso);
+    } catch {
+      // Non-blocking daily cleanup
+    }
+  }
+
+  // 2. Purge proof images from old completed/rejected return_requests (> 30 days)
+  try {
+    const { data: oldReturns } = await supabase
+      .from('return_requests')
+      .select('*')
+      .eq('store_id', storeId)
+      .in('status', ['refunded', 'rejected', 'not_eligible'])
+      .lt('created_at', cutoff30Iso);
+
+    const rows = (oldReturns as Record<string, unknown>[]) ?? [];
+    for (const row of rows) {
+      const rowId = String(row.id || '');
+      if (!rowId) continue;
+
+      const urls = [
+        ...parsePhotoArray(row.photos),
+        ...parsePhotoArray(row.proof_images),
+        ...parsePhotoArray(row.images),
+        ...parsePhotoArray(row.photo_urls),
+        ...parsePhotoArray(row.evidence_photos),
+      ];
+      if (urls.length === 0) continue;
+
+      await deleteStorageFilesByUrls(urls).catch(() => {});
+
+      const clearPatch: Record<string, unknown> = {};
+      if ('photos' in row) clearPatch.photos = [];
+      if ('proof_images' in row) clearPatch.proof_images = [];
+      if ('images' in row) clearPatch.images = [];
+      if ('photo_urls' in row) clearPatch.photo_urls = [];
+      if ('evidence_photos' in row) clearPatch.evidence_photos = [];
+
+      if (Object.keys(clearPatch).length > 0) {
+        await supabase
+          .from('return_requests')
+          .update(clearPatch)
+          .eq('id', rowId)
+          .eq('store_id', storeId);
+      }
+    }
+  } catch {
+    // Non-blocking daily cleanup
+  }
 }
 
 

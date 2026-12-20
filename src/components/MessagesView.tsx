@@ -10,12 +10,14 @@ import {
   RefreshCw,
   Search,
   Send,
+  Trash2,
   User,
 } from 'lucide-react';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
 import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
 import { formatDateTime } from '../lib/i18n';
 import {
+  deleteStoreMessagesByIds,
   formatSupabaseError,
   markStoreMessagesRead,
   sendSellerMessageReply,
@@ -26,6 +28,7 @@ import {
   StoreMessageRecord,
   StoreRecord,
 } from '../types/vexiso';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface MessagesViewProps {
   store: StoreRecord;
@@ -35,6 +38,7 @@ interface MessagesViewProps {
   tableMissing?: boolean;
   onMessagesChange: (next: StoreMessageRecord[]) => void;
   onRefresh: () => Promise<void>;
+  onErrorToast?: (title: string, message: string) => void;
 }
 
 interface MessageThread {
@@ -67,6 +71,7 @@ export function MessagesView({
   tableMissing,
   onMessagesChange,
   onRefresh,
+  onErrorToast,
 }: MessagesViewProps) {
   const { stepBack } = useBackNav();
   const [search, setSearch] = useState('');
@@ -75,11 +80,18 @@ export function MessagesView({
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { type: 'thread'; thread: MessageThread }
+    | { type: 'message'; message: StoreMessageRecord }
+    | null
+  >(null);
+  const [deletingMsgs, setDeletingMsgs] = useState(false);
   const pollBusyRef = useRef(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   useBackLayer(Boolean(selectedKey), () => setSelectedKey(null));
+  useBackLayer(Boolean(deleteConfirm), () => setDeleteConfirm(null));
 
   // Auto-refresh every 5 seconds for live Messenger-style inbox sync
   useEffect(() => {
@@ -256,6 +268,43 @@ export function MessagesView({
   const handleSendReply = (e: React.FormEvent) => {
     e.preventDefault();
     void submitReply();
+  };
+
+  const handleConfirmDeleteMessages = async () => {
+    if (!deleteConfirm || deletingMsgs) return;
+    const ids =
+      deleteConfirm.type === 'thread'
+        ? deleteConfirm.thread.items.map((m) => m.id)
+        : [deleteConfirm.message.id];
+
+    setDeletingMsgs(true);
+    setErrorMsg(null);
+    try {
+      await deleteStoreMessagesByIds(store.id, ids);
+      const idSet = new Set(ids);
+      const remaining = messages.filter((m) => !idSet.has(m.id));
+      onMessagesChange(remaining);
+
+      if (deleteConfirm.type === 'thread') {
+        if (selectedKey === deleteConfirm.thread.key) {
+          setSelectedKey(null);
+        }
+      } else if (activeThread && activeThread.items.every((m) => idSet.has(m.id))) {
+        setSelectedKey(null);
+      }
+      setDeleteConfirm(null);
+    } catch (err) {
+      const msg = formatSupabaseError(err, lang);
+      setErrorMsg(msg);
+      if (onErrorToast) {
+        onErrorToast(
+          lang === 'bn' ? 'মেসেজ মুছে ফেলা যায়নি' : 'Could not delete messages',
+          msg
+        );
+      }
+    } finally {
+      setDeletingMsgs(false);
+    }
   };
 
   return (
@@ -481,6 +530,16 @@ export function MessagesView({
                       </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirm({ type: 'thread', thread: activeThread })}
+                    title={lang === 'bn' ? 'পুরো কথোপকথন মুছুন' : 'Delete conversation'}
+                    aria-label={lang === 'bn' ? 'পুরো কথোপকথন মুছুন' : 'Delete conversation'}
+                    className="min-w-[36px] min-h-[36px] rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
 
                 {/* Thread Messages */}
@@ -492,7 +551,18 @@ export function MessagesView({
                     const isSeller = msg.sender_type === 'seller';
                     return (
                       <React.Fragment key={msg.id}>
-                        <div className={`flex ${isSeller ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`group flex items-end gap-1.5 ${isSeller ? 'justify-end' : 'justify-start'}`}>
+                          {isSeller && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm({ type: 'message', message: msg })}
+                              title={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
+                              aria-label={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
+                              className="opacity-70 sm:opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer transition-all"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <div
                             style={
                               isSeller
@@ -524,6 +594,17 @@ export function MessagesView({
                               {formatDateTime(msg.created_at, lang)}
                             </p>
                           </div>
+                          {!isSeller && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm({ type: 'message', message: msg })}
+                              title={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
+                              aria-label={lang === 'bn' ? 'মেসেজ মুছুন' : 'Delete message'}
+                              className="opacity-70 sm:opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer transition-all"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
 
                         {/* Inline seller_reply if the table uses single-row inquiry replies */}
@@ -602,6 +683,33 @@ export function MessagesView({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteConfirm)}
+        title={
+          deleteConfirm?.type === 'thread'
+            ? lang === 'bn'
+              ? 'কথোপকথন মুছে ফেলবেন?'
+              : 'Delete Conversation?'
+            : lang === 'bn'
+              ? 'মেসেজ মুছে ফেলবেন?'
+              : 'Delete Message?'
+        }
+        message={
+          deleteConfirm?.type === 'thread'
+            ? lang === 'bn'
+              ? `"${deleteConfirm.thread.customerName}"-এর সব চ্যাট মেসেজ স্থায়ীভাবে মুছে যাবে।`
+              : `All messages in "${deleteConfirm.thread.customerName}"'s conversation will be permanently deleted.`
+            : lang === 'bn'
+              ? 'এই মেসেজটি স্থায়ীভাবে ডেটাবেস থেকে মুছে যাবে।'
+              : 'This message will be permanently deleted from the database.'
+        }
+        confirmLabel={lang === 'bn' ? 'স্থায়ীভাবে মুছুন' : 'Delete Permanently'}
+        cancelLabel={lang === 'bn' ? 'বাতিল' : 'Cancel'}
+        loading={deletingMsgs}
+        onConfirm={handleConfirmDeleteMessages}
+        onCancel={() => setDeleteConfirm(null)}
+      />
     </div>
   );
 }
