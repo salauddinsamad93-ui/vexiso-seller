@@ -191,7 +191,11 @@ export function DashboardView({
     return () => window.clearInterval(timer);
   }, [hasPending12h]);
 
-  useBackLayer(Boolean(activeReport), () => setActiveReport(null));
+  useBackLayer(
+    Boolean(activeReport),
+    () => setActiveReport(null),
+    activeReport ? { modalKey: `kpi-${activeReport}` } : undefined
+  );
 
   const subdomainPreview = formatStoreSubdomain(store.subdomain, store.name);
   const fullStoreUrl = getPublicStorefrontUrl(store);

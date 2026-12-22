@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Headphones,
   LayoutDashboard,
   LayoutTemplate,
   Loader2,
@@ -29,6 +30,7 @@ import {
   Store,
   Tag,
   Trash2,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -63,6 +65,7 @@ interface AppShellProps {
   onRequestClearDemoData: () => void;
   pendingOrdersCount: number;
   unreadMessagesCount?: number;
+  unreadSupportCount?: number;
   notifications: NotificationRecord[];
   bellOpen: boolean;
   onToggleBell: () => void;
@@ -74,6 +77,7 @@ interface AppShellProps {
   onClearAllNotifications: () => Promise<void>;
   onSelectSection: (section: AdminSection) => void;
   onOpenNotifications: (tab?: 'alerts' | 'settings') => void;
+  onOpenSupport?: () => void;
   onOpenSubscription?: () => void;
   onOpenPlatformTerms?: () => void;
   onToggleLang: () => void;
@@ -98,6 +102,7 @@ export function AppShell({
   onRequestClearDemoData,
   pendingOrdersCount,
   unreadMessagesCount = 0,
+  unreadSupportCount = 0,
   notifications,
   bellOpen,
   onToggleBell,
@@ -108,6 +113,7 @@ export function AppShell({
   onClearAllNotifications,
   onSelectSection,
   onOpenNotifications,
+  onOpenSupport,
   onOpenSubscription,
   onOpenPlatformTerms,
   onToggleLang,
@@ -237,6 +243,8 @@ export function AppShell({
     customers: lang === 'bn' ? 'কাস্টমার তালিকা' : 'Customers',
     blocklist: lang === 'bn' ? 'ফেক অর্ডার ব্লক লিস্ট' : 'Fake Order Block List',
     marketing: lang === 'bn' ? 'মার্কেটিং ও পলিসি' : 'Marketing & Policies',
+    account: lang === 'bn' ? 'আমার অ্যাকাউন্ট ও প্রোফাইল' : 'Account & Profile',
+    support: lang === 'bn' ? 'হেল্প ও সাপোর্ট' : 'Help & Support',
   };
 
   const activeNavLabel = allSectionLabels[activeSection] ?? t.nav.dashboard;
@@ -249,7 +257,11 @@ export function AppShell({
     activeSection === 'coupons' ||
     activeSection === 'customers' ||
     activeSection === 'blocklist' ||
-    activeSection === 'marketing';
+    activeSection === 'marketing' ||
+    activeSection === 'account' ||
+    activeSection === 'support';
+
+  const moreBadgeCount = unreadMessagesCount + unreadSupportCount;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
@@ -462,6 +474,40 @@ export function AppShell({
 
           <button
             type="button"
+            onClick={() => onSelectSection('account')}
+            title={
+              sidebarCollapsed
+                ? lang === 'bn'
+                  ? 'আমার অ্যাকাউন্ট ও প্রোফাইল'
+                  : 'Account & Profile'
+                : undefined
+            }
+            style={activeSection === 'account' ? activeTabStyle : undefined}
+            className={`w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              activeSection === 'account'
+                ? 'font-semibold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            {store.owner_avatar_url ? (
+              <img
+                src={store.owner_avatar_url}
+                alt={store.owner_name || 'Account'}
+                referrerPolicy="no-referrer"
+                className="w-5 h-5 rounded-md object-cover shrink-0 border border-slate-200"
+              />
+            ) : (
+              <User className="w-4 h-4 shrink-0" />
+            )}
+            {!sidebarCollapsed && (
+              <span className="truncate">
+                {lang === 'bn' ? 'আমার অ্যাকাউন্ট ও প্রোফাইল' : 'Account & Profile'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => onOpenNotifications('settings')}
             title={
               sidebarCollapsed
@@ -480,6 +526,45 @@ export function AppShell({
             <Bell className="w-4 h-4 shrink-0" />
             {!sidebarCollapsed && (
               <span>{lang === 'bn' ? 'নোটিফিকেশন সেটিংস' : 'Notification Settings'}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectSection('support')}
+            title={
+              sidebarCollapsed
+                ? lang === 'bn'
+                  ? 'হেল্প ও সাপোর্ট'
+                  : 'Help & Support'
+                : undefined
+            }
+            style={activeSection === 'support' ? activeTabStyle : undefined}
+            className={`relative w-full min-h-[40px] px-3 py-2 rounded-lg flex items-center gap-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              activeSection === 'support'
+                ? 'font-semibold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <div className="relative shrink-0">
+              <Headphones className="w-4 h-4" />
+              {sidebarCollapsed && unreadSupportCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#EF4444] text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                  {unreadSupportCount > 9 ? '9+' : unreadSupportCount}
+                </span>
+              )}
+            </div>
+            {!sidebarCollapsed && (
+              <>
+                <span className="flex-1 text-left truncate">
+                  {lang === 'bn' ? 'হেল্প ও সাপোর্ট' : 'Help & Support'}
+                </span>
+                {unreadSupportCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums font-bold bg-[#EF4444] text-white">
+                    {unreadSupportCount > 9 ? '9+' : unreadSupportCount}
+                  </span>
+                )}
+              </>
             )}
           </button>
 
@@ -576,6 +661,27 @@ export function AppShell({
             >
               <Globe className="w-3.5 h-3.5" />
               <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
+            </button>
+
+            {/* Direct Support Shortcut -> Help & Support */}
+            <button
+              type="button"
+              onClick={onOpenSupport ?? (() => onSelectSection('support'))}
+              title={lang === 'bn' ? 'হেল্প ও সাপোর্ট' : 'Help & Support'}
+              aria-label={lang === 'bn' ? 'হেল্প ও সাপোর্ট' : 'Help & Support'}
+              style={activeSection === 'support' ? activeTabStyle : undefined}
+              className={`relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer ${
+                activeSection === 'support'
+                  ? ''
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Headphones className="w-4 h-4" />
+              {unreadSupportCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-mono tabular-nums font-bold flex items-center justify-center">
+                  {unreadSupportCount > 9 ? '9+' : unreadSupportCount}
+                </span>
+              )}
             </button>
 
             {/* Notifications Bell -> Opens Clean Header Bell Notification Panel */}
@@ -693,9 +799,9 @@ export function AppShell({
             )}
             <div className="relative">
               <Menu className="w-5 h-5" />
-              {unreadMessagesCount > 0 && (
+              {moreBadgeCount > 0 && (
                 <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
-                  {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                  {moreBadgeCount > 9 ? '9+' : moreBadgeCount}
                 </span>
               )}
             </div>
@@ -859,6 +965,41 @@ export function AppShell({
               )}
               <button
                 type="button"
+                onClick={() => onSelectFromMore('account')}
+                style={activeSection === 'account' ? activeTabStyle : undefined}
+                className={`w-full min-h-[50px] px-3 py-1.5 rounded-xl flex items-center gap-3 text-left text-sm font-medium cursor-pointer ${
+                  activeSection === 'account'
+                    ? 'font-semibold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {store.owner_avatar_url ? (
+                  <img
+                    src={store.owner_avatar_url}
+                    alt={store.owner_name || 'Account'}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
+                  />
+                ) : (
+                  <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4" />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-slate-900">
+                    {lang === 'bn' ? 'আমার অ্যাকাউন্ট ও প্রোফাইল' : 'Account & Profile'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {store.owner_name?.trim() ||
+                      (lang === 'bn'
+                        ? 'ব্যক্তিগত মালিক প্রোফাইল ও পাসওয়ার্ড'
+                        : 'Private owner profile & password')}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   onOpenNotifications('settings');
                 }}
@@ -868,6 +1009,45 @@ export function AppShell({
                   <Bell className="w-4 h-4" />
                 </span>
                 <span>{lang === 'bn' ? 'নোটিফিকেশন সেটিংস' : 'Notification Settings'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectFromMore('support')}
+                style={activeSection === 'support' ? activeTabStyle : undefined}
+                className={`w-full min-h-[50px] px-3 py-1.5 rounded-xl flex items-center gap-3 text-left text-sm font-medium cursor-pointer ${
+                  activeSection === 'support'
+                    ? 'font-semibold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className="relative w-8 h-8 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                  <Headphones className="w-4 h-4" />
+                  {unreadSupportCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center">
+                      {unreadSupportCount > 9 ? '9+' : unreadSupportCount}
+                    </span>
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-slate-900">
+                    {lang === 'bn' ? 'হেল্প ও সাপোর্ট' : 'Help & Support'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {unreadSupportCount > 0
+                      ? lang === 'bn'
+                        ? `${unreadSupportCount}টি নতুন সাপোর্ট উত্তর`
+                        : `${unreadSupportCount} unread reply`
+                      : lang === 'bn'
+                        ? 'Vexiso ফাউন্ডার ও সরাসরি চ্যাট'
+                        : 'Founder contact & direct chat'}
+                  </p>
+                </div>
+                {unreadSupportCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#EF4444] text-white text-[11px] font-mono tabular-nums font-bold shrink-0">
+                    {unreadSupportCount > 9 ? '9+' : unreadSupportCount}
+                  </span>
+                )}
               </button>
             </div>
 

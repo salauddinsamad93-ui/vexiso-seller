@@ -591,15 +591,14 @@ export function AnalyticsReportModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-5"
-        onClick={onClose}
+        className="fixed inset-0 z-50 flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label={lang === 'bn' ? meta.bn : meta.en}
       >
-        <div
-          className="w-full sm:max-w-5xl max-h-[92vh] bg-slate-50 rounded-t-2xl sm:rounded-2xl border border-slate-200 overflow-hidden flex flex-col shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Modal Header with Universal Top-Left Back Arrow */}
-          <div className="px-4 sm:px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        {/* Pinned Non-Shrinking Modal Header */}
+        <div className="shrink-0 bg-white border-b border-slate-200 px-4 pb-3 pt-[max(0.85rem,env(safe-area-inset-top))]">
+          <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -629,23 +628,27 @@ export function AnalyticsReportModal({
 
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Close report"
-              className="hidden sm:flex min-w-[36px] min-h-[36px] items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer shrink-0"
+              onClick={() => {
+                if (!stepBack()) onClose();
+              }}
+              aria-label={lang === 'bn' ? 'রিপোর্ট বন্ধ করুন' : 'Close report'}
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
 
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-12">
+          <div className="max-w-5xl mx-auto w-full space-y-4">
             {/* Channel Drill-Down Filter Bar (All | Online | In Shop) for Order KPI Reports */}
             {reportType !== 'inventory' && (
-              <div className="bg-white border border-slate-200 rounded-xl p-2 flex items-center justify-between gap-2 flex-wrap">
-                <span className="px-2 text-xs font-semibold text-slate-600">
-                  {lang === 'bn' ? 'অর্ডার চ্যানেল:' : 'Order Channel:'}
-                </span>
-                <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg flex-1 sm:flex-none sm:min-w-[320px]">
+              <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                <p className="text-xs font-semibold text-slate-600">
+                  {lang === 'bn' ? 'অর্ডার চ্যানেল' : 'Order Channel'}
+                </p>
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 w-full">
                   {(
                     [
                       {
@@ -678,19 +681,21 @@ export function AnalyticsReportModal({
                         key={tab.key}
                         type="button"
                         onClick={() => setChannelFilter(tab.key)}
-                        className={`min-h-[34px] px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                        className={`flex items-center justify-center gap-1 min-w-0 px-1.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                           active
-                            ? 'bg-white text-slate-900 shadow-xs'
+                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {TabIcon && <TabIcon className="w-3.5 h-3.5 shrink-0" />}
-                        <span>{lang === 'bn' ? tab.labelBn : tab.labelEn}</span>
+                        <span className="truncate">
+                          {lang === 'bn' ? tab.labelBn : tab.labelEn}
+                        </span>
                         <span
-                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-full ${
+                          className={`shrink-0 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold font-mono tabular-nums ${
                             active
                               ? 'bg-slate-900 text-white'
-                              : 'bg-slate-200/80 text-slate-700'
+                              : 'bg-slate-200/90 text-slate-700'
                           }`}
                         >
                           {tab.count}

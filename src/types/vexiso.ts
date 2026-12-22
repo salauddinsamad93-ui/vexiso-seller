@@ -90,6 +90,15 @@ export interface PlatformSettingsRecord {
   nagad_number: string;
   rocket_number: string;
   payment_instructions?: string;
+  platform_name?: string;
+  platform_logo_url?: string | null;
+  platform_brand_color?: string | null;
+  support_whatsapp?: string | null;
+  support_phone?: string | null;
+  support_messenger?: string | null;
+  support_facebook?: string | null;
+  support_email?: string | null;
+  support_hours?: string | null;
 }
 
 export interface SubscriptionPlanRecord {
@@ -273,6 +282,14 @@ export interface StoreRecord {
   payment_config?: Partial<PaymentConfig> | null;
   store_policies?: Partial<StorePoliciesConfig> | null;
   promo_codes?: StorePromoCodeEntry[] | null;
+  owner_avatar_url?: string | null;
+  owner_name?: string | null;
+  owner_email?: string | null;
+  owner_phone?: string | null;
+  owner_alt_phone?: string | null;
+  owner_division?: string | null;
+  owner_district?: string | null;
+  owner_address?: string | null;
   created_at?: string;
 }
 
@@ -487,6 +504,18 @@ export interface StoreMessageRecord {
   has_sender_type_col?: boolean;
 }
 
+export interface PlatformSupportMessageRecord {
+  id: string;
+  store_id: string;
+  store_name?: string | null;
+  sender_role: 'seller' | 'admin';
+  sender_name?: string | null;
+  message: string;
+  attachment_url?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
 export interface StoreCustomerAddress {
   label?: string;
   name?: string;
@@ -646,7 +675,9 @@ export type AdminSection =
   | 'coupons'
   | 'customers'
   | 'blocklist'
-  | 'marketing';
+  | 'marketing'
+  | 'account'
+  | 'support';
 
 export type KpiReportType =
   | 'todays_orders'

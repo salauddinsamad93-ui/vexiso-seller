@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AlertCircle, BellRing, RefreshCw, Store, X } from 'lucide-react';
+import { AlertCircle, BellRing, RefreshCw, X } from 'lucide-react';
+import { AccountProfileView } from './components/AccountProfileView';
 import { AppShell } from './components/AppShell';
 import { AuthScreen } from './components/AuthScreen';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DashboardView } from './components/DashboardView';
 import { DesignView } from './components/DesignView';
+import { HelpSupportView } from './components/HelpSupportView';
 import { LandingPagesView } from './components/LandingPagesView';
 import {
   BlockListView,
@@ -23,6 +25,16 @@ import { ReviewsView } from './components/ReviewsView';
 import { SubscriptionModal } from './components/SubscriptionModal';
 import { VexisoTermsModal } from './components/VexisoTermsModal';
 import { useBackLayer, useBackNav } from './lib/backNavigation';
+import {
+  applyDynamicFavicon,
+  cacheLastStoreColor,
+  cachePlatformBranding,
+  getCachedLastStoreColor,
+  getCachedPlatformBranding,
+  PlatformBrandingCache,
+  resolveLoadingAccentColor,
+} from './lib/branding';
+import { getContrastTextColor, hexToRgba } from './lib/colorUtils';
 import {
   clearStoreDemoData,
   hasAnyDemoRecords,
@@ -47,6 +59,7 @@ import {
   deleteStoreProduct,
   fetchSellerStore,
   fetchPlatformSettings,
+  fetchPlatformSupportMessages,
   fetchStoreLandingPages,
   fetchStoreMessages,
   fetchStoreNotifications,
@@ -64,6 +77,7 @@ import {
   markNotificationRead,
   normalizeLandingPageRow,
   normalizeOrderRow,
+  normalizePlatformSupportMessageRow,
   normalizeReturnRequestRow,
   normalizeReviewRow,
   normalizeStoreMessageRow,
@@ -83,6 +97,7 @@ import {
   OrderRecord,
   parseCustomCategoriesField,
   PlatformSettingsRecord,
+  PlatformSupportMessageRecord,
   ProductRecord,
   ReturnRequestRecord,
   ReviewRecord,
@@ -122,12 +137,21 @@ export default function App() {
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [messages, setMessages] = useState<StoreMessageRecord[]>([]);
   const [messagesTableMissing, setMessagesTableMissing] = useState(false);
+  const [supportMessages, setSupportMessages] = useState<PlatformSupportMessageRecord[]>([]);
+  const [supportTableMissing, setSupportTableMissing] = useState(false);
   const [returnRequests, setReturnRequests] = useState<ReturnRequestRecord[]>([]);
   const [returnRequestsTableMissing, setReturnRequestsTableMissing] = useState(false);
   const [landingPages, setLandingPages] = useState<LandingPageRecord[]>([]);
   const [landingPagesTableMissing, setLandingPagesTableMissing] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettingsRecord | null>(null);
+  const [platformBranding, setPlatformBranding] = useState<PlatformBrandingCache | null>(() =>
+    getCachedPlatformBranding()
+  );
+  const [cachedStoreColor, setCachedStoreColor] = useState<string | null>(() =>
+    getCachedLastStoreColor()
+  );
+  const [loadingLogoFailed, setLoadingLogoFailed] = useState(false);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanRecord[]>([]);
   const [subscriptionRequests, setSubscriptionRequests] = useState<SubscriptionRequestRecord[]>([]);
   const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
@@ -147,6 +171,7 @@ export default function App() {
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const knownReviewIdsRef = useRef<Set<string>>(new Set());
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
+  const knownSupportMsgIdsRef = useRef<Set<string>>(new Set());
   const knownReturnIdsRef = useRef<Set<string>>(new Set());
   const autoConfirmInFlightRef = useRef<Set<string>>(new Set());
   const emittedAlertIdsRef = useRef<Set<string>>(new Set());
@@ -167,12 +192,38 @@ export default function App() {
     notifPrefsRef.current = notifPrefs;
   }, [notifPrefs]);
 
-  // Load saved notification preferences for the active store
+  // Load saved notification preferences & cache active store color whenever store changes
   useEffect(() => {
     if (store?.id) {
       setNotifPrefs(loadNotificationPrefs(store.id));
     }
-  }, [store?.id]);
+    if (store?.primary_color) {
+      const saved = cacheLastStoreColor(store.primary_color);
+      if (saved) setCachedStoreColor(saved);
+    }
+  }, [store?.id, store?.primary_color]);
+
+  // Apply cached favicon immediately and fetch Vexiso platform branding on mount
+  useEffect(() => {
+    if (platformBranding?.platform_logo_url) {
+      applyDynamicFavicon(platformBranding.platform_logo_url);
+    }
+    let mounted = true;
+    fetchPlatformSettings()
+      .then((settings) => {
+        if (!mounted || !settings) return;
+        setPlatformSettings(settings);
+        setPlatformBranding(cachePlatformBranding(settings));
+        setLoadingLogoFailed(false);
+        applyDynamicFavicon(settings.platform_logo_url);
+      })
+      .catch(() => {
+        // Ignore transient network errors; cached branding stays active
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleToggleLang = () => {
     setLang((prev) => {
@@ -519,6 +570,8 @@ export default function App() {
         setReviews([]);
         setMessages([]);
         setMessagesTableMissing(false);
+        setSupportMessages([]);
+        setSupportTableMissing(false);
         setReturnRequests([]);
         setReturnRequestsTableMissing(false);
         setLandingPages([]);
@@ -527,6 +580,7 @@ export default function App() {
         knownOrderIdsRef.current.clear();
         knownReviewIdsRef.current.clear();
         knownMessageIdsRef.current.clear();
+        knownSupportMsgIdsRef.current.clear();
         knownReturnIdsRef.current.clear();
       }
     });
@@ -575,6 +629,7 @@ export default function App() {
         platformRes,
         plansRes,
         subReqsRes,
+        supportRes,
       ] = await Promise.allSettled([
         fetchStoreProducts(storeId),
         fetchStoreOrders(storeId),
@@ -586,6 +641,7 @@ export default function App() {
         fetchPlatformSettings(),
         fetchSubscriptionPlans(),
         fetchStoreSubscriptionRequests(storeId),
+        fetchPlatformSupportMessages(storeId),
       ]);
 
       if (prodsRes.status === 'fulfilled') setProducts(prodsRes.value);
@@ -614,9 +670,19 @@ export default function App() {
         setLandingPagesTableMissing(landingRes.value.tableMissing);
       }
       if (notifRes.status === 'fulfilled') setNotifications(notifRes.value);
-      if (platformRes.status === 'fulfilled') setPlatformSettings(platformRes.value);
+      if (platformRes.status === 'fulfilled' && platformRes.value) {
+        setPlatformSettings(platformRes.value);
+        setPlatformBranding(cachePlatformBranding(platformRes.value));
+        setLoadingLogoFailed(false);
+        applyDynamicFavicon(platformRes.value.platform_logo_url);
+      }
       if (plansRes.status === 'fulfilled') setSubscriptionPlans(plansRes.value);
       if (subReqsRes.status === 'fulfilled') setSubscriptionRequests(subReqsRes.value);
+      if (supportRes.status === 'fulfilled') {
+        setSupportMessages(supportRes.value.messages);
+        setSupportTableMissing(supportRes.value.tableMissing);
+        knownSupportMsgIdsRef.current = new Set(supportRes.value.messages.map((m) => m.id));
+      }
     } finally {
       setDataLoading(false);
     }
@@ -1040,17 +1106,80 @@ export default function App() {
           setNotifications((prev) => prev.filter((n) => n.id !== deletedId));
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'platform_support_messages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const incoming = normalizePlatformSupportMessageRow(
+            payload.new as Record<string, unknown>
+          );
+          const isNew = !knownSupportMsgIdsRef.current.has(incoming.id);
+          knownSupportMsgIdsRef.current.add(incoming.id);
+          setSupportTableMissing(false);
+          setSupportMessages((prev) =>
+            prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+          );
+
+          if (isNew && incoming.sender_role === 'admin') {
+            emitLiveAlert(
+              'new_messages',
+              lang === 'bn' ? 'Vexiso সাপোর্ট থেকে উত্তর এসেছে' : 'Reply from Vexiso Support',
+              incoming.message.slice(0, 80),
+              { force: true, id: `sup-in-${incoming.id}`, skipAddToList: true }
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'platform_support_messages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const updated = normalizePlatformSupportMessageRow(
+            payload.new as Record<string, unknown>
+          );
+          setSupportMessages((prev) =>
+            prev.map((m) => (m.id === updated.id ? updated : m))
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'platform_support_messages',
+          filter: `store_id=eq.${storeId}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          knownSupportMsgIdsRef.current.delete(deletedId);
+          setSupportMessages((prev) => prev.filter((m) => m.id !== deletedId));
+        }
+      )
       .subscribe();
 
     // Gentle polling fallback (25s) so live alerts & bidirectional sync work even if WebSockets are blocked
     const pollInterval = window.setInterval(async () => {
       try {
-        const [ordersRes, reviewsRes, messagesRes, returnsRes] = await Promise.allSettled([
-          fetchStoreOrders(storeId),
-          fetchStoreReviews(storeId),
-          fetchStoreMessages(storeId),
-          fetchStoreReturnRequests(storeId),
-        ]);
+        const [ordersRes, reviewsRes, messagesRes, returnsRes, supportRes] =
+          await Promise.allSettled([
+            fetchStoreOrders(storeId),
+            fetchStoreReviews(storeId),
+            fetchStoreMessages(storeId),
+            fetchStoreReturnRequests(storeId),
+            fetchPlatformSupportMessages(storeId),
+          ]);
 
         if (ordersRes.status === 'fulfilled') {
           const latestOrders = ordersRes.value;
@@ -1123,6 +1252,25 @@ export default function App() {
             );
           }
           setReturnRequests(latestReturns);
+        }
+
+        if (supportRes.status === 'fulfilled') {
+          const { messages: latestSupport, tableMissing } = supportRes.value;
+          setSupportTableMissing(tableMissing);
+          const brandNewReplies = latestSupport.filter(
+            (m) => !knownSupportMsgIdsRef.current.has(m.id) && m.sender_role === 'admin'
+          );
+          latestSupport.forEach((m) => knownSupportMsgIdsRef.current.add(m.id));
+          if (brandNewReplies.length > 0) {
+            const newest = brandNewReplies[0];
+            emitLiveAlert(
+              'new_messages',
+              lang === 'bn' ? 'Vexiso সাপোর্ট থেকে উত্তর এসেছে' : 'Reply from Vexiso Support',
+              newest.message.slice(0, 80),
+              { force: true, id: `sup-poll-${newest.id}`, skipAddToList: true }
+            );
+          }
+          setSupportMessages(latestSupport);
         }
       } catch {
         // Silent fallback
@@ -1433,19 +1581,73 @@ export default function App() {
     </div>
   ) : null;
 
-  // Initial auth loading screen
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center">
-            <Store className="w-5 h-5" />
+  const loadingAccentColor = resolveLoadingAccentColor(
+    cachedStoreColor,
+    platformSettings?.platform_brand_color ?? platformBranding?.platform_brand_color
+  );
+  const loadingLogoUrl =
+    platformSettings?.platform_logo_url ?? platformBranding?.platform_logo_url ?? null;
+  const loadingPlatformName =
+    platformSettings?.platform_name ?? platformBranding?.platform_name ?? 'Vexiso';
+
+  const renderWorkspaceLoader = (message: string) => (
+    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div
+          className="relative w-20 h-20 rounded-3xl bg-white flex items-center justify-center border transition-colors"
+          style={{
+            borderColor: hexToRgba(loadingAccentColor, 0.28),
+            boxShadow: `0 0 0 6px ${hexToRgba(loadingAccentColor, 0.08)}, 0 10px 26px -8px ${hexToRgba(loadingAccentColor, 0.2)}`,
+          }}
+        >
+          <span
+            className="absolute inset-0 rounded-3xl border-2 animate-pulse pointer-events-none"
+            style={{ borderColor: hexToRgba(loadingAccentColor, 0.32) }}
+            aria-hidden="true"
+          />
+          {loadingLogoUrl && !loadingLogoFailed ? (
+            <img
+              src={loadingLogoUrl}
+              alt={loadingPlatformName}
+              referrerPolicy="no-referrer"
+              onError={() => setLoadingLogoFailed(true)}
+              className="w-14 h-14 rounded-2xl object-contain"
+            />
+          ) : (
+            <div
+              className="w-14 h-14 rounded-2xl flex items-center justify-center font-display text-2xl font-extrabold tracking-tight"
+              style={{
+                backgroundColor: loadingAccentColor,
+                color: getContrastTextColor(loadingAccentColor),
+              }}
+              aria-label={loadingPlatformName}
+            >
+              V
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-sm font-medium text-slate-600">{message}</p>
+          <div
+            className="w-28 h-1 rounded-full overflow-hidden"
+            style={{ backgroundColor: hexToRgba(loadingAccentColor, 0.16) }}
+            aria-hidden="true"
+          >
+            <div
+              className="h-full w-1/2 rounded-full animate-pulse"
+              style={{ backgroundColor: loadingAccentColor }}
+            />
           </div>
-          <p className="text-sm font-medium text-slate-500">
-            {lang === 'bn' ? 'Vexiso লোড হচ্ছে...' : 'Loading Vexiso...'}
-          </p>
         </div>
       </div>
+    </div>
+  );
+
+  // Initial auth loading screen
+  if (!authReady) {
+    return renderWorkspaceLoader(
+      lang === 'bn' ? `${loadingPlatformName} লোড হচ্ছে...` : `Loading ${loadingPlatformName}...`
     );
   }
 
@@ -1456,17 +1658,8 @@ export default function App() {
 
   // Fetching seller's store row
   if (storeLoading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center">
-            <Store className="w-5 h-5" />
-          </div>
-          <p className="text-sm font-medium text-slate-500">
-            {lang === 'bn' ? 'আপনার দোকানের তথ্য লোড হচ্ছে...' : 'Loading your store workspace...'}
-          </p>
-        </div>
-      </div>
+    return renderWorkspaceLoader(
+      lang === 'bn' ? 'আপনার দোকানের তথ্য লোড হচ্ছে...' : 'Loading your store workspace...'
     );
   }
 
@@ -1488,7 +1681,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => loadStoreForUser(session.user.id)}
-              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer"
+              style={{
+                backgroundColor: loadingAccentColor,
+                color: getContrastTextColor(loadingAccentColor),
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer hover:opacity-95 transition-opacity"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</span>
@@ -1524,6 +1721,9 @@ export default function App() {
   const unreadMessagesCount = messages.filter(
     (m) => m.sender_type === 'customer' && !m.is_read && !m.seller_reply
   ).length;
+  const unreadSupportCount = supportMessages.filter(
+    (m) => m.sender_role === 'admin' && !m.is_read
+  ).length;
   const hasDemoData = hasAnyDemoRecords(store.id, products, orders, reviews);
 
   return (
@@ -1545,6 +1745,7 @@ export default function App() {
         onRequestClearDemoData={() => setClearDemoConfirmOpen(true)}
         pendingOrdersCount={pendingOrdersCount}
         unreadMessagesCount={unreadMessagesCount}
+        unreadSupportCount={unreadSupportCount}
         notifications={notifications}
         bellOpen={bellOpen}
         onToggleBell={handleToggleBell}
@@ -1556,6 +1757,7 @@ export default function App() {
         onClearAllNotifications={handleClearAllNotifications}
         onSelectSection={handleJumpToSection}
         onOpenNotifications={handleOpenNotifications}
+        onOpenSupport={() => handleDrillDownSection('support')}
         onOpenSubscription={() => setSubscriptionModalOpen(true)}
         onOpenPlatformTerms={() => setPlatformTermsOpen(true)}
         onToggleLang={handleToggleLang}
@@ -1793,6 +1995,50 @@ export default function App() {
             store={store}
             lang={lang}
             onStoreUpdated={(updated) => setStore(updated)}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
+          />
+        )}
+
+        {activeSection === 'account' && (
+          <AccountProfileView
+            store={store}
+            lang={lang}
+            session={session}
+            onStoreUpdated={(updated) => setStore(updated)}
+            onSignOut={handleSignOut}
+            onErrorToast={(title, message) =>
+              emitLiveAlert('daily_summary', title, message, {
+                force: true,
+                skipAddToList: true,
+                variant: 'error',
+              })
+            }
+          />
+        )}
+
+        {activeSection === 'support' && (
+          <HelpSupportView
+            store={store}
+            lang={lang}
+            platformSettings={platformSettings}
+            supportMessages={supportMessages}
+            loading={dataLoading}
+            tableMissing={supportTableMissing}
+            onSupportMessagesChange={setSupportMessages}
+            onRefresh={async () => {
+              const { messages: refreshed, tableMissing } = await fetchPlatformSupportMessages(
+                store.id
+              );
+              setSupportMessages(refreshed);
+              setSupportTableMissing(tableMissing);
+              knownSupportMsgIdsRef.current = new Set(refreshed.map((m) => m.id));
+            }}
             onErrorToast={(title, message) =>
               emitLiveAlert('daily_summary', title, message, {
                 force: true,

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
+import { cacheLastStoreColor } from '../lib/branding';
 import {
   getContrastTextColor,
   hexToRgba,
@@ -550,6 +551,7 @@ export function DesignView({ store, lang, onStoreUpdated, onErrorToast }: Design
       } catch {
         // ignore storage restrictions
       }
+      cacheLastStoreColor(updated.primary_color || primaryColor);
 
       setSlugInput(extractStoreSlug(updated.subdomain, updated.name));
       setSlugManuallyEdited(false);

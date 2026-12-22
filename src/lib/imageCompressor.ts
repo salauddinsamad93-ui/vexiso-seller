@@ -15,7 +15,7 @@ export interface CompressedImageResult {
  */
 export async function compressImageToWebP(
   file: File,
-  options?: { maxWidth?: number; maxHeight?: number; targetMaxKB?: number }
+  options?: { maxWidth?: number; maxHeight?: number; targetMaxKB?: number; initialQuality?: number }
 ): Promise<CompressedImageResult> {
   const maxWidth = options?.maxWidth ?? 1000;
   const maxHeight = options?.maxHeight ?? 1000;
@@ -37,7 +37,7 @@ export async function compressImageToWebP(
     throw new Error('Canvas 2D context is not available in this browser.');
   }
 
-  let quality = 0.78;
+  let quality = options?.initialQuality ?? 0.78;
   let blob: Blob | null = null;
 
   // Adaptive loop: step down quality, and if still > targetMaxKB, step down dimensions slightly
@@ -86,10 +86,15 @@ export async function compressImageToWebP(
 export async function uploadOrEncodeWebP(
   compressed: CompressedImageResult,
   storeId: string,
-  folder: 'products' | 'branding'
+  folder: 'products' | 'branding' | 'avatars' | 'support'
 ): Promise<{ url: string; viaStorage: boolean }> {
-  const bucket = folder === 'products' ? 'product-images' : 'store-assets';
-  const filePath = `${storeId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
+  const bucket = folder === 'branding' ? 'store-assets' : 'product-images';
+  const filePath =
+    folder === 'avatars'
+      ? `avatars/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`
+      : folder === 'support'
+        ? `support/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`
+        : `${storeId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
 
   try {
     const { error } = await supabase.storage

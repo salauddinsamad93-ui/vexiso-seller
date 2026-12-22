@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { applyDynamicFavicon, cachePlatformBranding } from './branding';
 import {
   DEFAULT_PAYMENT_CONFIG,
   LandingPageFaq,
@@ -18,6 +19,7 @@ import {
   OrderStatus,
   phonesMatch,
   PlatformSettingsRecord,
+  PlatformSupportMessageRecord,
   ProductExtraDetail,
   ProductRecord,
   PromoCoupon,
@@ -177,6 +179,17 @@ export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
         }
       : null,
     promo_codes: promoCodes ?? row.promo_codes ?? null,
+    owner_avatar_url:
+      typeof row.owner_avatar_url === 'string' && row.owner_avatar_url.trim()
+        ? row.owner_avatar_url.trim()
+        : null,
+    owner_name: typeof row.owner_name === 'string' ? row.owner_name : null,
+    owner_email: typeof row.owner_email === 'string' ? row.owner_email : null,
+    owner_phone: typeof row.owner_phone === 'string' ? row.owner_phone : null,
+    owner_alt_phone: typeof row.owner_alt_phone === 'string' ? row.owner_alt_phone : null,
+    owner_division: typeof row.owner_division === 'string' ? row.owner_division : null,
+    owner_district: typeof row.owner_district === 'string' ? row.owner_district : null,
+    owner_address: typeof row.owner_address === 'string' ? row.owner_address : null,
   };
 }
 
@@ -2941,9 +2954,11 @@ export async function fetchPlatformSettings(): Promise<PlatformSettingsRecord | 
     .eq('id', 'main')
     .maybeSingle();
 
-  let raw: Record<string, unknown> | null = null;
-  if (mainRes.error) {
-    if (isMissingTableError(mainRes.error)) return null;
+  let raw: Record<string, unknown> | null =
+    (mainRes.data as Record<string, unknown> | null) ?? null;
+
+  if (mainRes.error || !raw) {
+    if (mainRes.error && isMissingTableError(mainRes.error)) return null;
     const fallbackRes = await supabase
       .from('platform_settings')
       .select('*')
@@ -2954,13 +2969,27 @@ export async function fetchPlatformSettings(): Promise<PlatformSettingsRecord | 
       return null;
     }
     raw = (fallbackRes.data as Record<string, unknown> | null) ?? null;
-  } else {
-    raw = (mainRes.data as Record<string, unknown> | null) ?? null;
   }
 
   if (!raw) return null;
 
-  return {
+  const rawLogo = raw.platform_logo_url ?? raw.logo_url ?? raw.app_logo_url;
+  const rawBrandColor = raw.platform_brand_color ?? raw.brand_color ?? raw.primary_color;
+  const platformName =
+    String(raw.platform_name ?? raw.app_name ?? raw.brand_name ?? 'Vexiso').trim() || 'Vexiso';
+  const platformLogoUrl =
+    typeof rawLogo === 'string' && rawLogo.trim() ? rawLogo.trim() : null;
+  const platformBrandColor =
+    typeof rawBrandColor === 'string' && rawBrandColor.trim() ? rawBrandColor.trim() : null;
+
+  const pickTrimmed = (...vals: unknown[]): string | null => {
+    for (const v of vals) {
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return null;
+  };
+
+  const parsed: PlatformSettingsRecord = {
     id: String(raw.id || 'main'),
     seller_notice: String(
       raw.seller_notice ?? raw.notice ?? raw.announcement ?? ''
@@ -2977,7 +3006,48 @@ export async function fetchPlatformSettings(): Promise<PlatformSettingsRecord | 
     payment_instructions: String(
       raw.payment_instructions ?? raw.instructions ?? ''
     ).trim(),
+    platform_name: platformName,
+    platform_logo_url: platformLogoUrl,
+    platform_brand_color: platformBrandColor,
+    support_whatsapp: pickTrimmed(
+      raw.support_whatsapp,
+      raw.whatsapp_number,
+      raw.whatsapp,
+      raw.founder_whatsapp
+    ),
+    support_phone: pickTrimmed(
+      raw.support_phone,
+      raw.call_support,
+      raw.phone,
+      raw.founder_phone
+    ),
+    support_messenger: pickTrimmed(
+      raw.support_messenger,
+      raw.messenger_url,
+      raw.messenger
+    ),
+    support_facebook: pickTrimmed(
+      raw.support_facebook,
+      raw.facebook_url,
+      raw.facebook_page,
+      raw.facebook
+    ),
+    support_email: pickTrimmed(
+      raw.support_email,
+      raw.email,
+      raw.founder_email
+    ),
+    support_hours: pickTrimmed(
+      raw.support_hours,
+      raw.working_hours,
+      raw.hours
+    ),
   };
+
+  cachePlatformBranding(parsed);
+  applyDynamicFavicon(parsed.platform_logo_url);
+
+  return parsed;
 }
 
 export async function fetchSubscriptionPlans(): Promise<SubscriptionPlanRecord[]> {
@@ -3434,6 +3504,141 @@ export async function runDailyStorageAndDbCleanup(storeId: string): Promise<void
     // Non-blocking daily cleanup
   }
 }
+
+// ============================================================================
+// PLATFORM FOUNDER SUPPORT CHAT (`platform_support_messages`)
+// ============================================================================
+
+export function normalizePlatformSupportMessageRow(
+  raw: Record<string, unknown>
+): PlatformSupportMessageRecord {
+  const roleRaw = String(raw.sender_role ?? raw.sender_type ?? 'seller')
+    .trim()
+    .toLowerCase();
+  const sender_role: 'seller' | 'admin' =
+    roleRaw === 'admin' || roleRaw === 'founder' || roleRaw === 'support' || roleRaw === 'staff'
+      ? 'admin'
+      : 'seller';
+
+  const attachmentRaw = raw.attachment_url ?? raw.image_url ?? raw.screenshot_url ?? null;
+  const attachment_url =
+    typeof attachmentRaw === 'string' && attachmentRaw.trim() ? attachmentRaw.trim() : null;
+
+  return {
+    id: String(raw.id || ''),
+    store_id: String(raw.store_id || ''),
+    store_name: typeof raw.store_name === 'string' ? raw.store_name : null,
+    sender_role,
+    sender_name: typeof raw.sender_name === 'string' ? raw.sender_name : null,
+    message: String(raw.message ?? raw.body ?? raw.content ?? ''),
+    attachment_url,
+    is_read: Boolean(raw.is_read ?? raw.read ?? false),
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchPlatformSupportMessages(
+  storeId: string
+): Promise<{ messages: PlatformSupportMessageRecord[]; tableMissing: boolean }> {
+  const { data, error } = await supabase
+    .from('platform_support_messages')
+    .select('*')
+    .eq('store_id', storeId)
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { messages: [], tableMissing: true };
+    }
+    throw error;
+  }
+
+  return {
+    messages: ((data as Record<string, unknown>[]) ?? []).map(normalizePlatformSupportMessageRow),
+    tableMissing: false,
+  };
+}
+
+export async function sendPlatformSupportMessage(input: {
+  store_id: string;
+  store_name?: string | null;
+  sender_name?: string | null;
+  message: string;
+  attachment_url?: string | null;
+}): Promise<PlatformSupportMessageRecord> {
+  let payload: Record<string, unknown> = {
+    store_id: input.store_id,
+    store_name: input.store_name || null,
+    sender_role: 'seller',
+    sender_name: input.sender_name || null,
+    message: input.message,
+    attachment_url: input.attachment_url || null,
+    is_read: false,
+  };
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const { data, error } = await supabase
+      .from('platform_support_messages')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error) {
+      return normalizePlatformSupportMessageRow(data as Record<string, unknown>);
+    }
+
+    const missing = extractMissingColumn(error);
+    if (missing && missing in payload) {
+      const next = { ...payload };
+      delete next[missing];
+      payload = next;
+      continue;
+    }
+
+    throw error;
+  }
+
+  throw new Error('Could not send support message.');
+}
+
+export async function markPlatformSupportMessagesRead(
+  storeId: string,
+  ids: string[]
+): Promise<void> {
+  const cleanIds = ids.filter(Boolean);
+  if (cleanIds.length === 0) return;
+
+  const { error } = await supabase
+    .from('platform_support_messages')
+    .update({ is_read: true })
+    .eq('store_id', storeId)
+    .eq('sender_role', 'admin')
+    .in('id', cleanIds);
+
+  if (error && !isMissingTableError(error)) {
+    throw error;
+  }
+}
+
+export async function deletePlatformSupportMessage(
+  storeId: string,
+  msg: Pick<PlatformSupportMessageRecord, 'id' | 'attachment_url'>
+): Promise<void> {
+  const { error } = await supabase
+    .from('platform_support_messages')
+    .delete()
+    .eq('id', msg.id)
+    .eq('store_id', storeId);
+
+  if (error) {
+    throw error;
+  }
+
+  if (msg.attachment_url) {
+    await deleteStorageFilesByUrls([msg.attachment_url]);
+  }
+}
+
 
 
 
