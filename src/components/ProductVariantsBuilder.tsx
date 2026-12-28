@@ -193,7 +193,7 @@ function LinkedPhotoPicker({
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+        <label className="text-[11px] font-medium text-slate-500 flex items-center gap-1 dark:text-slate-400">
           <ImageIcon className="w-3 h-3 text-slate-400 shrink-0" />
           <span>{lang === 'bn' ? 'ছবি (ঐচ্ছিক)' : 'Photo (Optional)'}</span>
         </label>
@@ -202,7 +202,7 @@ function LinkedPhotoPicker({
             <button
               type="button"
               onClick={onOpenSheet}
-              className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
+              className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 cursor-pointer dark:text-teal-400"
             >
               {lang === 'bn' ? 'ছবি বাছাই' : 'Pick Photo'}
             </button>
@@ -243,10 +243,10 @@ function LinkedPhotoPicker({
                       ? `ছবি ${idx + 1} বাছাই করুন`
                       : `Select photo ${idx + 1}`
                 }
-                className={`relative ${thumbSize} rounded-lg border overflow-hidden shrink-0 bg-slate-100 transition-all cursor-pointer ${
+                className={`relative ${thumbSize}rounded-lg border overflow-hidden shrink-0 bg-slate-100 transition-all cursor-pointer dark:bg-slate-800${
                   isSelected
                     ? 'border-teal-600 ring-2 ring-teal-600/30'
-                    : 'border-slate-200 hover:border-slate-400 opacity-85 hover:opacity-100'
+                    : 'border-slate-200 hover:border-slate-400 opacity-85 hover:opacity-100 dark:border-slate-700'
                 }`}
               >
                 <ResilientProductImage
@@ -570,7 +570,7 @@ export function ProductVariantsBuilder({
   const anyExpanded = expandedL1.size > 0 || expandedL2.size > 0 || expandedL3.size > 0;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden dark:border-slate-700 dark:bg-slate-900">
       {/* Main Variants Section Header (Collapsible Accordion + Expand All / Collapse All) */}
       <div className="px-3 py-2.5 bg-slate-50/90 flex items-center justify-between gap-2 flex-wrap">
         <button
@@ -580,18 +580,18 @@ export function ProductVariantsBuilder({
           className="flex items-center gap-1.5 min-w-0 text-left hover:text-teal-800 cursor-pointer"
         >
           {sectionExpanded ? (
-            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0 dark:text-slate-400" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0 dark:text-slate-400" />
           )}
-          <Layers className="w-4 h-4 text-teal-700 shrink-0" />
-          <span className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+          <Layers className="w-4 h-4 text-teal-700 shrink-0 dark:text-teal-400" />
+          <span className="text-xs sm:text-sm font-semibold text-slate-900 truncate dark:text-slate-100">
             {lang === 'bn'
               ? 'প্রোডাক্ট ভেরিয়েন্ট ও সাব-ভেরিয়েন্ট'
               : 'Product Variants & Sub-Variants'}
           </span>
           {value.options.length > 0 && (
-            <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0">
+            <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0 dark:text-slate-400">
               · {value.options.length}
             </span>
           )}
@@ -603,7 +603,7 @@ export function ProductVariantsBuilder({
               <button
                 type="button"
                 onClick={expandAll}
-                className="min-h-[30px] px-2 py-1 rounded-md text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[30px] px-2 py-1 rounded-md text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-700 dark:border-slate-700"
               >
                 {lang === 'bn' ? 'সব খুলুন' : 'Expand All'}
               </button>
@@ -611,7 +611,7 @@ export function ProductVariantsBuilder({
                 type="button"
                 onClick={collapseAll}
                 disabled={!anyExpanded}
-                className="min-h-[30px] px-2 py-1 rounded-md text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-45 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[30px] px-2 py-1 rounded-md text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-45 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-700 dark:border-slate-700"
               >
                 {lang === 'bn' ? 'সব বন্ধ করুন' : 'Collapse All'}
               </button>
@@ -629,12 +629,12 @@ export function ProductVariantsBuilder({
       </div>
 
       {sectionExpanded && (
-        <div className="p-3 space-y-3 border-t border-slate-200">
+        <div className="p-3 space-y-3 border-t border-slate-200 dark:border-slate-700">
           {/* Level 1 Group Name Input */}
           <div className="space-y-1">
             <label
               htmlFor="prod-v1-group"
-              className="block text-[11px] font-medium text-slate-500"
+              className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
             >
               {lang === 'bn'
                 ? 'মূল ভেরিয়েন্ট গ্রুপের নাম (যেমন: কালার, সাইজ, ফ্লেভার)'
@@ -648,13 +648,13 @@ export function ProductVariantsBuilder({
               placeholder={
                 lang === 'bn' ? 'যেমন: কালার অথবা ফ্লেভার' : 'e.g., Color, Size, Flavor'
               }
-              className="w-full min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+              className="w-full min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
             />
           </div>
 
           {value.options.length === 0 ? (
-            <div className="p-3.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 text-center">
-              <p className="text-xs text-slate-500">
+            <div className="p-3.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 text-center dark:border-slate-700 dark:bg-slate-800/40">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'এখনো কোনো ভেরিয়েন্ট যোগ করা হয়নি। কালার, সাইজ বা ফ্লেভার অনুযায়ী আলাদা দাম, স্টক ও ছবি দিতে "ভেরিয়েন্ট যোগ" বাটনে চাপুন।'
                   : 'No variants added yet. Click "Add Option" to set custom photos, prices, stock, or nested sub-variants.'}
@@ -672,7 +672,7 @@ export function ProductVariantsBuilder({
                 return (
                   <div
                     key={opt.id}
-                    className="rounded-xl border border-slate-200 border-l-4 border-l-teal-500 bg-white overflow-hidden"
+                    className="rounded-xl border border-slate-200 border-l-4 border-l-teal-500 bg-white overflow-hidden dark:border-slate-700 dark:bg-slate-900"
                   >
                     {/* Level 1 Clickable Compact Header Bar */}
                     <div className="bg-teal-50/70 hover:bg-teal-50 px-2.5 py-2 flex items-center justify-between gap-2 transition-colors">
@@ -683,13 +683,13 @@ export function ProductVariantsBuilder({
                         className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
                       >
                         {isL1Open ? (
-                          <ChevronDown className="w-4 h-4 text-teal-700 shrink-0" />
+                          <ChevronDown className="w-4 h-4 text-teal-700 shrink-0 dark:text-teal-400" />
                         ) : (
-                          <ChevronRight className="w-4 h-4 text-teal-700 shrink-0" />
+                          <ChevronRight className="w-4 h-4 text-teal-700 shrink-0 dark:text-teal-400" />
                         )}
 
                         {opt.image && (
-                          <span className="w-6 h-6 rounded border border-teal-200 overflow-hidden shrink-0 bg-white">
+                          <span className="w-6 h-6 rounded border border-teal-200 overflow-hidden shrink-0 bg-white dark:border-teal-800/70 dark:bg-slate-900">
                             <ResilientProductImage
                               src={opt.image}
                               alt={l1Title}
@@ -702,22 +702,22 @@ export function ProductVariantsBuilder({
                           L1
                         </span>
 
-                        <span className="text-xs text-slate-800 truncate">
-                          <span className="font-semibold text-slate-900">{l1Title}</span>
+                        <span className="text-xs text-slate-800 truncate dark:text-slate-200">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">{l1Title}</span>
                           {opt.price.trim() && (
-                            <span className="font-mono tabular-nums text-slate-600">
+                            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
                               {' '}
                               · ৳{opt.price.trim()}
                             </span>
                           )}
                           {opt.stock.trim() && (
-                            <span className="font-mono tabular-nums text-slate-600">
+                            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
                               {' '}
                               · {lang === 'bn' ? 'স্টক' : 'Stock'}: {opt.stock.trim()}
                             </span>
                           )}
                           {subCount > 0 && (
-                            <span className="text-teal-800 font-medium">
+                            <span className="text-teal-800 font-medium dark:text-teal-300">
                               {' '}
                               ·{' '}
                               {lang === 'bn'
@@ -743,10 +743,10 @@ export function ProductVariantsBuilder({
 
                     {/* Level 1 Expanded Body */}
                     {isL1Open && (
-                      <div className="p-3 space-y-3 border-t border-teal-100 bg-white">
+                      <div className="p-3 space-y-3 border-t border-teal-100 bg-white dark:bg-slate-900">
                         {/* Option Name */}
                         <div className="space-y-1">
-                          <label className="block text-[11px] font-medium text-slate-500">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             {lang === 'bn' ? 'অপশনের নাম' : 'Option Name'}
                           </label>
                           <input
@@ -756,14 +756,14 @@ export function ProductVariantsBuilder({
                               updateLevel1(opt.id, (prev) => ({ ...prev, name: e.target.value }))
                             }
                             placeholder={lang === 'bn' ? 'যেমন: নীল / Blue' : 'e.g., Blue'}
-                            className="w-full min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                            className="w-full min-h-[38px] px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                           />
                         </div>
 
                         {/* Price & Stock 2-Column Grid */}
                         <div className="grid grid-cols-2 gap-2.5">
                           <div className="space-y-1">
-                            <label className="block text-[11px] font-medium text-slate-500">
+                            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                               {lang === 'bn' ? 'দাম (৳)' : 'Price (৳)'}
                             </label>
                             <input
@@ -774,11 +774,11 @@ export function ProductVariantsBuilder({
                                 updateLevel1(opt.id, (prev) => ({ ...prev, price: e.target.value }))
                               }
                               placeholder={lang === 'bn' ? 'মূল দাম' : 'Base price'}
-                              className="w-full min-h-[38px] px-2.5 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="block text-[11px] font-medium text-slate-500">
+                            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                               {lang === 'bn' ? 'স্টক' : 'Stock'}
                             </label>
                             <input
@@ -789,7 +789,7 @@ export function ProductVariantsBuilder({
                                 updateLevel1(opt.id, (prev) => ({ ...prev, stock: e.target.value }))
                               }
                               placeholder={lang === 'bn' ? 'মূল স্টক' : 'Base stock'}
-                              className="w-full min-h-[38px] px-2.5 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                             />
                           </div>
                         </div>
@@ -812,7 +812,7 @@ export function ProductVariantsBuilder({
                         />
 
                         {/* Level 2 Sub-Variants Container */}
-                        <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                        <div className="pt-2.5 border-t border-slate-100 space-y-2.5 dark:border-slate-800">
                           {!opt.has_sub_variants ? (
                             <button
                               type="button"
@@ -853,7 +853,7 @@ export function ProductVariantsBuilder({
 
                               {/* Level 2 Group Name Input with Explicit Label */}
                               <div className="space-y-1">
-                                <label className="block text-[11px] font-medium text-slate-500">
+                                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                   {lang === 'bn'
                                     ? 'সাব-ভেরিয়েন্টের নাম (যেমন: সাইজ)'
                                     : 'Sub-Variant Group Name (e.g., Size)'}
@@ -872,7 +872,7 @@ export function ProductVariantsBuilder({
                                       ? 'যেমন: সাইজ, র‍্যাম, ওজন'
                                       : 'e.g., Size, RAM, Pack'
                                   }
-                                  className="w-full min-h-[36px] px-3 py-1 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
+                                  className="w-full min-h-[36px] px-3 py-1 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 dark:bg-slate-900 dark:border-slate-700"
                                 />
                               </div>
 
@@ -890,7 +890,7 @@ export function ProductVariantsBuilder({
                                   return (
                                     <div
                                       key={l2.id}
-                                      className="rounded-lg border border-slate-200 border-l-4 border-l-blue-400 bg-white overflow-hidden"
+                                      className="rounded-lg border border-slate-200 border-l-4 border-l-blue-400 bg-white overflow-hidden dark:border-slate-700 dark:bg-slate-900"
                                     >
                                       {/* Level 2 Clickable Compact Header Bar */}
                                       <div className="bg-blue-50/70 hover:bg-blue-50 px-2.5 py-2 flex items-center justify-between gap-2 transition-colors">
@@ -907,7 +907,7 @@ export function ProductVariantsBuilder({
                                           )}
 
                                           {l2.image && (
-                                            <span className="w-5 h-5 rounded border border-blue-200 overflow-hidden shrink-0 bg-white">
+                                            <span className="w-5 h-5 rounded border border-blue-200 overflow-hidden shrink-0 bg-white dark:bg-slate-900">
                                               <ResilientProductImage
                                                 src={l2.image}
                                                 alt={l2Title}
@@ -920,18 +920,18 @@ export function ProductVariantsBuilder({
                                             L2
                                           </span>
 
-                                          <span className="text-xs text-slate-800 truncate">
-                                            <span className="font-semibold text-slate-900">
+                                          <span className="text-xs text-slate-800 truncate dark:text-slate-200">
+                                            <span className="font-semibold text-slate-900 dark:text-slate-100">
                                               {l2Title}
                                             </span>
                                             {l2.price.trim() && (
-                                              <span className="font-mono tabular-nums text-slate-600">
+                                              <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                                 {' '}
                                                 · ৳{l2.price.trim()}
                                               </span>
                                             )}
                                             {l2.stock.trim() && (
-                                              <span className="font-mono tabular-nums text-slate-600">
+                                              <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                                 {' '}
                                                 · {lang === 'bn' ? 'স্টক' : 'Stock'}:{' '}
                                                 {l2.stock.trim()}
@@ -966,9 +966,9 @@ export function ProductVariantsBuilder({
 
                                       {/* Level 2 Expanded Body */}
                                       {isL2Open && (
-                                        <div className="p-2.5 space-y-2.5 border-t border-blue-100 bg-white">
+                                        <div className="p-2.5 space-y-2.5 border-t border-blue-100 bg-white dark:bg-slate-900">
                                           <div className="space-y-1">
-                                            <label className="block text-[11px] font-medium text-slate-500">
+                                            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                               {lang === 'bn' ? 'অপশনের নাম' : 'Option Name'}
                                             </label>
                                             <input
@@ -985,13 +985,13 @@ export function ProductVariantsBuilder({
                                                   ? `যেমন: M / L / XL`
                                                   : `e.g., M, L, XL`
                                               }
-                                              className="w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
+                                              className="w-full min-h-[36px] px-2.5 py-1 text-xs sm:text-sm bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500 dark:bg-slate-900 dark:border-slate-700"
                                             />
                                           </div>
 
                                           <div className="grid grid-cols-2 gap-2">
                                             <div className="space-y-1">
-                                              <label className="block text-[11px] font-medium text-slate-500">
+                                              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                 {lang === 'bn' ? 'দাম (৳)' : 'Price (৳)'}
                                               </label>
                                               <input
@@ -1005,11 +1005,11 @@ export function ProductVariantsBuilder({
                                                   }))
                                                 }
                                                 placeholder={lang === 'bn' ? 'দাম' : 'Price'}
-                                                className="w-full min-h-[36px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
+                                                className="w-full min-h-[36px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500 dark:bg-slate-900 dark:border-slate-700"
                                               />
                                             </div>
                                             <div className="space-y-1">
-                                              <label className="block text-[11px] font-medium text-slate-500">
+                                              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                 {lang === 'bn' ? 'স্টক' : 'Stock'}
                                               </label>
                                               <input
@@ -1023,7 +1023,7 @@ export function ProductVariantsBuilder({
                                                   }))
                                                 }
                                                 placeholder={lang === 'bn' ? 'স্টক' : 'Stock'}
-                                                className="w-full min-h-[36px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
+                                                className="w-full min-h-[36px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500 dark:bg-slate-900 dark:border-slate-700"
                                               />
                                             </div>
                                           </div>
@@ -1050,7 +1050,7 @@ export function ProductVariantsBuilder({
                                           />
 
                                           {/* Level 3 Sub-Options Container */}
-                                          <div className="pt-2 border-t border-slate-100 space-y-2">
+                                          <div className="pt-2 border-t border-slate-100 space-y-2 dark:border-slate-800">
                                             {l2.sub_options.length === 0 ? (
                                               <button
                                                 type="button"
@@ -1088,7 +1088,7 @@ export function ProductVariantsBuilder({
 
                                                 {/* Level 3 Group Name Input with Explicit Label */}
                                                 <div className="space-y-1">
-                                                  <label className="block text-[11px] font-medium text-slate-500">
+                                                  <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                     {lang === 'bn'
                                                       ? 'সাব-ভেরিয়েন্টের নাম (যেমন: এডিশন, প্যাক)'
                                                       : 'Sub-Variant Group Name (e.g., Edition, Pack)'}
@@ -1107,7 +1107,7 @@ export function ProductVariantsBuilder({
                                                         ? 'যেমন: এডিশন অথবা প্যাক'
                                                         : 'e.g., Edition, Pack'
                                                     }
-                                                    className="w-full min-h-[34px] px-2.5 py-1 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-purple-500"
+                                                    className="w-full min-h-[34px] px-2.5 py-1 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-purple-500 dark:bg-slate-900 dark:border-slate-700"
                                                   />
                                                 </div>
 
@@ -1124,7 +1124,7 @@ export function ProductVariantsBuilder({
                                                     return (
                                                       <div
                                                         key={l3.id}
-                                                        className="rounded-lg border border-slate-200 border-l-4 border-l-purple-400 bg-purple-50/50 overflow-hidden"
+                                                        className="rounded-lg border border-slate-200 border-l-4 border-l-purple-400 bg-purple-50/50 overflow-hidden dark:border-slate-700"
                                                       >
                                                         {/* Level 3 Clickable Compact Header Bar */}
                                                         <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 hover:bg-purple-100/50 transition-colors">
@@ -1143,7 +1143,7 @@ export function ProductVariantsBuilder({
                                                             )}
 
                                                             {l3.image && (
-                                                              <span className="w-5 h-5 rounded border border-purple-200 overflow-hidden shrink-0 bg-white">
+                                                              <span className="w-5 h-5 rounded border border-purple-200 overflow-hidden shrink-0 bg-white dark:bg-slate-900">
                                                                 <ResilientProductImage
                                                                   src={l3.image}
                                                                   alt={l3Title}
@@ -1156,18 +1156,18 @@ export function ProductVariantsBuilder({
                                                               L3
                                                             </span>
 
-                                                            <span className="text-xs text-slate-800 truncate">
-                                                              <span className="font-semibold text-slate-900">
+                                                            <span className="text-xs text-slate-800 truncate dark:text-slate-200">
+                                                              <span className="font-semibold text-slate-900 dark:text-slate-100">
                                                                 {l3Title}
                                                               </span>
                                                               {l3.price.trim() && (
-                                                                <span className="font-mono tabular-nums text-slate-600">
+                                                                <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                                                   {' '}
                                                                   · ৳{l3.price.trim()}
                                                                 </span>
                                                               )}
                                                               {l3.stock.trim() && (
-                                                                <span className="font-mono tabular-nums text-slate-600">
+                                                                <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                                                   {' '}
                                                                   ·{' '}
                                                                   {lang === 'bn'
@@ -1200,7 +1200,7 @@ export function ProductVariantsBuilder({
                                                         {isL3Open && (
                                                           <div className="p-2.5 space-y-2 border-t border-purple-100 bg-white/80">
                                                             <div className="space-y-1">
-                                                              <label className="block text-[11px] font-medium text-slate-500">
+                                                              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                                 {lang === 'bn'
                                                                   ? 'অপশনের নাম'
                                                                   : 'Option Name'}
@@ -1224,13 +1224,13 @@ export function ProductVariantsBuilder({
                                                                     ? `সাব-অপশন #${l3Idx + 1}`
                                                                     : `Sub-Option #${l3Idx + 1}`
                                                                 }
-                                                                className="w-full min-h-[34px] px-2.5 py-1 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-purple-500"
+                                                                className="w-full min-h-[34px] px-2.5 py-1 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-purple-500 dark:bg-slate-900 dark:border-slate-700"
                                                               />
                                                             </div>
 
                                                             <div className="grid grid-cols-2 gap-2">
                                                               <div className="space-y-1">
-                                                                <label className="block text-[11px] font-medium text-slate-500">
+                                                                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                                   {lang === 'bn'
                                                                     ? 'দাম (৳)'
                                                                     : 'Price (৳)'}
@@ -1253,11 +1253,11 @@ export function ProductVariantsBuilder({
                                                                   placeholder={
                                                                     lang === 'bn' ? 'দাম' : 'Price'
                                                                   }
-                                                                  className="w-full min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded focus:outline-none focus:border-purple-500"
+                                                                  className="w-full min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded focus:outline-none focus:border-purple-500 dark:bg-slate-900 dark:border-slate-700"
                                                                 />
                                                               </div>
                                                               <div className="space-y-1">
-                                                                <label className="block text-[11px] font-medium text-slate-500">
+                                                                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                                   {lang === 'bn' ? 'স্টক' : 'Stock'}
                                                                 </label>
                                                                 <input
@@ -1278,7 +1278,7 @@ export function ProductVariantsBuilder({
                                                                   placeholder={
                                                                     lang === 'bn' ? 'স্টক' : 'Stock'
                                                                   }
-                                                                  className="w-full min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded focus:outline-none focus:border-purple-500"
+                                                                  className="w-full min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded focus:outline-none focus:border-purple-500 dark:bg-slate-900 dark:border-slate-700"
                                                                 />
                                                               </div>
                                                             </div>
@@ -1389,14 +1389,14 @@ export function ProductVariantsBuilder({
                 onClick={() => setPhotoPickerTarget(null)}
               >
                 <div
-                  className="w-full sm:max-w-md max-h-[80vh] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+                  className="w-full sm:max-w-md max-h-[80vh] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col dark:bg-slate-900 dark:border-slate-700"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="pt-2.5 pb-1 flex justify-center bg-white sm:hidden shrink-0">
-                    <span className="w-10 h-1 rounded-full bg-slate-200" />
+                  <div className="pt-2.5 pb-1 flex justify-center bg-white sm:hidden shrink-0 dark:bg-slate-900">
+                    <span className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700" />
                   </div>
 
-                  <div className="px-4 py-3 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0">
+                  <div className="px-4 py-3 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0 dark:border-slate-800 dark:bg-slate-900">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <button
                         type="button"
@@ -1404,15 +1404,15 @@ export function ProductVariantsBuilder({
                           if (!goBack()) setPhotoPickerTarget(null);
                         }}
                         aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
-                        className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                        className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
                       >
                         <ArrowLeft className="w-4 h-4" />
                       </button>
                       <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                        <h3 className="text-sm font-bold text-slate-900 truncate dark:text-slate-100">
                           {lang === 'bn' ? 'ভ্যারিয়েন্টের ছবি বাছাই করুন' : 'Choose Variant Photo'}
                         </h3>
-                        <p className="text-[11px] text-slate-500 truncate">
+                        <p className="text-[11px] text-slate-500 truncate dark:text-slate-400">
                           {photoPickerTarget.title}
                         </p>
                       </div>
@@ -1422,15 +1422,15 @@ export function ProductVariantsBuilder({
                       type="button"
                       onClick={() => setPhotoPickerTarget(null)}
                       aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
-                      className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer dark:hover:bg-slate-700 dark:text-slate-400"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <div className="p-4 flex-1 overflow-y-auto bg-white space-y-3 pb-safe">
+                  <div className="p-4 flex-1 overflow-y-auto bg-white space-y-3 pb-safe dark:bg-slate-900">
                     {productImages.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-6">
+                      <p className="text-xs text-slate-500 text-center py-6 dark:text-slate-400">
                         {lang === 'bn'
                           ? 'প্রথমে ওপরে পণ্যের ছবি আপলোড করুন।'
                           : 'Upload product photos above first.'}
@@ -1444,10 +1444,10 @@ export function ProductVariantsBuilder({
                               key={`${idx}-${imgUrl.slice(-14)}`}
                               type="button"
                               onClick={() => applyPickedPhoto(isSelected ? null : imgUrl)}
-                              className={`relative aspect-square rounded-xl border-2 overflow-hidden bg-slate-50 transition-all cursor-pointer ${
+                              className={`relative aspect-square rounded-xl border-2 overflow-hidden bg-slate-50 transition-all cursor-pointer dark:bg-slate-950${
                                 isSelected
                                   ? 'border-teal-600 ring-2 ring-teal-600/25'
-                                  : 'border-slate-200 hover:border-slate-400'
+                                  : 'border-slate-200 hover:border-slate-400 dark:border-slate-700'
                               }`}
                             >
                               <ResilientProductImage
@@ -1467,11 +1467,11 @@ export function ProductVariantsBuilder({
                     )}
 
                     {currentSelected && (
-                      <div className="pt-2 border-t border-slate-100 flex justify-end">
+                      <div className="pt-2 border-t border-slate-100 flex justify-end dark:border-slate-800">
                         <button
                           type="button"
                           onClick={() => applyPickedPhoto(null)}
-                          className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
+                          className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer dark:bg-rose-950/40 dark:border-rose-900/70"
                         >
                           {lang === 'bn' ? 'লিঙ্ক করা ছবি সরান' : 'Remove Linked Photo'}
                         </button>

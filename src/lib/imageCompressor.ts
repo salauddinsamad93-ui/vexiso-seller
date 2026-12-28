@@ -86,7 +86,7 @@ export async function compressImageToWebP(
 export async function uploadOrEncodeWebP(
   compressed: CompressedImageResult,
   storeId: string,
-  folder: 'products' | 'branding' | 'avatars' | 'support'
+  folder: 'products' | 'branding' | 'avatars' | 'support' | 'banners'
 ): Promise<{ url: string; viaStorage: boolean }> {
   const bucket = folder === 'branding' ? 'store-assets' : 'product-images';
   const filePath =
@@ -94,7 +94,9 @@ export async function uploadOrEncodeWebP(
       ? `avatars/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`
       : folder === 'support'
         ? `support/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`
-        : `${storeId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
+        : folder === 'banners'
+          ? `banners/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`
+          : `${storeId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
 
   try {
     const { error } = await supabase.storage

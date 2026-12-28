@@ -23,6 +23,7 @@ import { PaymentsView } from './components/PaymentsView';
 import { ProductsView } from './components/ProductsView';
 import { ReviewsView } from './components/ReviewsView';
 import { SubscriptionModal } from './components/SubscriptionModal';
+import { VexisoAiDrawer } from './components/VexisoAiDrawer';
 import { VexisoTermsModal } from './components/VexisoTermsModal';
 import { useBackLayer, useBackNav } from './lib/backNavigation';
 import {
@@ -70,7 +71,6 @@ import {
   fetchStoreSubscriptionRequests,
   fetchSubscriptionPlans,
   formatSupabaseError,
-  insertAutomatedSellerOrderMessage,
   insertCustomerStoreNotification,
   insertSellerNotificationRecord,
   markAllStoreNotificationsRead,
@@ -85,9 +85,11 @@ import {
   runDailyStorageAndDbCleanup,
   supabase,
 } from './lib/supabase';
+import { useSellerTheme } from './lib/theme';
 import {
   AdminSection,
   DEFAULT_NOTIFICATION_PREFS,
+  isVipStore,
   LandingPageRecord,
   Language,
   LiveToastAlert,
@@ -117,6 +119,7 @@ export default function App() {
     }
   });
 
+  const { themeMode, setThemeMode } = useSellerTheme();
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -155,6 +158,7 @@ export default function App() {
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanRecord[]>([]);
   const [subscriptionRequests, setSubscriptionRequests] = useState<SubscriptionRequestRecord[]>([]);
   const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [clearDemoConfirmOpen, setClearDemoConfirmOpen] = useState(false);
@@ -485,24 +489,12 @@ export default function App() {
         void insertCustomerStoreNotification({
           store_id: storeId,
           customer_phone: custPhone,
-          title: 'অর্ডার কনফার্ম হয়েছে!',
-          message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পূর্ণ হওয়ায় স্বয়ংক্রিয়ভাবে কনফার্ম হয়েছে।`,
-          type: 'order',
-        });
-
-        void insertAutomatedSellerOrderMessage({
-          store_id: storeId,
           customer_name: updatedOrder.customer_name,
-          customer_phone: custPhone,
           order_id: updatedOrder.id,
-          message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পেন্ডিং সময় শেষে স্বয়ংক্রিয়ভাবে কনফার্ম করা হয়েছে। শীঘ্রই ডেলিভারির জন্য পাঠানো হবে।`,
-        }).then((createdMsg) => {
-          if (createdMsg) {
-            knownMessageIdsRef.current.add(createdMsg.id);
-            setMessages((prev) =>
-              prev.some((m) => m.id === createdMsg.id) ? prev : [createdMsg, ...prev]
-            );
-          }
+          title: `অর্ডার কনফার্ম হয়েছে / Order Confirmed (#${orderCode})`,
+          message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পূর্ণ হওয়ায় স্বয়ংক্রিয়ভাবে কনফার্ম হয়েছে। Your order #${orderCode} has been auto-confirmed after 12 hours.`,
+          type: 'order',
+          source: 'auto_order',
         });
 
         const sellerNotifTitle = storeName;
@@ -1589,12 +1581,14 @@ export default function App() {
     platformSettings?.platform_logo_url ?? platformBranding?.platform_logo_url ?? null;
   const loadingPlatformName =
     platformSettings?.platform_name ?? platformBranding?.platform_name ?? 'Vexiso';
+  const aiLogoUrl =
+    platformSettings?.ai_logo_url ?? platformBranding?.ai_logo_url ?? null;
 
   const renderWorkspaceLoader = (message: string) => (
-    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6">
       <div className="flex flex-col items-center gap-4 text-center">
         <div
-          className="relative w-20 h-20 rounded-3xl bg-white flex items-center justify-center border transition-colors"
+          className="relative w-20 h-20 rounded-3xl bg-white dark:bg-slate-900 flex items-center justify-center border transition-colors"
           style={{
             borderColor: hexToRgba(loadingAccentColor, 0.28),
             boxShadow: `0 0 0 6px ${hexToRgba(loadingAccentColor, 0.08)}, 0 10px 26px -8px ${hexToRgba(loadingAccentColor, 0.2)}`,
@@ -1628,7 +1622,7 @@ export default function App() {
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <p className="text-sm font-medium text-slate-600">{message}</p>
+          <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{message}</p>
           <div
             className="w-28 h-1 rounded-full overflow-hidden"
             style={{ backgroundColor: hexToRgba(loadingAccentColor, 0.16) }}
@@ -1666,15 +1660,15 @@ export default function App() {
   // Store lookup error state with retry
   if (storeError) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-          <div className="flex items-start gap-3 text-rose-700">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex items-start gap-3 text-rose-700 dark:text-rose-400">
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <h1 className="font-display font-bold text-base text-slate-900">
+              <h1 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'দোকানের তথ্য লোড করা যায়নি' : 'Could not load store'}
               </h1>
-              <p className="text-sm text-slate-600">{storeError}</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">{storeError}</p>
             </div>
           </div>
           <div className="flex items-center gap-2 pt-2">
@@ -1693,7 +1687,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+              className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
             >
               {lang === 'bn' ? 'লগ আউট' : 'Sign Out'}
             </button>
@@ -1717,6 +1711,7 @@ export default function App() {
     );
   }
 
+  const isVip = isVipStore(store);
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending_12h').length;
   const unreadMessagesCount = messages.filter(
     (m) => m.sender_type === 'customer' && !m.is_read && !m.seller_reply
@@ -1732,6 +1727,9 @@ export default function App() {
       <AppShell
         store={store}
         lang={lang}
+        isVip={isVip}
+        themeMode={themeMode}
+        onChangeThemeMode={setThemeMode}
         activeSection={activeSection}
         canGoBack={canGoBack}
         onGoBack={handleGoBack}
@@ -1758,7 +1756,9 @@ export default function App() {
         onSelectSection={handleJumpToSection}
         onOpenNotifications={handleOpenNotifications}
         onOpenSupport={() => handleDrillDownSection('support')}
-        onOpenSubscription={() => setSubscriptionModalOpen(true)}
+        aiLogoUrl={aiLogoUrl}
+        onOpenAiAssistant={() => setAiDrawerOpen(true)}
+        onOpenSubscription={isVip ? undefined : () => setSubscriptionModalOpen(true)}
         onOpenPlatformTerms={() => setPlatformTermsOpen(true)}
         onToggleLang={handleToggleLang}
         onSignOut={handleSignOut}
@@ -1767,11 +1767,12 @@ export default function App() {
           <DashboardView
             store={store}
             lang={lang}
+            isVip={isVip}
             products={products}
             orders={orders}
             loading={dataLoading}
             platformSettings={platformSettings}
-            onOpenSubscription={() => setSubscriptionModalOpen(true)}
+            onOpenSubscription={isVip ? undefined : () => setSubscriptionModalOpen(true)}
             onNavigate={handleDrillDownSection}
             onDeleteOrder={handleDeleteOrder}
             onDeleteProduct={handleDeleteProduct}
@@ -1908,6 +1909,9 @@ export default function App() {
           <DesignView
             store={store}
             lang={lang}
+            products={products}
+            themeMode={themeMode}
+            onChangeThemeMode={setThemeMode}
             onStoreUpdated={(updated) => setStore(updated)}
             onErrorToast={(title, message) =>
               emitLiveAlert('daily_summary', title, message, {
@@ -2071,17 +2075,27 @@ export default function App() {
         onClose={() => setPlatformTermsOpen(false)}
       />
 
-      <SubscriptionModal
-        open={subscriptionModalOpen}
+      {!isVip && (
+        <SubscriptionModal
+          open={subscriptionModalOpen}
+          store={store}
+          lang={lang}
+          platformSettings={platformSettings}
+          plans={subscriptionPlans}
+          requests={subscriptionRequests}
+          onClose={() => setSubscriptionModalOpen(false)}
+          onRequestSubmitted={(created) => {
+            setSubscriptionRequests((prev) => [created, ...prev]);
+          }}
+        />
+      )}
+
+      <VexisoAiDrawer
+        open={aiDrawerOpen}
         store={store}
         lang={lang}
-        platformSettings={platformSettings}
-        plans={subscriptionPlans}
-        requests={subscriptionRequests}
-        onClose={() => setSubscriptionModalOpen(false)}
-        onRequestSubmitted={(created) => {
-          setSubscriptionRequests((prev) => [created, ...prev]);
-        }}
+        aiLogoUrl={aiLogoUrl}
+        onClose={() => setAiDrawerOpen(false)}
       />
     </>
   );

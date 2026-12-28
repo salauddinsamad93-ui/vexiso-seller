@@ -42,6 +42,7 @@ import {
 import { useBackLayer } from '../lib/backNavigation';
 import {
   AdminSection,
+  isVipStore,
   KpiReportType,
   Language,
   OrderRecord,
@@ -60,6 +61,7 @@ import { getStoreSubscriptionSummary } from './SubscriptionModal';
 interface DashboardViewProps {
   store: StoreRecord;
   lang: Language;
+  isVip?: boolean;
   products: ProductRecord[];
   orders: OrderRecord[];
   loading: boolean;
@@ -129,6 +131,7 @@ function MiniSparkline({
 export function DashboardView({
   store,
   lang,
+  isVip = false,
   products,
   orders,
   loading,
@@ -139,6 +142,7 @@ export function DashboardView({
   onDeleteProduct,
 }: DashboardViewProps) {
   const t = COPY[lang];
+  const vipAccount = Boolean(isVip || isVipStore(store));
   const subSummary = useMemo(() => getStoreSubscriptionSummary(store, lang), [store, lang]);
 
   const [activeReport, setActiveReport] = useState<KpiReportType | null>(null);
@@ -321,10 +325,10 @@ export function DashboardView({
       subNote: `${orders.length} ${lang === 'bn' ? 'মোট' : 'total'}`,
       icon: ShoppingBag,
       cardClass:
-        'border-indigo-200/80 bg-gradient-to-br from-white via-white to-indigo-50/70 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-500/12',
-      iconBg: 'bg-indigo-100 text-indigo-700',
-      accentText: 'text-indigo-700',
-      sparkColor: '#4F46E5',
+        'border-indigo-200/80 dark:border-indigo-900/70 bg-gradient-to-br from-white via-white to-indigo-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-500/12',
+      iconBg: 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300',
+      accentText: 'text-indigo-700 dark:text-indigo-300',
+      sparkColor: '#6366F1',
       sparkValues: metrics.orderSeries,
     },
     {
@@ -333,9 +337,9 @@ export function DashboardView({
       value: String(metrics.pending12hOrders),
       icon: Clock,
       cardClass:
-        'border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/70 hover:border-amber-400 hover:shadow-md hover:shadow-amber-500/12',
-      iconBg: 'bg-amber-100 text-amber-700',
-      accentText: 'text-amber-700',
+        'border-amber-200/80 dark:border-amber-900/70 bg-gradient-to-br from-white via-white to-amber-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/40 hover:border-amber-400 hover:shadow-md hover:shadow-amber-500/12',
+      iconBg: 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300',
+      accentText: 'text-amber-700 dark:text-amber-300',
       sparkColor: '#D97706',
       sparkValues: metrics.pendingSeries,
     },
@@ -345,9 +349,9 @@ export function DashboardView({
       value: `${metrics.deliveredCount} / ${metrics.cancelledReturnedCount}`,
       icon: CheckCircle2,
       cardClass:
-        'border-rose-200/80 bg-gradient-to-br from-white via-white to-rose-50/70 hover:border-rose-400 hover:shadow-md hover:shadow-rose-500/12',
-      iconBg: 'bg-rose-100 text-rose-700',
-      accentText: 'text-rose-700',
+        'border-rose-200/80 dark:border-rose-900/70 bg-gradient-to-br from-white via-white to-rose-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-rose-950/40 hover:border-rose-400 hover:shadow-md hover:shadow-rose-500/12',
+      iconBg: 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300',
+      accentText: 'text-rose-700 dark:text-rose-300',
       sparkColor: '#E11D48',
       sparkValues: metrics.failSeries,
     },
@@ -363,9 +367,9 @@ export function DashboardView({
           : undefined,
       icon: metrics.lowStockCount > 0 ? AlertTriangle : Package,
       cardClass:
-        'border-cyan-200/80 bg-gradient-to-br from-white via-white to-cyan-50/70 hover:border-cyan-400 hover:shadow-md hover:shadow-cyan-500/12',
-      iconBg: 'bg-cyan-100 text-cyan-700',
-      accentText: 'text-cyan-700',
+        'border-cyan-200/80 dark:border-cyan-900/70 bg-gradient-to-br from-white via-white to-cyan-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-cyan-950/40 hover:border-cyan-400 hover:shadow-md hover:shadow-cyan-500/12',
+      iconBg: 'bg-cyan-100 dark:bg-cyan-950/70 text-cyan-700 dark:text-cyan-300',
+      accentText: 'text-cyan-700 dark:text-cyan-300',
       sparkColor: '#0891B2',
       sparkValues: metrics.stockSeries,
     },
@@ -375,16 +379,16 @@ export function DashboardView({
     <div className="space-y-5">
       {/* Super Admin Dismissible Seller Notice Banner */}
       {showSellerNotice && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-start justify-between gap-3 shadow-xs">
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-2xl px-4 py-3 flex items-start justify-between gap-3 shadow-xs">
           <div className="flex items-start gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+            <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
               <Megaphone className="w-4 h-4" />
             </div>
             <div className="min-w-0 space-y-0.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
                 {lang === 'bn' ? 'Vexiso এডমিন নোটিশ' : 'Vexiso Notice'}
               </p>
-              <p className="text-xs sm:text-sm text-amber-950 leading-relaxed break-words">
+              <p className="text-xs sm:text-sm text-amber-950 dark:text-amber-100 leading-relaxed break-words">
                 {sellerNotice}
               </p>
             </div>
@@ -393,7 +397,7 @@ export function DashboardView({
             type="button"
             onClick={handleDismissNotice}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Dismiss notice'}
-            className="w-7 h-7 rounded-lg hover:bg-amber-200/60 text-amber-800 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-7 h-7 rounded-lg hover:bg-amber-200/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -401,11 +405,13 @@ export function DashboardView({
       )}
 
       {/* Sleek Store Quick-Card with Logo, Live Dot, 1-Click Copy Link & View Store */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xs">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <div
             className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs overflow-hidden ${
-              (store.logo_url && !logoImgFailed) || brandIsLight ? 'border border-slate-200/90' : ''
+              (store.logo_url && !logoImgFailed) || brandIsLight
+                ? 'border border-slate-200/90 dark:border-slate-700'
+                : ''
             }`}
             style={{
               backgroundColor: store.logo_url && !logoImgFailed ? '#FFFFFF' : brandColor,
@@ -426,26 +432,26 @@ export function DashboardView({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+              <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
                 {store.name}
               </h1>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200 dark:ring-emerald-900" />
                 {lang === 'bn' ? 'লাইভ' : 'Live'}
               </span>
-              {onOpenSubscription ? (
+              {!vipAccount && onOpenSubscription && (
                 <button
                   type="button"
                   onClick={onOpenSubscription}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
                     subSummary.isExpired
-                      ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                      ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-100'
                       : subSummary.isExpiringSoon
-                        ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <Crown className="w-3 h-3 text-amber-600" />
+                  <Crown className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                   <span>{subSummary.planName}</span>
                   {subSummary.daysLeft !== null && (
                     <span className="tabular-nums opacity-85">
@@ -460,21 +466,16 @@ export function DashboardView({
                     </span>
                   )}
                 </button>
-              ) : (
-                <span className="text-[11px] font-medium text-slate-400">
-                  · {subSummary.planName}
-                  {subSummary.daysLeft !== null
-                    ? ` (${subSummary.daysLeft}${lang === 'bn' ? ' দিন' : 'd'})`
-                    : ''}
-                </span>
               )}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono">
-              <span className="font-semibold text-slate-700 truncate">{subdomainPreview}</span>
-              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+              <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                {subdomainPreview}
+              </span>
+              <span className="text-slate-300 dark:text-slate-600 hidden sm:inline" aria-hidden="true">
                 ·
               </span>
-              <span className="text-slate-500 truncate">{fullStoreUrl}</span>
+              <span className="text-slate-500 dark:text-slate-400 truncate">{fullStoreUrl}</span>
             </div>
           </div>
         </div>
@@ -485,8 +486,8 @@ export function DashboardView({
             onClick={handleCopyStoreLink}
             className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer flex-1 sm:flex-none ${
               copiedLink
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 shadow-xs'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 hover:shadow-xs'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 shadow-xs'
+                : 'bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:shadow-xs'
             }`}
           >
             {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -527,24 +528,24 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => setActiveReport('revenue')}
-          className="text-left border border-emerald-200/90 bg-gradient-to-br from-white via-white to-emerald-50/70 hover:border-emerald-400 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
+          className="text-left border border-emerald-200/90 dark:border-emerald-900/70 bg-gradient-to-br from-white via-white to-emerald-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/40 hover:border-emerald-400 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
         >
           <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-emerald-800">
+            <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               {lang === 'bn' ? 'মোট বিক্রি (Total Sales)' : 'Total Sales'}
             </p>
             {loading ? (
-              <div className="h-7 w-24 bg-slate-200/70 rounded animate-pulse" />
+              <div className="h-7 w-24 bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
             ) : (
-              <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 tabular-nums truncate">
+              <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums truncate">
                 {formatTaka(metrics.totalSales, lang)}
               </p>
             )}
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {lang === 'bn' ? 'মোট বিক্রি করা টাকা' : 'Total sales amount'}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
             <DollarSign className="w-5 h-5" />
           </div>
         </button>
@@ -552,24 +553,24 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => setActiveReport('profit')}
-          className="text-left border border-slate-200 bg-white hover:border-slate-300 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
+          className="text-left border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
         >
           <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-slate-700">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'প্রোডাক্ট খরচ (Product Cost)' : 'Product Cost'}
             </p>
             {loading ? (
-              <div className="h-7 w-24 bg-slate-200/70 rounded animate-pulse" />
+              <div className="h-7 w-24 bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
             ) : (
-              <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 tabular-nums truncate">
+              <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums truncate">
                 {formatTaka(metrics.totalCost, lang)}
               </p>
             )}
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {lang === 'bn' ? 'প্রোডাক্টের মোট কেনা খরচ' : 'Total cost of sold items'}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
             <Package className="w-5 h-5" />
           </div>
         </button>
@@ -577,30 +578,32 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => setActiveReport('profit')}
-          className="text-left border border-violet-200/90 bg-gradient-to-br from-white via-white to-violet-50/70 hover:border-violet-400 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
+          className="text-left border border-violet-200/90 dark:border-violet-900/70 bg-gradient-to-br from-white via-white to-violet-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-violet-950/40 hover:border-violet-400 hover:shadow-md active:scale-[0.97] transition-all duration-150 rounded-2xl p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3"
         >
           <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-violet-800">
+            <p className="text-xs font-semibold text-violet-800 dark:text-violet-300">
               {lang === 'bn' ? 'নিট লাভ (সব বাদে)' : 'Net Profit'}
             </p>
             {loading ? (
-              <div className="h-7 w-24 bg-slate-200/70 rounded animate-pulse" />
+              <div className="h-7 w-24 bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
             ) : (
               <p
                 className={`font-display text-xl sm:text-2xl font-bold tabular-nums truncate ${
-                  metrics.actualNetProfit >= 0 ? 'text-violet-900' : 'text-rose-700'
+                  metrics.actualNetProfit >= 0
+                    ? 'text-violet-900 dark:text-violet-200'
+                    : 'text-rose-700 dark:text-rose-400'
                 }`}
               >
                 {formatTaka(metrics.actualNetProfit, lang)}
               </p>
             )}
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {lang === 'bn'
                 ? 'বিক্রি − খরচ − ডিসকাউন্ট'
                 : 'Sales − Cost − Discounts'}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
             <TrendingUp className="w-5 h-5" />
           </div>
         </button>
@@ -624,20 +627,20 @@ export function DashboardView({
                   >
                     <Icon className="w-4 h-4" />
                   </div>
-                  <span className="text-[11px] sm:text-xs font-semibold text-slate-600 truncate">
+                  <span className="text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
                     {card.label}
                   </span>
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0 transition-transform group-hover:translate-x-0.5" />
               </div>
 
               <div className="flex items-end justify-between gap-2">
                 <div className="min-w-0">
                   {loading ? (
-                    <div className="h-6 w-16 bg-slate-200/70 rounded animate-pulse" />
+                    <div className="h-6 w-16 bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
                   ) : (
                     <>
-                      <p className="font-display text-lg sm:text-2xl font-bold text-slate-900 tabular-nums leading-none truncate">
+                      <p className="font-display text-lg sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums leading-none truncate">
                         {card.value}
                       </p>
                       {card.subNote && (
@@ -665,9 +668,9 @@ export function DashboardView({
       {/* Bottom 2-Column Section: Recent Orders + Clean Icon Quick Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Recent Orders */}
-        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold text-slate-900">
+        <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
               {t.dashboard.recentOrders}
             </h2>
             <button
@@ -684,19 +687,23 @@ export function DashboardView({
           {loading ? (
             <div className="p-4 space-y-2.5">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-12 bg-slate-100 rounded-xl animate-pulse" />
+                <div key={i} className="h-12 bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
               ))}
             </div>
           ) : recentOrders.length === 0 ? (
             <div className="p-8 text-center space-y-2">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
                 <ShoppingBag className="w-5 h-5" />
               </div>
-              <p className="text-sm font-semibold text-slate-800">{t.dashboard.noOrdersYet}</p>
-              <p className="text-xs text-slate-500 max-w-xs mx-auto">{t.dashboard.noOrdersHint}</p>
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                {t.dashboard.noOrdersYet}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+                {t.dashboard.noOrdersHint}
+              </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {recentOrders.map((order) => {
                 const statusMeta =
                   ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending_12h;
@@ -707,7 +714,7 @@ export function DashboardView({
                 return (
                   <div
                     key={order.id}
-                    className="px-4 sm:px-5 py-3 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3"
+                    className="px-4 sm:px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex items-center justify-between gap-3"
                   >
                     <button
                       type="button"
@@ -715,23 +722,23 @@ export function DashboardView({
                       className="min-w-0 flex-1 text-left space-y-0.5 cursor-pointer"
                     >
                       <div className="flex items-center gap-2 text-sm flex-wrap">
-                        <span className="font-semibold text-slate-900 truncate">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {order.customer_name}
                         </span>
-                        <span className="text-xs font-mono text-slate-400">
+                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
                           #{order.order_number || order.id.slice(0, 8)}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
                         <span className="tabular-nums">{formatDateTime(order.created_at, lang)}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-semibold text-slate-700">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
                           {lang === 'bn' ? statusMeta.bn : statusMeta.en}
                         </span>
                         {pendingInfo && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-amber-700 font-mono font-medium tabular-nums">
+                            <span className="text-amber-700 dark:text-amber-400 font-mono font-medium tabular-nums">
                               {pendingInfo.label}
                             </span>
                           </>
@@ -741,10 +748,10 @@ export function DashboardView({
 
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="text-right">
-                        <p className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                        <p className="text-sm font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                           {formatTaka(order.total_amount, lang)}
                         </p>
-                        <p className="text-[11px] text-slate-500 uppercase">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 uppercase">
                           {order.payment_method === 'cod' ? 'COD' : order.payment_method}
                         </p>
                       </div>
@@ -757,20 +764,20 @@ export function DashboardView({
         </div>
 
         {/* Quick Store Setup Shortcuts */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-          <h2 className="font-display text-base font-bold text-slate-900">
+        <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+          <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
             {t.dashboard.quickActions}
           </h2>
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => onNavigate('products')}
-              className="p-3 rounded-xl border border-indigo-100 bg-indigo-50/40 hover:bg-indigo-50 hover:border-indigo-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-indigo-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+              className="p-3 rounded-xl border border-indigo-100 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/30 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:border-indigo-300 dark:hover:border-indigo-700 hover:-translate-y-0.5 hover:shadow-md hover:shadow-indigo-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 flex items-center justify-center">
                 <Plus className="w-4 h-4" />
               </div>
-              <p className="text-xs font-bold text-slate-800">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 {lang === 'bn' ? 'পণ্য যোগ করুন' : 'Add Product'}
               </p>
             </button>
@@ -778,12 +785,12 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('coupons')}
-              className="p-3 rounded-xl border border-emerald-100 bg-emerald-50/40 hover:bg-emerald-50 hover:border-emerald-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-emerald-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+              className="p-3 rounded-xl border border-emerald-100 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:border-emerald-300 dark:hover:border-emerald-700 hover:-translate-y-0.5 hover:shadow-md hover:shadow-emerald-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
                 <Tag className="w-4 h-4" />
               </div>
-              <p className="text-xs font-bold text-slate-800">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 {lang === 'bn' ? 'প্রোমো কোড' : 'Promo Codes'}
               </p>
             </button>
@@ -791,12 +798,12 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('payments')}
-              className="p-3 rounded-xl border border-amber-100 bg-amber-50/40 hover:bg-amber-50 hover:border-amber-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-amber-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+              className="p-3 rounded-xl border border-amber-100 dark:border-amber-900/70 bg-amber-50/40 dark:bg-amber-950/30 hover:bg-amber-50 dark:hover:bg-amber-950/50 hover:border-amber-300 dark:hover:border-amber-700 hover:-translate-y-0.5 hover:shadow-md hover:shadow-amber-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 flex items-center justify-center">
                 <CreditCard className="w-4 h-4" />
               </div>
-              <p className="text-xs font-bold text-slate-800">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 {lang === 'bn' ? 'পেমেন্ট সেটআপ' : 'Payments'}
               </p>
             </button>
@@ -804,12 +811,12 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('design')}
-              className="p-3 rounded-xl border border-violet-100 bg-violet-50/40 hover:bg-violet-50 hover:border-violet-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-violet-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
+              className="p-3 rounded-xl border border-violet-100 dark:border-violet-900/70 bg-violet-50/40 dark:bg-violet-950/30 hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:border-violet-300 dark:hover:border-violet-700 hover:-translate-y-0.5 hover:shadow-md hover:shadow-violet-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left space-y-2 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300 flex items-center justify-center">
                 <Palette className="w-4 h-4" />
               </div>
-              <p className="text-xs font-bold text-slate-800">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 {lang === 'bn' ? 'দোকান ডিজাইন' : 'Store Design'}
               </p>
             </button>
@@ -817,24 +824,24 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('landing_pages')}
-              className="col-span-2 p-3 rounded-xl border border-teal-100 bg-teal-50/40 hover:bg-teal-50 hover:border-teal-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-teal-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left flex items-center justify-between gap-3 cursor-pointer"
+              className="col-span-2 p-3 rounded-xl border border-teal-100 dark:border-teal-900/70 bg-teal-50/40 dark:bg-teal-950/30 hover:bg-teal-50 dark:hover:bg-teal-950/50 hover:border-teal-300 dark:hover:border-teal-700 hover:-translate-y-0.5 hover:shadow-md hover:shadow-teal-500/10 active:translate-y-0 active:scale-[0.96] transition-all duration-150 ease-out text-left flex items-center justify-between gap-3 cursor-pointer"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
                   <LayoutTemplate className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-800 truncate">
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
                     {lang === 'bn' ? 'ল্যান্ডিং পেজ' : 'Landing Page'}
                   </p>
-                  <p className="text-[11px] text-slate-500 truncate">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                     {lang === 'bn'
                       ? 'সিঙ্গেল প্রোডাক্ট অফার পেজ তৈরি করুন'
                       : 'Build high-converting offer pages'}
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-teal-600 shrink-0" />
+              <ArrowRight className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             </button>
           </div>
         </div>

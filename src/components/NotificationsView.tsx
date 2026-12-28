@@ -320,10 +320,10 @@ export function NotificationsView({
       {/* Top Heading + Segmented Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight dark:text-slate-100">
             {lang === 'bn' ? 'নোটিফিকেশন সেন্টার' : 'Notifications'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 dark:text-slate-400">
             {lang === 'bn'
               ? 'মুছতে যেকোনো নোটিফিকেশনে চেপে ধরুন অথবা Select চাপুন'
               : 'Long-press any alert or tap Select to multi-delete'}
@@ -331,14 +331,14 @@ export function NotificationsView({
         </div>
 
         {/* Clean 2-Tab Switcher */}
-        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl self-start sm:self-auto">
+        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl self-start sm:self-auto dark:bg-slate-900 dark:border-slate-700">
           <button
             type="button"
             onClick={() => setTab('alerts')}
-            className={`min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out flex items-center gap-1.5 cursor-pointer${
               tab === 'alerts'
                 ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Bell className="w-3.5 h-3.5" />
@@ -353,10 +353,10 @@ export function NotificationsView({
               exitSelectionMode();
               setTab('settings');
             }}
-            className={`min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-[38px] px-4 py-1.5 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out flex items-center gap-1.5 cursor-pointer${
               tab === 'settings'
                 ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Settings2 className="w-3.5 h-3.5" />
@@ -424,7 +424,7 @@ export function NotificationsView({
                 <button
                   type="button"
                   onClick={onSendTestNotification}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer dark:text-teal-300 dark:bg-teal-950/40 dark:border-teal-800/70"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'টেস্ট অ্যালার্ট' : 'Test Alert'}</span>
@@ -433,9 +433,9 @@ export function NotificationsView({
                   <button
                     type="button"
                     onClick={onMarkAllRead}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
                   >
-                    <CheckCheck className="w-3.5 h-3.5 text-teal-700" />
+                    <CheckCheck className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                     <span>{lang === 'bn' ? 'সব পড়া হয়েছে' : 'Mark all read'}</span>
                   </button>
                 )}
@@ -447,7 +447,7 @@ export function NotificationsView({
                     type="button"
                     disabled={clearingRead || clearingAll}
                     onClick={handleClearRead}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer dark:text-amber-300 dark:bg-amber-950/40 dark:border-amber-900/70"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>
@@ -467,7 +467,7 @@ export function NotificationsView({
                     type="button"
                     disabled={clearingAll || clearingRead}
                     onClick={handleClearAll}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg hover:shadow-xs active:scale-[0.96] disabled:opacity-50 transition-all duration-150 ease-out cursor-pointer dark:bg-rose-950/40 dark:border-rose-900/70"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>
@@ -486,9 +486,9 @@ export function NotificationsView({
                   <button
                     type="button"
                     onClick={() => setSelectionMode(true)}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg hover:shadow-xs active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
                   >
-                    <CheckSquare className="w-3.5 h-3.5 text-slate-500" />
+                    <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                     <span>{lang === 'bn' ? 'সিলেক্ট করুন' : 'Select'}</span>
                   </button>
                 )}
@@ -497,30 +497,30 @@ export function NotificationsView({
           )}
 
           {actionError && (
-            <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{actionError}</span>
             </div>
           )}
 
           {/* Alerts Card List */}
-          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden dark:bg-slate-900 dark:border-slate-700">
             {notifications.length === 0 ? (
               <div className="p-12 text-center space-y-2.5">
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto dark:bg-teal-950/40">
                   <Bell className="w-6 h-6" />
                 </div>
-                <p className="font-display text-base font-bold text-slate-900">
+                <p className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                   {lang === 'bn' ? 'সব পরিষ্কার! কোনো নোটিফিকেশন নেই' : 'All caught up!'}
                 </p>
-                <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                <p className="text-xs text-slate-500 max-w-xs mx-auto dark:text-slate-400">
                   {lang === 'bn'
                     ? 'নতুন অর্ডার, কাস্টমার রিভিউ এবং কম স্টক অ্যালার্ট এখানে লাইভ দেখাবে।'
                     : 'Live orders, reviews, and low-stock alerts will appear here.'}
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 select-none">
+              <div className="divide-y divide-slate-100 select-none dark:divide-slate-800">
                 {notifications.map((n) => {
                   const visual = getNotifVisual(n.type);
                   const Icon = visual.icon;
@@ -538,7 +538,7 @@ export function NotificationsView({
                         isSelected
                           ? 'bg-teal-50/80'
                           : n.is_read
-                            ? 'bg-white hover:bg-slate-50/70'
+                            ? 'bg-white hover:bg-slate-50/70 dark:bg-slate-900 dark:hover:bg-slate-800/60'
                             : 'bg-indigo-50/35 hover:bg-indigo-50/60'
                       }`}
                     >
@@ -546,10 +546,10 @@ export function NotificationsView({
                       {selectionMode && (
                         <div className="pt-1 shrink-0">
                           <span
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors${
                               isSelected
                                 ? 'bg-teal-600 border-teal-600 text-white'
-                                : 'bg-white border-slate-300'
+                                : 'bg-white border-slate-300 dark:bg-slate-900 dark:border-slate-600'
                             }`}
                           >
                             {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
@@ -568,8 +568,8 @@ export function NotificationsView({
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-start justify-between gap-2">
                           <p
-                            className={`text-sm leading-snug ${
-                              n.is_read ? 'font-medium text-slate-800' : 'font-bold text-slate-900'
+                            className={`text-sm leading-snug${
+                              n.is_read ? 'font-medium text-slate-800 dark:text-slate-200' : 'font-bold text-slate-900 dark:text-slate-100'
                             }`}
                           >
                             {n.title}
@@ -595,7 +595,7 @@ export function NotificationsView({
                             )}
                           </div>
                         </div>
-                        <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
+                        <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-400">{n.message}</p>
                         <p className="text-[11px] text-slate-400 tabular-nums">
                           {formatDateTime(n.created_at, lang)}
                         </p>
@@ -609,18 +609,18 @@ export function NotificationsView({
         </div>
       ) : (
         /* TAB 2: Notification Preferences */
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5 dark:bg-slate-900 dark:border-slate-700">
           {/* Master Sound Chime */}
-          <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0 dark:text-teal-400">
                 <Volume2 className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   {lang === 'bn' ? 'অ্যালার্ট সাউন্ড চাইম' : 'Alert Sound Chime'}
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {lang === 'bn'
                     ? 'নতুন নোটিফিকেশন এলে মৃদু সাউন্ড বাজবে'
                     : 'Play a pleasant chime when new alerts arrive'}
@@ -635,7 +635,7 @@ export function NotificationsView({
                 onUpdatePrefs({ ...notifPrefs, sound_enabled: !notifPrefs.sound_enabled })
               }
               className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
-                notifPrefs.sound_enabled ? 'bg-teal-700' : 'bg-slate-200'
+                notifPrefs.sound_enabled ? 'bg-teal-700' : 'bg-slate-200 dark:bg-slate-700'
               }`}
             >
               <span
@@ -660,10 +660,10 @@ export function NotificationsView({
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? item.bn : item.en}
                       </p>
-                      <p className="text-xs text-slate-500 truncate">
+                      <p className="text-xs text-slate-500 truncate dark:text-slate-400">
                         {lang === 'bn' ? item.hintBn : item.hintEn}
                       </p>
                     </div>
@@ -674,7 +674,7 @@ export function NotificationsView({
                     aria-checked={enabled}
                     onClick={() => toggleCategory(item.id)}
                     className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
-                      enabled ? 'bg-teal-700' : 'bg-slate-200'
+                      enabled ? 'bg-teal-700' : 'bg-slate-200 dark:bg-slate-700'
                     }`}
                   >
                     <span
@@ -688,7 +688,7 @@ export function NotificationsView({
             })}
           </div>
 
-          <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
+          <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2.5 dark:border-slate-800">
             <button
               type="button"
               onClick={onSendTestNotification}
@@ -704,7 +704,7 @@ export function NotificationsView({
               <button
                 type="button"
                 onClick={onRequestBrowserPush}
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer"
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl active:scale-[0.96] transition-all duration-150 ease-out cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
               >
                 {lang === 'bn'
                   ? 'ব্রাউজার পুশ চালু করুন (ঐচ্ছিক)'

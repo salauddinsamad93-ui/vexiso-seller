@@ -371,13 +371,13 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
     <div className="max-w-3xl space-y-5">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5 dark:text-slate-100">
             <span className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
               <Tag className="w-5 h-5" />
             </span>
             <span>{lang === 'bn' ? 'প্রোমো কোড ও কুপন' : 'Promo Codes & Coupons'}</span>
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 mt-1 dark:text-slate-400">
             {lang === 'bn'
               ? 'কাস্টমাররা চেকআউটে এই কোডগুলো ব্যবহার করে সাথে সাথে ডিসকাউন্ট পাবে।'
               : 'Create, edit, and manage discount codes connected directly to your store checkout.'}
@@ -388,7 +388,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
           type="button"
           onClick={() => void loadPromoCodes()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800 dark:text-slate-300"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
@@ -396,14 +396,14 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {savedMsg && (
-        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{savedMsg}</span>
         </div>
@@ -412,10 +412,10 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
       {/* Create / Edit Promo Code Card */}
       <form
         onSubmit={handleSubmitCoupon}
-        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
+        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs dark:bg-slate-900 dark:border-slate-700"
       >
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-bold text-slate-900">
+          <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {editingId
               ? lang === 'bn'
                 ? 'প্রোমো কোড এডিট করুন'
@@ -428,7 +428,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
             <button
               type="button"
               onClick={resetForm}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+              className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:text-slate-100"
             >
               {lang === 'bn' ? 'এডিট বাতিল' : 'Cancel Edit'}
             </button>
@@ -437,7 +437,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
-            <label htmlFor="coupon-code" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="coupon-code" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'প্রোমো কোড *' : 'Promo Code *'}
             </label>
             <input
@@ -446,22 +446,22 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="EID100"
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono font-bold uppercase tracking-wider border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono font-bold uppercase tracking-wider border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 dark:border-slate-700"
             />
           </div>
 
           <div className="space-y-1">
-            <span className="block text-xs font-medium text-slate-700">
+            <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'ডিসকাউন্ট ধরন' : 'Discount Type'}
             </span>
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl dark:bg-slate-800">
               <button
                 type="button"
                 onClick={() => setDiscountType('fixed')}
-                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors cursor-pointer${
                   discountType === 'fixed'
-                    ? 'bg-white text-indigo-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-900'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 {lang === 'bn' ? 'নির্দিষ্ট (Fixed ৳)' : 'Fixed ৳'}
@@ -469,10 +469,10 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
               <button
                 type="button"
                 onClick={() => setDiscountType('percentage')}
-                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors cursor-pointer${
                   discountType === 'percentage'
-                    ? 'bg-white text-indigo-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-900'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 {lang === 'bn' ? 'শতাংশ (Percentage %)' : 'Percentage %'}
@@ -481,7 +481,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="coupon-val" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="coupon-val" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {discountType === 'fixed'
                 ? lang === 'bn'
                   ? 'ডিসকাউন্ট পরিমাণ (৳) *'
@@ -498,12 +498,12 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={discountType === 'fixed' ? '100' : '10'}
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 dark:border-slate-700"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="coupon-min" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="coupon-min" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'সর্বনিম্ন অর্ডার (৳) — ঐচ্ছিক' : 'Minimum Order Amount (৳) — Optional'}
             </label>
             <input
@@ -513,12 +513,12 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
               value={minOrder}
               onChange={(e) => setMinOrder(e.target.value)}
               placeholder="500"
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 dark:border-slate-700"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="coupon-expiry" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="coupon-expiry" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'মেয়াদ শেষ হওয়ার তারিখ (ঐচ্ছিক)' : 'Expiry Date (Optional)'}
             </label>
             <input
@@ -526,13 +526,13 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
               type="date"
               value={expiryDate}
               onChange={(e) => setExpiryDate(e.target.value)}
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 dark:border-slate-700"
             />
           </div>
 
           <div className="space-y-1 flex flex-col justify-end">
-            <div className="flex items-center justify-between min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70">
-              <span className="text-xs font-semibold text-slate-700">
+            <div className="flex items-center justify-between min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-800/40">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 {formActive
                   ? lang === 'bn'
                     ? 'স্ট্যাটাস: সক্রিয় (Active)'
@@ -565,7 +565,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
             <button
               type="button"
               onClick={resetForm}
-              className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+              className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
             >
               {lang === 'bn' ? 'বাতিল' : 'Cancel'}
             </button>
@@ -594,9 +594,9 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
       </form>
 
       {/* Active & Inactive Promo Codes List */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs dark:bg-slate-900 dark:border-slate-700">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between dark:border-slate-800">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {lang === 'bn' ? 'আপনার প্রোমো কোড তালিকা' : 'Your Promo Codes'} ({coupons.length})
           </h2>
         </div>
@@ -604,25 +604,25 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
         {loading ? (
           <div className="p-4 space-y-3">
             {[1, 2].map((i) => (
-              <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse" />
+              <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse dark:bg-slate-800" />
             ))}
           </div>
         ) : coupons.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mx-auto dark:bg-indigo-950/40">
               <Tag className="w-6 h-6" />
             </div>
-            <p className="text-sm font-semibold text-slate-800">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               {lang === 'bn' ? 'কোনো প্রোমো কোড এখনো তৈরি করা হয়নি' : 'No promo codes yet'}
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {lang === 'bn'
                 ? 'উপরে কোড লিখে আপনার প্রথম ডিসকাউন্ট কুপন তৈরি করুন।'
                 : 'Create your first promo code above to reward shoppers at checkout.'}
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {coupons.map((coupon) => {
               const isExpired = Boolean(
                 coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now()
@@ -632,14 +632,14 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
               return (
                 <div
                   key={coupon.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors dark:hover:bg-slate-800/60"
                 >
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2.5 py-1 rounded-lg font-mono font-bold text-xs tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-200">
+                      <span className="px-2.5 py-1 rounded-lg font-mono font-bold text-xs tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/70">
                         {coupon.code}
                       </span>
-                      <span className="text-xs font-medium text-slate-600">
+                      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                         {coupon.discount_type === 'fixed'
                           ? lang === 'bn'
                             ? 'Fixed ৳'
@@ -660,8 +660,8 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
                         ·
                       </span>
                       <span
-                        className={`text-xs font-semibold ${
-                          coupon.active ? 'text-emerald-700' : 'text-slate-500'
+                        className={`text-xs font-semibold${
+                          coupon.active ? 'text-emerald-700' : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {coupon.active
@@ -679,7 +679,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2.5 text-xs text-slate-500 flex-wrap tabular-nums">
+                    <div className="flex items-center gap-2.5 text-xs text-slate-500 flex-wrap tabular-nums dark:text-slate-400">
                       <span>
                         {coupon.min_order && coupon.min_order > 0
                           ? lang === 'bn'
@@ -709,7 +709,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
                       <span aria-hidden="true" className="text-slate-300">
                         ·
                       </span>
-                      <span className="font-mono font-medium text-slate-600">
+                      <span className="font-mono font-medium text-slate-600 dark:text-slate-400">
                         {lang === 'bn'
                           ? `ব্যবহার: ${coupon.usage_count ?? 0} বার`
                           : `Used: ${coupon.usage_count ?? 0}`}
@@ -730,7 +730,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
                       disabled={saving || isRowBusy}
                       onClick={() => void handleToggleCoupon(coupon)}
                       className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
-                        coupon.active ? 'bg-emerald-600' : 'bg-slate-200'
+                        coupon.active ? 'bg-emerald-600' : 'bg-slate-200 dark:bg-slate-700'
                       }`}
                     >
                       <span
@@ -745,7 +745,7 @@ export function CouponsView({ store, lang, onStoreUpdated, onErrorToast }: Coupo
                       onClick={() => startEdit(coupon)}
                       aria-label={`Edit ${coupon.code}`}
                       title={lang === 'bn' ? 'এডিট করুন' : 'Edit'}
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50 dark:text-slate-400"
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -998,13 +998,13 @@ export function CustomersView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5 dark:text-slate-100">
             <span className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center">
               <Users className="w-5 h-5" />
             </span>
             <span>{lang === 'bn' ? 'কাস্টমার তালিকা' : 'Customers'}</span>
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 mt-1 dark:text-slate-400">
             {lang === 'bn'
               ? 'আপনার দোকানে নিবন্ধিত সব কাস্টমার ও তাদের অর্ডার হিস্ট্রি (প্রাইভেসি-সুরক্ষিত)।'
               : 'Registered storefront customers ordered by newest first — click any customer to view safe profile details, orders, and reviews.'}
@@ -1015,7 +1015,7 @@ export function CustomersView({
           type="button"
           onClick={() => void loadCustomers(true)}
           disabled={refreshing || loading}
-          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl active:scale-[0.96] transition-all cursor-pointer self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl active:scale-[0.96] transition-all cursor-pointer self-start sm:self-auto dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
@@ -1023,8 +1023,8 @@ export function CustomersView({
       </div>
 
       {/* Privacy Safeguard Note */}
-      <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/80 border border-slate-200 flex items-center gap-2 text-xs text-slate-600">
-        <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0" />
+      <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/80 border border-slate-200 flex items-center gap-2 text-xs text-slate-600 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-400">
+        <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0 dark:text-teal-400" />
         <span>
           {lang === 'bn'
             ? 'কাস্টমারের পাসওয়ার্ড, OTP বা ভেরিফিকেশন কোড কখনোই সংগ্রহ বা প্রদর্শন করা হয় না।'
@@ -1034,27 +1034,27 @@ export function CustomersView({
 
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-        <div className="bg-cyan-50/70 border border-cyan-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] font-semibold text-cyan-800">
+        <div className="bg-cyan-50/70 border border-cyan-200 rounded-xl p-3 sm:p-4 dark:bg-cyan-950/40 dark:border-cyan-800/70">
+          <p className="text-[11px] font-semibold text-cyan-800 dark:text-cyan-300">
             {lang === 'bn' ? 'মোট কাস্টমার' : 'Registered Customers'}
           </p>
-          <p className="font-mono text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+          <p className="font-mono text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums dark:text-slate-100">
             {entries.length}
           </p>
         </div>
-        <div className="bg-violet-50/70 border border-violet-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] font-semibold text-violet-800">
+        <div className="bg-violet-50/70 border border-violet-200 rounded-xl p-3 sm:p-4 dark:bg-violet-950/40 dark:border-violet-800/70">
+          <p className="text-[11px] font-semibold text-violet-800 dark:text-violet-300">
             {lang === 'bn' ? 'রিপিট ক্রেতা' : 'Repeat Buyers'}
           </p>
-          <p className="font-mono text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+          <p className="font-mono text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums dark:text-slate-100">
             {repeatCount}
           </p>
         </div>
-        <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] font-semibold text-emerald-800">
+        <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 sm:p-4 dark:border-emerald-900/70">
+          <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
             {lang === 'bn' ? 'মোট খরচ' : 'Total Spent'}
           </p>
-          <p className="font-mono text-base sm:text-xl font-bold text-slate-900 mt-1 tabular-nums truncate">
+          <p className="font-mono text-base sm:text-xl font-bold text-slate-900 mt-1 tabular-nums truncate dark:text-slate-100">
             {formatTaka(totalCustomerSpend, lang)}
           </p>
         </div>
@@ -1070,37 +1070,37 @@ export function CustomersView({
           placeholder={
             lang === 'bn' ? 'নাম বা ফোন নম্বর দিয়ে খুঁজুন...' : 'Search by customer name or phone...'
           }
-          className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-cyan-600"
+          className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-cyan-600 dark:bg-slate-900 dark:border-slate-700"
         />
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {/* Clean Line-by-Line Customer List */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs dark:bg-slate-900 dark:border-slate-700">
         {loading ? (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="p-4 flex items-center justify-between gap-4 animate-pulse">
                 <div className="space-y-2 flex-1">
-                  <div className="h-4 w-36 bg-slate-200/80 rounded" />
-                  <div className="h-3 w-48 bg-slate-100 rounded" />
+                  <div className="h-4 w-36 bg-slate-200/80 rounded dark:bg-slate-700/80" />
+                  <div className="h-3 w-48 bg-slate-100 rounded dark:bg-slate-800" />
                 </div>
-                <div className="h-4 w-20 bg-slate-200/80 rounded" />
+                <div className="h-4 w-20 bg-slate-200/80 rounded dark:bg-slate-700/80" />
               </div>
             ))}
           </div>
         ) : tableMissing || filtered.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto dark:bg-slate-800">
               <Users className="w-6 h-6" />
             </div>
-            <p className="text-sm font-semibold text-slate-800">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               {search.trim()
                 ? lang === 'bn'
                   ? 'খুঁজে পাওয়া যায়নি'
@@ -1109,7 +1109,7 @@ export function CustomersView({
                   ? 'এখনো কোনো নিবন্ধিত কাস্টমার নেই'
                   : 'No registered customers yet'}
             </p>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            <p className="text-xs text-slate-500 max-w-sm mx-auto dark:text-slate-400">
               {search.trim()
                 ? lang === 'bn'
                   ? 'অন্য নাম বা ফোন নম্বর দিয়ে চেষ্টা করুন।'
@@ -1122,7 +1122,7 @@ export function CustomersView({
         ) : (
           <>
             {/* Desktop Column Header */}
-            <div className="hidden md:grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+            <div className="hidden md:grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 dark:bg-slate-950 dark:border-slate-700 dark:text-slate-400">
               <div className="col-span-4">{lang === 'bn' ? 'কাস্টমারের নাম' : 'Customer Name'}</div>
               <div className="col-span-3">{lang === 'bn' ? 'ফোন নম্বর' : 'Phone Number'}</div>
               <div className="col-span-1 text-right">{lang === 'bn' ? 'অর্ডার' : 'Orders'}</div>
@@ -1130,7 +1130,7 @@ export function CustomersView({
               <div className="col-span-2 text-right">{lang === 'bn' ? 'যোগদান' : 'Joined Date'}</div>
             </div>
 
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((entry) => {
                 const { customer, totalOrders, totalSpent } = entry;
                 const digits = normalizePhoneDigits(customer.phone);
@@ -1153,7 +1153,7 @@ export function CustomersView({
                     {/* Desktop Line */}
                     <div className="hidden md:grid grid-cols-12 gap-3 items-center">
                       <div className="col-span-4 min-w-0 flex items-center gap-2">
-                        <span className="font-semibold text-sm text-slate-900 truncate">
+                        <span className="font-semibold text-sm text-slate-900 truncate dark:text-slate-100">
                           {customer.full_name}
                         </span>
                         {isBlocked && (
@@ -1162,16 +1162,16 @@ export function CustomersView({
                           </span>
                         )}
                       </div>
-                      <div className="col-span-3 font-mono text-xs text-slate-700 tabular-nums truncate">
+                      <div className="col-span-3 font-mono text-xs text-slate-700 tabular-nums truncate dark:text-slate-300">
                         {customer.phone || '—'}
                       </div>
-                      <div className="col-span-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                      <div className="col-span-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
                         {totalOrders}
                       </div>
                       <div className="col-span-2 text-right font-mono text-sm font-bold text-emerald-700 tabular-nums">
                         {formatTaka(totalSpent, lang)}
                       </div>
-                      <div className="col-span-2 text-right flex items-center justify-end gap-1.5 text-xs text-slate-500 tabular-nums">
+                      <div className="col-span-2 text-right flex items-center justify-end gap-1.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
                         <span className="truncate">{formatDateTime(customer.created_at, lang)}</span>
                         <button
                           type="button"
@@ -1192,7 +1192,7 @@ export function CustomersView({
                     <div className="md:hidden flex items-center justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-slate-900 truncate">
+                          <span className="font-semibold text-sm text-slate-900 truncate dark:text-slate-100">
                             {customer.full_name}
                           </span>
                           {isBlocked && (
@@ -1201,8 +1201,8 @@ export function CustomersView({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap tabular-nums">
-                          <span className="font-mono text-teal-700">{customer.phone || '—'}</span>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap tabular-nums dark:text-slate-400">
+                          <span className="font-mono text-teal-700 dark:text-teal-400">{customer.phone || '—'}</span>
                           <span aria-hidden="true">·</span>
                           <span>
                             {totalOrders}{' '}
@@ -1268,11 +1268,11 @@ export function CustomersView({
             onClick={() => setSelectedCustomerId(null)}
           >
             <div
-              className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+              className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col dark:bg-slate-900 dark:border-slate-700"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
-              <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0 dark:border-slate-700 dark:bg-slate-950">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
@@ -1280,15 +1280,15 @@ export function CustomersView({
                       if (!stepBack()) setSelectedCustomerId(null);
                     }}
                     aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
-                    className="min-w-[36px] min-h-[36px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    className="min-w-[36px] min-h-[36px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700 dark:text-slate-300"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <div className="min-w-0">
-                    <h2 className="font-display text-lg font-bold text-slate-900 truncate">
+                    <h2 className="font-display text-lg font-bold text-slate-900 truncate dark:text-slate-100">
                       {customer.full_name}
                     </h2>
-                    <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap tabular-nums mt-0.5">
+                    <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap tabular-nums mt-0.5 dark:text-slate-400">
                       <span>
                         {lang === 'bn' ? 'যোগদান:' : 'Joined'} {formatDateTime(customer.created_at, lang)}
                       </span>
@@ -1310,7 +1310,7 @@ export function CustomersView({
                       type="button"
                       disabled={blockingPhone === digits}
                       onClick={() => handleQuickBlock(customer)}
-                      className="min-h-[36px] px-3 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      className="min-h-[36px] px-3 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 dark:bg-rose-950/40 dark:border-rose-900/70"
                     >
                       <Ban className="w-3.5 h-3.5" />
                       <span>{lang === 'bn' ? 'নম্বর ব্লক' : 'Block Phone'}</span>
@@ -1321,7 +1321,7 @@ export function CustomersView({
                     onClick={() => openDeleteCustomerDialog(customer)}
                     title={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
                     aria-label={lang === 'bn' ? 'কাস্টমার মুছুন' : 'Delete Customer'}
-                    className="min-h-[36px] px-2.5 text-xs font-semibold text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    className="min-h-[36px] px-2.5 text-xs font-semibold text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer dark:bg-slate-900 dark:border-slate-700"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">{lang === 'bn' ? 'মুছুন' : 'Delete'}</span>
@@ -1330,7 +1330,7 @@ export function CustomersView({
                     type="button"
                     onClick={() => setSelectedCustomerId(null)}
                     aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close details'}
-                    className="w-9 h-9 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+                    className="w-9 h-9 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer dark:text-slate-400"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1341,19 +1341,19 @@ export function CustomersView({
               <div className="p-5 space-y-6 overflow-y-auto">
                 {/* Summary KPI Strip */}
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <p className="text-xs font-medium text-slate-500">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 dark:bg-slate-950 dark:border-slate-700">
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                       {lang === 'bn' ? 'মোট অর্ডার' : 'Total Orders'}
                     </p>
-                    <p className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+                    <p className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5 dark:text-slate-100">
                       {totalOrders}
                     </p>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                    <p className="text-xs font-medium text-emerald-800">
+                  <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 dark:border-emerald-900/70">
+                    <p className="text-xs font-medium text-emerald-800 dark:text-emerald-200">
                       {lang === 'bn' ? 'মোট খরচ (৳)' : 'Total Spent'}
                     </p>
-                    <p className="font-mono text-xl font-bold text-emerald-800 tabular-nums mt-0.5">
+                    <p className="font-mono text-xl font-bold text-emerald-800 tabular-nums mt-0.5 dark:text-emerald-200">
                       {formatTaka(totalSpent, lang)}
                     </p>
                   </div>
@@ -1361,31 +1361,31 @@ export function CustomersView({
 
                 {/* Safe Essential Profile Information */}
                 <div className="space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     {lang === 'bn' ? 'প্রোফাইল ও যোগাযোগের তথ্য' : 'Profile & Contact Details'}
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-200 rounded-xl p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-200 rounded-xl p-4 dark:bg-slate-800/40 dark:border-slate-700">
                     <div>
-                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'পূর্ণ নাম' : 'Full Name'}</p>
-                      <p className="font-semibold text-slate-900 mt-0.5">{customer.full_name}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'পূর্ণ নাম' : 'Full Name'}</p>
+                      <p className="font-semibold text-slate-900 mt-0.5 dark:text-slate-100">{customer.full_name}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'ফোন নম্বর' : 'Phone Number'}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'ফোন নম্বর' : 'Phone Number'}</p>
                       {customer.phone ? (
                         <a
                           href={`tel:${customer.phone}`}
-                          className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline mt-0.5"
+                          className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline mt-0.5 dark:text-teal-400"
                         >
                           <Phone className="w-3.5 h-3.5" />
                           <span>{customer.phone}</span>
                         </a>
                       ) : (
-                        <p className="text-slate-500 mt-0.5">—</p>
+                        <p className="text-slate-500 mt-0.5 dark:text-slate-400">—</p>
                       )}
                     </div>
                     <div>
-                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'ইমেইল' : 'Email'}</p>
-                      <p className="font-medium text-slate-800 mt-0.5 flex items-center gap-1.5 break-all">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'ইমেইল' : 'Email'}</p>
+                      <p className="font-medium text-slate-800 mt-0.5 flex items-center gap-1.5 break-all dark:text-slate-200">
                         {customer.email ? (
                           <>
                             <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -1397,16 +1397,16 @@ export function CustomersView({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-slate-500">{lang === 'bn' ? 'জেলা' : 'District'}</p>
-                      <p className="font-medium text-slate-800 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'জেলা' : 'District'}</p>
+                      <p className="font-medium text-slate-800 mt-0.5 dark:text-slate-200">
                         {customer.district || '—'}
                       </p>
                     </div>
                     <div className="sm:col-span-2">
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {lang === 'bn' ? 'যোগদানের তারিখ' : 'Joined Date'}
                       </p>
-                      <p className="font-medium text-slate-800 tabular-nums mt-0.5 inline-flex items-center gap-1.5">
+                      <p className="font-medium text-slate-800 tabular-nums mt-0.5 inline-flex items-center gap-1.5 dark:text-slate-200">
                         <Calendar className="w-3.5 h-3.5 text-slate-400" />
                         <span>{formatDateTime(customer.created_at, lang)}</span>
                       </p>
@@ -1416,26 +1416,26 @@ export function CustomersView({
 
                 {/* Delivery Addresses */}
                 <div className="space-y-2.5">
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 dark:text-slate-100">
                     <MapPin className="w-4 h-4 text-rose-600" />
                     <span>
                       {lang === 'bn' ? 'সেভ করা ডেলিভারি ঠিকানা' : 'Delivery Addresses'} ({addressItems.length})
                     </span>
                   </h3>
                   {addressItems.length === 0 ? (
-                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5 dark:text-slate-400 dark:bg-slate-950 dark:border-slate-700">
                       {lang === 'bn'
                         ? 'এখনো কোনো ডেলিভারি ঠিকানা সেভ করা হয়নি।'
                         : 'No saved delivery addresses yet.'}
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden dark:divide-slate-800 dark:border-slate-700">
                       {addressItems.map((item, idx) => (
-                        <div key={idx} className="p-3 bg-white text-xs sm:text-sm space-y-0.5">
+                        <div key={idx} className="p-3 bg-white text-xs sm:text-sm space-y-0.5 dark:bg-slate-900">
                           {item.label && (
-                            <p className="text-xs font-semibold text-slate-500">{item.label}</p>
+                            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{item.label}</p>
                           )}
-                          <p className="text-slate-800 leading-relaxed">{item.line}</p>
+                          <p className="text-slate-800 leading-relaxed dark:text-slate-200">{item.line}</p>
                         </div>
                       ))}
                     </div>
@@ -1444,43 +1444,43 @@ export function CustomersView({
 
                 {/* Order History */}
                 <div className="space-y-2.5">
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 dark:text-slate-100">
                     <ShoppingBag className="w-4 h-4 text-indigo-600" />
                     <span>
                       {lang === 'bn' ? 'অর্ডার হিস্ট্রি' : 'Order History'} ({matchedOrders.length})
                     </span>
                   </h3>
                   {matchedOrders.length === 0 ? (
-                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5 dark:text-slate-400 dark:bg-slate-950 dark:border-slate-700">
                       {lang === 'bn'
                         ? 'এই কাস্টমারের এখনো কোনো অর্ডার নেই।'
                         : 'No orders matched to this customer yet.'}
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden dark:divide-slate-800 dark:border-slate-700">
                       {matchedOrders.map((ord) => {
                         const stMeta =
                           ORDER_STATUS_META[ord.status] ?? ORDER_STATUS_META.pending_12h;
                         const items = Array.isArray(ord.items) ? ord.items : [];
                         return (
-                          <div key={ord.id} className="p-3.5 bg-white space-y-1.5">
+                          <div key={ord.id} className="p-3.5 bg-white space-y-1.5 dark:bg-slate-900">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-2 text-xs">
-                                <span className="font-mono font-bold text-slate-900">
+                                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                                   #{ord.order_number || ord.order_code || ord.id.slice(0, 8)}
                                 </span>
                                 <span aria-hidden="true" className="text-slate-300">
                                   ·
                                 </span>
-                                <span className="font-semibold text-slate-700">
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">
                                   {lang === 'bn' ? stMeta.bn : stMeta.en}
                                 </span>
                               </div>
-                              <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                              <span className="font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100">
                                 {formatTaka(ord.total_amount, lang)}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 flex-wrap">
+                            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 flex-wrap dark:text-slate-400">
                               <span className="truncate">
                                 {items.length > 0
                                   ? items.map((it) => `${it.title} ×${it.quantity}`).join(', ')
@@ -1499,24 +1499,24 @@ export function CustomersView({
 
                 {/* Reviews Given */}
                 <div className="space-y-2.5">
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 dark:text-slate-100">
                     <MessageSquare className="w-4 h-4 text-amber-600" />
                     <span>
                       {lang === 'bn' ? 'প্রদত্ত রিভিউ' : 'Reviews Given'} ({matchedReviews.length})
                     </span>
                   </h3>
                   {matchedReviews.length === 0 ? (
-                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3.5 dark:text-slate-400 dark:bg-slate-950 dark:border-slate-700">
                       {lang === 'bn'
                         ? 'এই কাস্টমার এখনো কোনো রিভিউ দেননি।'
                         : 'No product reviews from this customer yet.'}
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden dark:divide-slate-800 dark:border-slate-700">
                       {matchedReviews.map((rev) => {
                         const stars = Math.max(1, Math.min(5, Math.round(Number(rev.rating || 5))));
                         return (
-                          <div key={rev.id} className="p-3.5 bg-white space-y-1.5">
+                          <div key={rev.id} className="p-3.5 bg-white space-y-1.5 dark:bg-slate-900">
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-0.5">
                                 {[1, 2, 3, 4, 5].map((n) => (
@@ -1530,7 +1530,7 @@ export function CustomersView({
                                   />
                                 ))}
                                 {rev.product_title && (
-                                  <span className="ml-2 text-xs font-medium text-slate-600 truncate">
+                                  <span className="ml-2 text-xs font-medium text-slate-600 truncate dark:text-slate-400">
                                     {rev.product_title}
                                   </span>
                                 )}
@@ -1539,11 +1539,11 @@ export function CustomersView({
                                 {formatDateTime(rev.created_at, lang)}
                               </span>
                             </div>
-                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed dark:text-slate-300">
                               {rev.comment}
                             </p>
                             {rev.seller_reply && (
-                              <p className="text-xs text-teal-800 bg-teal-50/70 rounded-lg p-2">
+                              <p className="text-xs text-teal-800 bg-teal-50/70 rounded-lg p-2 dark:text-teal-300">
                                 <span className="font-semibold">
                                   {lang === 'bn' ? 'আপনার উত্তর: ' : 'Your reply: '}
                                 </span>
@@ -1574,18 +1574,18 @@ export function CustomersView({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden dark:bg-slate-900 dark:border-slate-700"
             >
               <div className="p-5 space-y-3">
                 <div className="flex items-start gap-3">
-                  <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 dark:bg-rose-950/40">
                     <Trash2 className="w-5 h-5" />
                   </span>
                   <div className="min-w-0">
-                    <h3 className="font-display text-base font-bold text-slate-900">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                       {lang === 'bn' ? 'কাস্টমার মুছে ফেলবেন?' : 'Delete Customer?'}
                     </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                    <p className="text-xs sm:text-sm text-slate-600 mt-1 dark:text-slate-400">
                       {lang === 'bn'
                         ? `আপনি কি নিশ্চিতভাবে "${deleteTarget.full_name}" (${deleteTarget.phone || '—'}) কাস্টমার প্রোফাইলটি Supabase থেকে স্থায়ীভাবে মুছে ফেলতে চান?`
                         : `Permanently delete customer "${deleteTarget.full_name}" (${deleteTarget.phone || '—'}) from Supabase?`}
@@ -1593,15 +1593,15 @@ export function CustomersView({
                   </div>
                 </div>
 
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none dark:bg-slate-950 dark:border-slate-700">
                   <input
                     type="checkbox"
                     checked={alsoDeleteMsgs}
                     onChange={(e) => setAlsoDeleteMsgs(e.target.checked)}
                     disabled={deletingCustomer}
-                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer dark:border-slate-600"
                   />
-                  <span className="text-xs font-medium text-slate-700 leading-relaxed">
+                  <span className="text-xs font-medium text-slate-700 leading-relaxed dark:text-slate-300">
                     {lang === 'bn'
                       ? 'এই কাস্টমারের সব চ্যাট মেসেজ ও নোটিফিকেশনও স্থায়ীভাবে মুছে ফেলুন'
                       : "Also permanently delete this customer's chat messages & notifications"}
@@ -1609,12 +1609,12 @@ export function CustomersView({
                 </label>
               </div>
 
-              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 dark:bg-slate-950 dark:border-slate-700">
                 <button
                   type="button"
                   disabled={deletingCustomer}
                   onClick={() => setDeleteTarget(null)}
-                  className="min-h-[40px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50"
+                  className="min-h-[40px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50 dark:text-slate-300 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700"
                 >
                   {lang === 'bn' ? 'বাতিল' : 'Cancel'}
                 </button>
@@ -1722,13 +1722,13 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
   return (
     <div className="max-w-3xl space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+        <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5 dark:text-slate-100">
           <span className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
             <ShieldAlert className="w-5 h-5" />
           </span>
           <span>{lang === 'bn' ? 'ফেক অর্ডার ব্লক লিস্ট' : 'Fake Order Block List'}</span>
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 mt-1 dark:text-slate-400">
           {lang === 'bn'
             ? 'ব্লক করা নম্বর থেকে কেউ আপনার দোকানে চেকআউট করতে চাইলে স্বয়ংক্রিয়ভাবে আটকে দেওয়া হবে।'
             : 'Stop prank or abusive buyers — blocked phone numbers are politely prevented from checking out.'}
@@ -1736,14 +1736,14 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {savedMsg && (
-        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{savedMsg}</span>
         </div>
@@ -1752,11 +1752,11 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
       {/* Add Phone Form */}
       <form
         onSubmit={handleAddBlock}
-        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
+        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs dark:bg-slate-900 dark:border-slate-700"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
-            <label htmlFor="block-phone" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="block-phone" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'ফোন নম্বর *' : 'Phone Number *'}
             </label>
             <input
@@ -1765,11 +1765,11 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01712-345678"
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-rose-500"
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-rose-500 dark:border-slate-700"
             />
           </div>
           <div className="space-y-1">
-            <label htmlFor="block-reason" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="block-reason" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'কারণ (ঐচ্ছিক)' : 'Reason Note (Optional)'}
             </label>
             <input
@@ -1778,7 +1778,7 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder={lang === 'bn' ? 'যেমন: ডেলিভারি রিসিভ করেনি' : 'e.g., Refused COD parcel twice'}
-              className="w-full min-h-[42px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-rose-500"
+              className="w-full min-h-[42px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-rose-500 dark:border-slate-700"
             />
           </div>
         </div>
@@ -1796,36 +1796,36 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
       </form>
 
       {/* Blocked Numbers List */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-slate-900">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs dark:bg-slate-900 dark:border-slate-700">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {lang === 'bn' ? 'ব্লক করা নম্বরসমূহ' : 'Blocked Phone Numbers'} ({blockedPhones.length})
           </h2>
         </div>
         {blockedPhones.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto dark:bg-emerald-950/40">
               <Check className="w-6 h-6" />
             </div>
-            <p className="text-sm font-semibold text-slate-800">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               {lang === 'bn' ? 'কোনো নম্বর ব্লক করা নেই' : 'No blocked numbers yet'}
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {lang === 'bn'
                 ? 'সন্দেহজনক বা ফেক অর্ডারকারীর নম্বর এখানে যোগ করুন।'
                 : 'Add suspicious or prank buyer phone numbers above anytime.'}
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {blockedPhones.map((entry, idx) => (
               <div
                 key={`${entry.phone}-${idx}`}
-                className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors dark:hover:bg-slate-800/60"
               >
                 <div className="min-w-0 space-y-0.5">
-                  <p className="font-mono font-bold text-sm text-slate-900">{entry.phone}</p>
-                  {entry.reason && <p className="text-xs text-slate-500">{entry.reason}</p>}
+                  <p className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">{entry.phone}</p>
+                  {entry.reason && <p className="text-xs text-slate-500 dark:text-slate-400">{entry.reason}</p>}
                   <p className="text-[11px] text-slate-400">
                     {formatDateTime(entry.blocked_at, lang)}
                   </p>
@@ -1834,7 +1834,7 @@ export function BlockListView({ store, lang, onStoreUpdated }: BlockListViewProp
                   type="button"
                   disabled={saving}
                   onClick={() => handleUnblock(entry.phone)}
-                  className="min-h-[36px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer shrink-0"
+                  className="min-h-[36px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer shrink-0 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                 >
                   {lang === 'bn' ? 'আনব্লক' : 'Unblock'}
                 </button>
@@ -2189,13 +2189,13 @@ export function MarketingPoliciesView({
   return (
     <form onSubmit={handleSave} className="max-w-3xl space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+        <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5 dark:text-slate-100">
           <span className="w-9 h-9 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center">
             <Megaphone className="w-5 h-5" />
           </span>
           <span>{lang === 'bn' ? 'মার্কেটিং ও স্টোর পলিসি' : 'Marketing & Store Policies'}</span>
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 mt-1 dark:text-slate-400">
           {lang === 'bn'
             ? `${activeStoreName}-এর ফেসবুক পিক্সেল, সোশ্যাল লিংক, কাস্টম রিটার্ন/রিফান্ড নিয়ম এবং আইনি পলিসি পরিচালনা করুন।`
             : `Manage ad pixels, social links, custom return/refund rules, and storefront policies for ${activeStoreName}.`}
@@ -2203,14 +2203,14 @@ export function MarketingPoliciesView({
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {savedMsg && (
-        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{savedMsg}</span>
         </div>
@@ -2247,17 +2247,17 @@ export function MarketingPoliciesView({
       />
 
       {/* Social Media Links */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs dark:bg-slate-900 dark:border-slate-700">
         <div className="flex items-center gap-2">
           <Globe className="w-4 h-4 text-teal-600" />
-          <h2 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {lang === 'bn' ? 'সোশ্যাল মিডিয়া লিংক (ফুটারে দেখাবে)' : 'Social Links (Shown on Storefront Footer)'}
           </h2>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="space-y-1">
-            <label htmlFor="mkt-fb" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="mkt-fb" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Facebook Page URL
             </label>
             <input
@@ -2266,12 +2266,12 @@ export function MarketingPoliciesView({
               value={form.facebook_url}
               onChange={(e) => setForm((f) => ({ ...f, facebook_url: e.target.value }))}
               placeholder="https://facebook.com/yourshop"
-              className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500"
+              className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 dark:border-slate-700"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="mkt-ig" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="mkt-ig" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Instagram URL
             </label>
             <input
@@ -2280,12 +2280,12 @@ export function MarketingPoliciesView({
               value={form.instagram_url}
               onChange={(e) => setForm((f) => ({ ...f, instagram_url: e.target.value }))}
               placeholder="https://instagram.com/yourshop"
-              className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500"
+              className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 dark:border-slate-700"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="mkt-yt" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="mkt-yt" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               YouTube Channel URL
             </label>
             <input
@@ -2294,26 +2294,26 @@ export function MarketingPoliciesView({
               value={form.youtube_url}
               onChange={(e) => setForm((f) => ({ ...f, youtube_url: e.target.value }))}
               placeholder="https://youtube.com/@yourshop"
-              className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500"
+              className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 dark:border-slate-700"
             />
           </div>
         </div>
       </div>
 
       {/* Custom Return & Refund Policies (Seller-Controlled Toggle + Conditional Custom Inputs) */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs dark:bg-slate-900 dark:border-slate-700">
         <div
           className={`flex items-start justify-between gap-4 ${
-            returnPolicyEnabled ? 'pb-3 border-b border-slate-100' : ''
+            returnPolicyEnabled ? 'pb-3 border-b border-slate-100 dark:border-slate-800' : ''
           }`}
         >
           <div className="space-y-0.5">
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {lang === 'bn'
                 ? 'স্টোরফ্রন্ট ও অর্ডারে রিটার্ন ও রিফান্ড চালু করুন'
                 : 'Enable Return & Refund Policy'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {lang === 'bn'
                 ? 'চালু করলে অর্ডার প্যানেল ও স্টোরফ্রন্টে রিটার্ন/রিফান্ড অপশন ও আপনার নিয়মাবলী দেখাবে। বন্ধ রাখলে সব রিটার্ন অপশন লুকানো থাকবে।'
                 : 'Toggle ON to enable Return & Refund tabs across Orders & Storefront. Turn OFF to keep your shop clean without return/refund options.'}
@@ -2330,8 +2330,8 @@ export function MarketingPoliciesView({
                 : 'Enable Return & Refund Policy'
             }
             onClick={() => void handleToggleReturnPolicy()}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-60 ${
-              returnPolicyEnabled ? 'bg-violet-600' : 'bg-slate-200'
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-60${
+              returnPolicyEnabled ? 'bg-violet-600' : 'bg-slate-200 dark:bg-slate-700'
             }`}
           >
             <span
@@ -2345,10 +2345,10 @@ export function MarketingPoliciesView({
         {returnPolicyEnabled && (
           <div className="grid grid-cols-1 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="policy-custom-return" className="block text-sm font-bold text-slate-900">
+              <label htmlFor="policy-custom-return" className="block text-sm font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'কাস্টম রিটার্ন পলিসি (Custom Return Policy)' : 'Custom Return Policy'}
               </label>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'কোন ক্ষেত্রে এবং কত দিনের মধ্যে পণ্য রিটার্ন করা যাবে — আপনার নিজের ভাষায় লিখুন।'
                   : 'Write your store’s own return conditions, eligibility, and inspection instructions.'}
@@ -2363,15 +2363,15 @@ export function MarketingPoliciesView({
                     ? `উদাহরণ: ${activeStoreName}-এর নিজস্ব রিটার্ন নিয়মাবলী এখানে লিখুন...`
                     : `Write ${activeStoreName}'s custom return rules here...`
                 }
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed dark:border-slate-700"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="policy-custom-refund" className="block text-sm font-bold text-slate-900">
+              <label htmlFor="policy-custom-refund" className="block text-sm font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'কাস্টম রিফান্ড পলিসি (Custom Refund Policy)' : 'Custom Refund Policy'}
               </label>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'টাকা ফেরত দেওয়ার মাধ্যম ও নিয়মাবলী আপনার দোকান অনুযায়ী লিখুন।'
                   : 'Write your store’s own refund process, payment channels, and conditions.'}
@@ -2386,7 +2386,7 @@ export function MarketingPoliciesView({
                     ? `উদাহরণ: ${activeStoreName}-এর নিজস্ব রিফান্ড নিয়মাবলী এখানে লিখুন...`
                     : `Write ${activeStoreName}'s custom refund rules here...`
                 }
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed dark:border-slate-700"
               />
             </div>
           </div>
@@ -2394,19 +2394,19 @@ export function MarketingPoliciesView({
       </div>
 
       {/* Universal Terms, Privacy & Shipping Policies */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 shadow-2xs dark:bg-slate-900 dark:border-slate-700">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-start gap-2.5">
-            <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 dark:bg-teal-950/40 dark:text-teal-400">
               <FileText className="w-4 h-4" />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn'
                   ? `স্টোরের আইনি পলিসি (${activeStoreName})`
                   : `Storefront Legal Policies (${activeStoreName})`}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5 dark:text-slate-400">
                 {lang === 'bn'
                   ? `${activeStoreName}-এর নাম, যোগাযোগ ও ডেলিভারি চার্জ অনুযায়ী তৈরি — প্রয়োজনে এডিট করুন।`
                   : `Dynamically populated with ${activeStoreName}'s name, contact details, and delivery settings.`}
@@ -2417,7 +2417,7 @@ export function MarketingPoliciesView({
           <button
             type="button"
             onClick={handleResetDefaultPolicies}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors shrink-0 cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>
@@ -2430,10 +2430,10 @@ export function MarketingPoliciesView({
           {policyFields.map((field) => (
             <div key={field.key} className="space-y-1.5">
               <div>
-                <label htmlFor={field.id} className="block text-sm font-bold text-slate-900">
+                <label htmlFor={field.id} className="block text-sm font-bold text-slate-900 dark:text-slate-100">
                   {lang === 'bn' ? field.labelBn : field.labelEn}
                 </label>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5 dark:text-slate-400">
                   {lang === 'bn' ? field.hintBn : field.hintEn}
                 </p>
               </div>
@@ -2445,7 +2445,7 @@ export function MarketingPoliciesView({
                   const val = e.target.value;
                   setPolicies((p) => ({ ...p, [field.key]: val }));
                 }}
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed"
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-violet-500 leading-relaxed dark:border-slate-700"
               />
             </div>
           ))}

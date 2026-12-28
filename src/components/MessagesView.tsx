@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Bell,
+  CheckCircle2,
   Clock,
   Mail,
   MessageCircle,
@@ -19,6 +21,7 @@ import { formatDateTime } from '../lib/i18n';
 import {
   deleteStoreMessagesByIds,
   formatSupabaseError,
+  insertCustomerStoreNotification,
   markStoreMessagesRead,
   sendSellerMessageReply,
 } from '../lib/supabase';
@@ -77,6 +80,9 @@ export function MessagesView({
   const [search, setSearch] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [sendMode, setSendMode] = useState<'chat' | 'notification'>('chat');
+  const [notifTitle, setNotifTitle] = useState('');
+  const [notifSuccess, setNotifSuccess] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -234,13 +240,51 @@ export function MessagesView({
   };
 
   const submitReply = async () => {
-    if (!activeThread || !replyText.trim() || sending) return;
+    if (!activeThread || sending) return;
+    if (sendMode === 'notification') {
+      const cleanTitle = notifTitle.trim();
+      const cleanBody = replyText.trim();
+      if (!cleanTitle || !cleanBody) return;
+      setSending(true);
+      setErrorMsg(null);
+      setNotifSuccess(null);
+      try {
+        await insertCustomerStoreNotification({
+          store_id: store.id,
+          customer_phone: activeThread.customerPhone,
+          customer_name: activeThread.customerName,
+          title: cleanTitle,
+          message: cleanBody,
+          type: 'seller_manual',
+          source: 'seller_manual',
+          throwOnError: true,
+        });
+        setNotifTitle('');
+        setReplyText('');
+        if (composerRef.current) {
+          composerRef.current.style.height = 'auto';
+        }
+        setNotifSuccess(
+          lang === 'bn'
+            ? `"${activeThread.customerName}"-এর কাছে নোটিফিকেশন পাঠানো হয়েছে!`
+            : `Notification sent to ${activeThread.customerName}!`
+        );
+      } catch (err) {
+        setErrorMsg(formatSupabaseError(err, lang));
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    if (!replyText.trim()) return;
     const target =
       activeThread.latestCustomerMessage ?? activeThread.items[activeThread.items.length - 1];
     if (!target) return;
 
     setSending(true);
     setErrorMsg(null);
+    setNotifSuccess(null);
     try {
       const res = await sendSellerMessageReply(store.id, target, replyText);
       if (res.mode === 'updated') {
@@ -312,7 +356,7 @@ export function MessagesView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5 dark:text-slate-100">
             <span>{lang === 'bn' ? 'কাস্টমার মেসেজ' : 'Customer Messages'}</span>
             {totalUnread > 0 && (
               <span className="px-2 py-0.5 text-xs font-mono tabular-nums font-bold rounded-full bg-[#EF4444] text-white">
@@ -320,7 +364,7 @@ export function MessagesView({
               </span>
             )}
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-sm text-slate-500 mt-0.5 dark:text-slate-400">
             {lang === 'bn'
               ? 'কাস্টমার স্টোরফ্রন্ট থেকে আসা সব মেসেজ ও প্রশ্নের উত্তর এখান থেকে দিন'
               : 'Live customer inquiries synced in real time from your storefront'}
@@ -331,7 +375,7 @@ export function MessagesView({
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl active:scale-[0.96] transition-all cursor-pointer self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl active:scale-[0.96] transition-all cursor-pointer self-start sm:self-auto dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
@@ -339,7 +383,7 @@ export function MessagesView({
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2">
+        <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
@@ -350,47 +394,47 @@ export function MessagesView({
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-20 bg-white border border-slate-200 rounded-xl animate-pulse"
+              className="h-20 bg-white border border-slate-200 rounded-xl animate-pulse dark:bg-slate-900 dark:border-slate-700"
             />
           ))}
         </div>
       ) : tableMissing ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2 dark:bg-slate-900 dark:border-slate-700">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto dark:bg-slate-800">
             <MessageCircle className="w-6 h-6" />
           </div>
-          <p className="text-base font-semibold text-slate-900">
+          <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {lang === 'bn' ? 'মেসেজ ইনবক্স প্রস্তুত আছে' : 'Customer Messaging Ready'}
           </p>
-          <p className="text-sm text-slate-500 max-w-md mx-auto">
+          <p className="text-sm text-slate-500 max-w-md mx-auto dark:text-slate-400">
             {lang === 'bn'
               ? 'স্টোরফ্রন্ট থেকে কোনো কাস্টমার মেসেজ পাঠালেই এখানে রিয়েল-টাইম দেখাবে।'
               : 'As soon as customers send messages from your storefront, conversations will appear here in real time.'}
           </p>
         </div>
       ) : threads.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2 dark:bg-slate-900 dark:border-slate-700">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto dark:bg-slate-800">
             <MessageCircle className="w-6 h-6" />
           </div>
-          <p className="text-base font-semibold text-slate-900">
+          <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {lang === 'bn' ? 'এখনো কোনো মেসেজ আসেনি' : 'No customer messages yet'}
           </p>
-          <p className="text-sm text-slate-500 max-w-sm mx-auto">
+          <p className="text-sm text-slate-500 max-w-sm mx-auto dark:text-slate-400">
             {lang === 'bn'
               ? 'আপনার স্টোরফ্রন্ট থেকে ক্রেতারা কোনো প্রশ্ন বা মেসেজ পাঠালে সাথে সাথে এখানে দেখতে পাবেন।'
               : 'When shoppers contact your store from the storefront, their messages sync here automatically.'}
           </p>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[480px]">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[480px] dark:bg-slate-900 dark:border-slate-700">
           {/* Left Column: Conversation List */}
           <div
-            className={`lg:col-span-5 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col ${
+            className={`lg:col-span-5 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col dark:border-slate-700 ${
               activeThread ? 'hidden lg:flex' : 'flex'
             }`}
           >
-            <div className="p-3 border-b border-slate-100">
+            <div className="p-3 border-b border-slate-100 dark:border-slate-800">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -400,14 +444,14 @@ export function MessagesView({
                   placeholder={
                     lang === 'bn' ? 'নাম, ফোন বা মেসেজ খুঁজুন...' : 'Search name, phone, or message...'
                   }
-                  className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-600"
+                  className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-600 dark:bg-slate-950 dark:border-slate-700"
                 />
               </div>
             </div>
 
-            <div className="divide-y divide-slate-100 overflow-y-auto max-h-[540px]">
+            <div className="divide-y divide-slate-100 overflow-y-auto max-h-[540px] dark:divide-slate-800">
               {filteredThreads.length === 0 ? (
-                <p className="p-6 text-center text-xs text-slate-500">
+                <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
                   {lang === 'bn' ? 'কোনো মিল পাওয়া যায়নি' : 'No matching conversations'}
                 </p>
               ) : (
@@ -424,10 +468,10 @@ export function MessagesView({
                           : undefined
                       }
                       className={`w-full text-left px-4 py-3.5 transition-colors flex items-start gap-3 cursor-pointer ${
-                        isSelected ? '' : 'hover:bg-slate-50'
+                        isSelected ? '' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
-                      <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 font-display font-bold text-sm">
+                      <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 font-display font-bold text-sm dark:bg-slate-800 dark:text-slate-400">
                         {th.customerName.charAt(0).toUpperCase() || <User className="w-4 h-4" />}
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
@@ -435,8 +479,8 @@ export function MessagesView({
                           <span
                             className={`text-sm truncate ${
                               th.unreadCount > 0
-                                ? 'font-bold text-slate-900'
-                                : 'font-semibold text-slate-800'
+                                ? 'font-bold text-slate-900 dark:text-slate-100'
+                                : 'font-semibold text-slate-800 dark:text-slate-200'
                             }`}
                           >
                             {th.customerName}
@@ -446,7 +490,7 @@ export function MessagesView({
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs text-slate-500 truncate">{th.lastPreview}</p>
+                          <p className="text-xs text-slate-500 truncate dark:text-slate-400">{th.lastPreview}</p>
                           {th.unreadCount > 0 && (
                             <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-mono font-bold tabular-nums flex items-center justify-center shrink-0">
                               {th.unreadCount}
@@ -468,19 +512,19 @@ export function MessagesView({
 
           {/* Right Column: Active Chat Thread & Reply Composer */}
           <div
-            className={`lg:col-span-7 flex flex-col justify-between bg-slate-50/40 ${
+            className={`lg:col-span-7 flex flex-col justify-between bg-slate-50/40 dark:bg-slate-950/30 ${
               activeThread ? 'flex' : 'hidden lg:flex'
             }`}
           >
             {!activeThread ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
+                <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center dark:bg-slate-800">
                   <MessageCircle className="w-5 h-5" />
                 </div>
-                <p className="text-sm font-semibold text-slate-800">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                   {lang === 'bn' ? 'একটি কথোপকথন নির্বাচন করুন' : 'Select a conversation'}
                 </p>
-                <p className="text-xs text-slate-500 max-w-xs">
+                <p className="text-xs text-slate-500 max-w-xs dark:text-slate-400">
                   {lang === 'bn'
                     ? 'বাম দিকের তালিকা থেকে যেকোনো কাস্টমারের মেসেজ খুলে উত্তর দিন।'
                     : 'Choose any customer inquiry on the left to read details and reply.'}
@@ -489,7 +533,7 @@ export function MessagesView({
             ) : (
               <>
                 {/* Thread Header */}
-                <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 dark:bg-slate-900 dark:border-slate-700">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
@@ -497,19 +541,19 @@ export function MessagesView({
                         if (!stepBack()) setSelectedKey(null);
                       }}
                       aria-label={lang === 'bn' ? 'তালিকায় ফিরুন' : 'Back to list'}
-                      className="lg:hidden min-w-[36px] min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                      className="lg:hidden min-w-[36px] min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
                     >
                       <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm text-slate-900 truncate">
+                      <p className="font-semibold text-sm text-slate-900 truncate dark:text-slate-100">
                         {activeThread.customerName}
                       </p>
-                      <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+                      <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap dark:text-slate-400">
                         {activeThread.customerPhone && (
                           <a
                             href={`tel:${activeThread.customerPhone}`}
-                            className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline"
+                            className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline dark:text-teal-400"
                           >
                             <Phone className="w-3 h-3" />
                             <span>{activeThread.customerPhone}</span>
@@ -522,7 +566,7 @@ export function MessagesView({
                           </span>
                         )}
                         {activeThread.productTitle && (
-                          <span className="inline-flex items-center gap-1 text-slate-600">
+                          <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
                             <Package className="w-3 h-3" />
                             <span>{activeThread.productTitle}</span>
                           </span>
@@ -536,7 +580,7 @@ export function MessagesView({
                     onClick={() => setDeleteConfirm({ type: 'thread', thread: activeThread })}
                     title={lang === 'bn' ? 'পুরো কথোপকথন মুছুন' : 'Delete conversation'}
                     aria-label={lang === 'bn' ? 'পুরো কথোপকথন মুছুন' : 'Delete conversation'}
-                    className="min-w-[36px] min-h-[36px] rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    className="min-w-[36px] min-h-[36px] rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors dark:bg-rose-950/40 dark:border-rose-900/70"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -572,13 +616,13 @@ export function MessagesView({
                             className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm space-y-1 shadow-2xs ${
                               isSeller
                                 ? 'rounded-br-sm'
-                                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+                                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
                             }`}
                           >
                             {msg.subject && (
                               <p
                                 className={`text-xs font-bold ${
-                                  isSeller ? 'opacity-90' : 'text-slate-900'
+                                  isSeller ? 'opacity-90' : 'text-slate-900 dark:text-slate-100'
                                 }`}
                               >
                                 {msg.subject}
@@ -631,52 +675,151 @@ export function MessagesView({
                   })}
                 </div>
 
-                {/* Reply Composer (Enter inserts new line; Send button or Ctrl/Cmd+Enter sends) */}
+                {/* Reply Composer with Live Chat / Notification Mode Toggle */}
                 <form
                   onSubmit={handleSendReply}
-                  className="p-3 bg-white border-t border-slate-200 flex items-end gap-2"
+                  className="p-3 bg-white border-t border-slate-200 space-y-2.5 dark:bg-slate-900 dark:border-slate-700"
                 >
-                  <textarea
-                    ref={composerRef}
-                    rows={1}
-                    enterKeyHint="enter"
-                    value={replyText}
-                    onChange={(e) => {
-                      setReplyText(e.target.value);
-                      const el = e.currentTarget;
-                      el.style.height = 'auto';
-                      el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                        e.preventDefault();
-                        void submitReply();
+                  {/* 2-option Segmented Toggle: Live Chat vs Notification */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="inline-grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSendMode('chat');
+                          setNotifSuccess(null);
+                        }}
+                        style={
+                          sendMode === 'chat'
+                            ? { backgroundColor: brandColor, color: brandText }
+                            : undefined
+                        }
+                        className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          sendMode === 'chat'
+                            ? 'shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        }`}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'লাইভ চ্যাট' : 'Live Chat'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSendMode('notification');
+                          setNotifSuccess(null);
+                        }}
+                        style={
+                          sendMode === 'notification'
+                            ? { backgroundColor: brandColor, color: brandText }
+                            : undefined
+                        }
+                        className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          sendMode === 'notification'
+                            ? 'shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        }`}
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        <span>{lang === 'bn' ? 'নোটিফিকেশন' : 'Notification'}</span>
+                      </button>
+                    </div>
+
+                    {sendMode === 'notification' && (
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {lang === 'bn'
+                          ? 'শুধুমাত্র কাস্টমারের নোটিফিকেশন বক্সে যাবে'
+                          : 'Sent to customer notification inbox only'}
+                      </span>
+                    )}
+                  </div>
+
+                  {notifSuccess && (
+                    <div className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium flex items-center gap-2 dark:bg-emerald-950/40 dark:border-emerald-900/70 dark:text-emerald-200">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{notifSuccess}</span>
+                    </div>
+                  )}
+
+                  {sendMode === 'notification' && (
+                    <input
+                      type="text"
+                      value={notifTitle}
+                      onChange={(e) => {
+                        setNotifTitle(e.target.value);
+                        setNotifSuccess(null);
+                      }}
+                      maxLength={120}
+                      placeholder={
+                        lang === 'bn'
+                          ? 'নোটিফিকেশনের শিরোনাম (যেমন: স্পেশাল ডিসকাউন্ট / আপডেট)'
+                          : 'Notification title (e.g., Delivery Update / Special Offer)'
                       }
-                    }}
-                    placeholder={
-                      lang === 'bn'
-                        ? 'কাস্টমারকে উত্তর লিখুন... (নতুন লাইনের জন্য Enter, পাঠাতে বোতামে চাপুন)'
-                        : 'Write a reply... (Enter for new line, tap Send or Ctrl+Enter)'
-                    }
-                    className="flex-1 min-w-0 min-h-[42px] max-h-[140px] px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 resize-none overflow-y-auto leading-relaxed"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sending || !replyText.trim()}
-                    style={{ backgroundColor: brandColor, color: brandText }}
-                    className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:brightness-95 active:scale-[0.96] disabled:opacity-50 transition-all shrink-0 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>
-                      {sending
-                        ? lang === 'bn'
-                          ? 'পাঠানো হচ্ছে...'
-                          : 'Sending...'
-                        : lang === 'bn'
-                          ? 'উত্তর পাঠান'
-                          : 'Send Reply'}
-                    </span>
-                  </button>
+                      className="w-full min-h-[40px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-600 dark:bg-slate-950 dark:border-slate-700 dark:text-slate-100"
+                    />
+                  )}
+
+                  <div className="flex items-end gap-2">
+                    <textarea
+                      ref={composerRef}
+                      rows={sendMode === 'notification' ? 2 : 1}
+                      enterKeyHint="enter"
+                      value={replyText}
+                      onChange={(e) => {
+                        setReplyText(e.target.value);
+                        setNotifSuccess(null);
+                        const el = e.currentTarget;
+                        el.style.height = 'auto';
+                        el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                          e.preventDefault();
+                          void submitReply();
+                        }
+                      }}
+                      placeholder={
+                        sendMode === 'notification'
+                          ? lang === 'bn'
+                            ? 'কাস্টমারকে পাঠানোর নোটিফিকেশন বার্তা লিখুন...'
+                            : 'Write notification message for this customer...'
+                          : lang === 'bn'
+                            ? 'কাস্টমারকে উত্তর লিখুন... (নতুন লাইনের জন্য Enter, পাঠাতে বোতামে চাপুন)'
+                            : 'Write a reply... (Enter for new line, tap Send or Ctrl+Enter)'
+                      }
+                      className="flex-1 min-w-0 min-h-[42px] max-h-[140px] px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 resize-none overflow-y-auto leading-relaxed dark:bg-slate-950 dark:border-slate-700 dark:text-slate-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={
+                        sending ||
+                        !replyText.trim() ||
+                        (sendMode === 'notification' && !notifTitle.trim())
+                      }
+                      style={{ backgroundColor: brandColor, color: brandText }}
+                      className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:brightness-95 active:scale-[0.96] disabled:opacity-50 transition-all shrink-0 cursor-pointer"
+                    >
+                      {sendMode === 'notification' ? (
+                        <Bell className="w-3.5 h-3.5" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {sending
+                          ? lang === 'bn'
+                            ? 'পাঠানো হচ্ছে...'
+                            : 'Sending...'
+                          : sendMode === 'notification'
+                            ? lang === 'bn'
+                              ? 'নোটিফিকেশন পাঠান'
+                              : 'Send Alert'
+                            : lang === 'bn'
+                              ? 'উত্তর পাঠান'
+                              : 'Send Reply'}
+                      </span>
+                    </button>
+                  </div>
                 </form>
               </>
             )}

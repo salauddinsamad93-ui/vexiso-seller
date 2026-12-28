@@ -438,7 +438,7 @@ export function AccountProfileView({
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       {/* Page Title & Private Isolation Note */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 sm:p-5 flex items-start gap-3">
         <div
           className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
           style={{
@@ -449,10 +449,10 @@ export function AccountProfileView({
           <ShieldCheck className="w-5 h-5" />
         </div>
         <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+          <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
             {lang === 'bn' ? 'আমার অ্যাকাউন্ট ও প্রোফাইল' : 'Account & Profile'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
             {lang === 'bn'
               ? 'এটি আপনার ব্যক্তিগত ও গোপন মালিক প্রোফাইল। এখানকার কোনো তথ্য আপনার পাবলিক অনলাইন দোকান বা কাস্টমারের কাছে দেখানো হবে না।'
               : 'Private seller account details for your workspace only. None of this information is ever displayed on your public storefront or shown to customers.'}
@@ -462,21 +462,21 @@ export function AccountProfileView({
 
       {/* Feedback Alerts */}
       {profileError && (
-        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800">
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/70 flex items-start gap-2.5 text-sm text-rose-800 dark:text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
           <span>{profileError}</span>
         </div>
       )}
 
       {emailVerificationNotice && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-sm text-amber-900">
+        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/70 flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
           <Mail className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
           <span>{emailVerificationNotice}</span>
         </div>
       )}
 
       {profileSuccess && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-sm text-emerald-800">
+        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/70 flex items-start gap-2.5 text-sm text-emerald-800 dark:text-emerald-200">
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
           <span>{profileSuccess}</span>
         </div>
@@ -484,13 +484,13 @@ export function AccountProfileView({
 
       <form onSubmit={handleSaveProfile} className="space-y-5">
         {/* 1. Owner Avatar Card */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'প্রোফাইল ছবি (অ্যাভাটার)' : 'Owner Avatar'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {lang === 'bn'
                   ? 'বর্গাকার ছবি স্বয়ংক্রিয়ভাবে অপ্টিমাইজ হয়ে সংরক্ষিত হবে'
                   : 'Square photo automatically compressed to WebP (512×512)'}
@@ -539,7 +539,7 @@ export function AccountProfileView({
                 type="button"
                 disabled={avatarBusy}
                 onClick={() => avatarInputRef.current?.click()}
-                className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Camera className="w-4 h-4 text-slate-600" />
                 <span>
@@ -569,16 +569,16 @@ export function AccountProfileView({
         </section>
 
         {/* 2. Personal Contact Card */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
               <User className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'ব্যক্তিগত যোগাযোগের তথ্য' : 'Personal Contact'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'মালিকের নাম, ভেরিফাইড ইমেইল ও ব্যক্তিগত মোবাইল নম্বর'
                   : 'Owner name, verified email, and private phone numbers'}
@@ -589,7 +589,7 @@ export function AccountProfileView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Full Name */}
             <div className="sm:col-span-2 space-y-1.5">
-              <label htmlFor="owner-full-name" className="block text-sm font-medium text-slate-700">
+              <label htmlFor="owner-full-name" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? 'পুরো নাম (Full Name)' : 'Full Name'}
               </label>
               <input
@@ -601,14 +601,14 @@ export function AccountProfileView({
                   setProfileSuccess(null);
                 }}
                 placeholder={lang === 'bn' ? 'যেমন: মো. আরিফুল ইসলাম' : 'e.g., Md. Ariful Islam'}
-                className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400"
               />
             </div>
 
             {/* Email Address + Status Badge */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="owner-email" className="block text-sm font-medium text-slate-700">
+                <label htmlFor="owner-email" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                   {lang === 'bn' ? 'ইমেইল ঠিকানা' : 'Email Address'}
                 </label>
                 <span
@@ -645,7 +645,7 @@ export function AccountProfileView({
                     setProfileSuccess(null);
                   }}
                   placeholder="you@example.com"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400"
                 />
               </div>
             </div>
@@ -653,7 +653,7 @@ export function AccountProfileView({
             {/* Mobile Number + Status Badge */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="owner-phone" className="block text-sm font-medium text-slate-700">
+                <label htmlFor="owner-phone" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                   {lang === 'bn' ? 'মোবাইল নম্বর' : 'Mobile Number'}
                 </label>
                 <span
@@ -690,14 +690,14 @@ export function AccountProfileView({
                     setProfileSuccess(null);
                   }}
                   placeholder="01XXXXXXXXX"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 font-mono"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400 font-mono"
                 />
               </div>
             </div>
 
             {/* Alternative / Emergency Phone (optional) */}
             <div className="sm:col-span-2 space-y-1.5">
-              <label htmlFor="owner-alt-phone" className="block text-sm font-medium text-slate-700">
+              <label htmlFor="owner-alt-phone" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {lang === 'bn'
                   ? 'বিকল্প / জরুরি মোবাইল নম্বর (ঐচ্ছিক)'
                   : 'Alternative / Emergency Phone (Optional)'}
@@ -713,7 +713,7 @@ export function AccountProfileView({
                     setProfileSuccess(null);
                   }}
                   placeholder={lang === 'bn' ? 'যেমন: 01XXXXXXXXX' : 'e.g., 01XXXXXXXXX'}
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 font-mono"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400 font-mono"
                 />
               </div>
             </div>
@@ -721,16 +721,16 @@ export function AccountProfileView({
         </section>
 
         {/* 3. Personal Address Card */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
               <MapPin className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'ব্যক্তিগত ঠিকানা' : 'Personal Address'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'আপনার বিভাগ, জেলা ও ব্যক্তিগত ঠিকানা (কাস্টমারকে দেখানো হবে না)'
                   : 'Your division, district, and private residential address'}
@@ -741,7 +741,7 @@ export function AccountProfileView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Division (WhiteSelectSheet) */}
             <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? 'বিভাগ (Division)' : 'Division'}
               </label>
               <WhiteSelectSheet
@@ -758,7 +758,7 @@ export function AccountProfileView({
 
             {/* District (WhiteSelectSheet) */}
             <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? 'জেলা (District)' : 'District'}
               </label>
               <WhiteSelectSheet
@@ -776,7 +776,7 @@ export function AccountProfileView({
 
             {/* Full Personal Address */}
             <div className="sm:col-span-2 space-y-1.5">
-              <label htmlFor="owner-address" className="block text-sm font-medium text-slate-700">
+              <label htmlFor="owner-address" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? 'সম্পূর্ণ ব্যক্তিগত ঠিকানা' : 'Full Personal Address'}
               </label>
               <textarea
@@ -792,7 +792,7 @@ export function AccountProfileView({
                     ? 'বাসা নম্বর, রোড, এলাকা / থানা...'
                     : 'House/Holding no., road, area / upazila...'
                 }
-                className="w-full px-3.5 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 resize-y"
+                className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400 resize-y"
               />
             </div>
           </div>
@@ -827,17 +827,17 @@ export function AccountProfileView({
       </form>
 
       {/* 4. Security & Password Card (Real Supabase Auth Only) */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
               <KeyRound className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'নিরাপত্তা ও পাসওয়ার্ড' : 'Security & Password'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'সরাসরি Supabase Auth-এর মাধ্যমে পাসওয়ার্ড ও সেশন পরিচালনা করুন'
                   : 'Managed exclusively through Supabase Auth — passwords are never stored in the store database'}
@@ -858,7 +858,7 @@ export function AccountProfileView({
         </div>
 
         {!hasAuthSession && (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs sm:text-sm text-amber-900">
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/70 flex items-start gap-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
             <span>
               {lang === 'bn'
@@ -869,14 +869,14 @@ export function AccountProfileView({
         )}
 
         {securityError && (
-          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800">
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/70 flex items-start gap-2.5 text-sm text-rose-800 dark:text-rose-200">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
             <span>{securityError}</span>
           </div>
         )}
 
         {securitySuccess && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-sm text-emerald-800">
+          <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/70 flex items-start gap-2.5 text-sm text-emerald-800 dark:text-emerald-200">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
             <span>{securitySuccess}</span>
           </div>
@@ -886,7 +886,7 @@ export function AccountProfileView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* New Password */}
             <div className="space-y-1.5">
-              <label htmlFor="owner-new-password" className="block text-sm font-medium text-slate-700">
+              <label htmlFor="owner-new-password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? 'নতুন পাসওয়ার্ড (সর্বনিম্ন ৮ অক্ষর)' : 'New Password (min 8 chars)'}
               </label>
               <div className="relative">
@@ -903,7 +903,7 @@ export function AccountProfileView({
                   autoComplete="new-password"
                   disabled={!hasAuthSession || updatingPassword}
                   placeholder="••••••••"
-                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-400"
+                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400 disabled:bg-slate-50 dark:disabled:bg-slate-900 disabled:text-slate-400 dark:disabled:text-slate-600"
                 />
                 <button
                   type="button"
@@ -918,7 +918,7 @@ export function AccountProfileView({
                         ? 'পাসওয়ার্ড দেখুন'
                         : 'Show password'
                   }
-                  className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-lg absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer disabled:opacity-40"
+                  className="w-9 h-9 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 rounded-lg absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer disabled:opacity-40"
                 >
                   {showNewPassword ? (
                     <EyeOff className="w-4 h-4" />
@@ -933,7 +933,7 @@ export function AccountProfileView({
             <div className="space-y-1.5">
               <label
                 htmlFor="owner-confirm-password"
-                className="block text-sm font-medium text-slate-700"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300"
               >
                 {lang === 'bn' ? 'পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm Password'}
               </label>
@@ -951,7 +951,7 @@ export function AccountProfileView({
                   autoComplete="new-password"
                   disabled={!hasAuthSession || updatingPassword}
                   placeholder="••••••••"
-                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 text-sm bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-400"
+                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400 disabled:bg-slate-50 dark:disabled:bg-slate-900 disabled:text-slate-400 dark:disabled:text-slate-600"
                 />
                 <button
                   type="button"
@@ -966,7 +966,7 @@ export function AccountProfileView({
                         ? 'পাসওয়ার্ড দেখুন'
                         : 'Show password'
                   }
-                  className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-lg absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer disabled:opacity-40"
+                  className="w-9 h-9 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 rounded-lg absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer disabled:opacity-40"
                 >
                   {showConfirmPassword ? (
                     <EyeOff className="w-4 h-4" />
@@ -983,12 +983,12 @@ export function AccountProfileView({
               type="button"
               disabled={!hasAuthSession || sendingResetEmail}
               onClick={handleSendResetEmail}
-              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
             >
               {sendingResetEmail ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Mail className="w-4 h-4 text-slate-500" />
+                <Mail className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               )}
               <span>
                 {sendingResetEmail
@@ -1004,7 +1004,7 @@ export function AccountProfileView({
             <button
               type="submit"
               disabled={!hasAuthSession || updatingPassword}
-              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
             >
               {updatingPassword ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

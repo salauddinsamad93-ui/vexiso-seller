@@ -33,7 +33,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
-import { getContrastTextColor } from '../lib/colorUtils';
+import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
 import {
   COPY,
   formatDateTime,
@@ -46,7 +46,6 @@ import {
   deleteStoreOrder,
   deleteStoreReturnRequest,
   formatSupabaseError,
-  insertAutomatedSellerOrderMessage,
   insertCustomerStoreNotification,
   saveSellerReviewReply,
   updateOrderStatus,
@@ -183,48 +182,48 @@ function buildOrderNotificationContent(
   switch (nextStatus) {
     case 'confirmed':
       return {
-        title: `অর্ডার কনফার্ম হয়েছে (${orderCode})`,
-        message: `${shop} আপনার অর্ডার ${orderCode} কনফার্ম করেছে।`,
+        title: `অর্ডার কনফার্ম হয়েছে / Order Confirmed (${orderCode})`,
+        message: `${shop} আপনার অর্ডার ${orderCode} কনফার্ম করেছে। Your order ${orderCode} has been confirmed by ${shop}.`,
       };
     case 'packed':
       return {
-        title: `অর্ডার প্যাক করা হয়েছে (${orderCode})`,
-        message: `${shop}-এ আপনার অর্ডার ${orderCode} প্যাকিং সম্পন্ন হয়েছে।`,
+        title: `অর্ডার প্যাক করা হয়েছে / Order Packed (${orderCode})`,
+        message: `${shop}-এ আপনার অর্ডার ${orderCode} প্যাকিং সম্পন্ন হয়েছে। Your order ${orderCode} is packed and ready for dispatch.`,
       };
     case 'shipped':
       return {
-        title: `অর্ডার ডেলিভারিতে পাঠানো হয়েছে (${orderCode})`,
-        message: `আপনার অর্ডার ${orderCode} কুরিয়ারে পাঠানো হয়েছে।`,
+        title: `অর্ডার পাঠানো হয়েছে / Order Shipped (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode} কুরিয়ারে পাঠানো হয়েছে। Your order ${orderCode} has been shipped.`,
       };
     case 'delivered':
       return {
-        title: `অর্ডার ডেলিভারি সম্পন্ন (${orderCode})`,
-        message: `আপনার অর্ডার ${orderCode} সফলভাবে ডেলিভারি হয়েছে। রিভিউ দিতে ভুলবেন না!`,
+        title: `অর্ডার ডেলিভারি সম্পন্ন / Order Delivered (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode} সফলভাবে ডেলিভারি হয়েছে। Your order ${orderCode} has been delivered. Thank you for shopping with ${shop}!`,
       };
     case 'return_requested':
       return {
-        title: `রিটার্ন / রিফান্ড আবেদন (${orderCode})`,
-        message: `${shop} আপনার অর্ডার ${orderCode}-এর রিটার্ন/রিফান্ড আবেদনটি যাচাই করছে।`,
+        title: `রিটার্ন / রিফান্ড আবেদন / Return Requested (${orderCode})`,
+        message: `${shop} আপনার অর্ডার ${orderCode}-এর রিটার্ন/রিফান্ড আবেদনটি যাচাই করছে। ${shop} is reviewing your return request for ${orderCode}.`,
       };
     case 'cancelled':
       return {
-        title: `অর্ডার বাতিল করা হয়েছে (${orderCode})`,
-        message: `দুঃখিত, আপনার অর্ডার ${orderCode} বাতিল করা হয়েছে।`,
+        title: `অর্ডার বাতিল হয়েছে / Order Cancelled (${orderCode})`,
+        message: `দুঃখিত, আপনার অর্ডার ${orderCode} বাতিল করা হয়েছে। Sorry, your order ${orderCode} has been cancelled.`,
       };
     case 'returned':
       return {
-        title: `অর্ডার রিটার্ন আপডেট (${orderCode})`,
-        message: `আপনার অর্ডার ${orderCode} রিটার্ন হিসেবে মার্ক করা হয়েছে।`,
+        title: `অর্ডার রিটার্ন আপডেট / Order Returned (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode} রিটার্ন হিসেবে মার্ক করা হয়েছে। Your order ${orderCode} has been marked as returned.`,
       };
     case 'refunded':
       return {
-        title: `অর্ডার রিফান্ড সম্পন্ন (${orderCode})`,
-        message: `${shop} আপনার অর্ডার ${orderCode}-এর রিফান্ড সম্পন্ন করেছে।`,
+        title: `রিফান্ড সম্পন্ন / Order Refunded (${orderCode})`,
+        message: `${shop} আপনার অর্ডার ${orderCode}-এর রিফান্ড সম্পন্ন করেছে। ${shop} has completed the refund for ${orderCode}.`,
       };
     default:
       return {
-        title: `অর্ডার স্ট্যাটাস আপডেট (${orderCode})`,
-        message: `আপনার অর্ডার ${orderCode}-এর স্ট্যাটাস আপডেট হয়েছে।`,
+        title: `অর্ডার স্ট্যাটাস আপডেট / Order Updated (${orderCode})`,
+        message: `আপনার অর্ডার ${orderCode}-এর স্ট্যাটাস আপডেট হয়েছে। Your order ${orderCode} status has been updated.`,
       };
   }
 }
@@ -252,6 +251,10 @@ export function OrdersView({
   const dynamicStoreName =
     (store?.name || formatStoreSubdomain(store?.subdomain, '') || 'Store').trim();
   const returnPolicyEnabled = Boolean(store?.return_policy_enabled);
+  const brandColor = store?.primary_color || '#0F766E';
+  const brandText = getContrastTextColor(brandColor);
+  const brandBorderStyle = { borderColor: hexToRgba(brandColor, 0.38) };
+  const brandTintBg = hexToRgba(brandColor, 0.08);
 
   const [sectionTab, setSectionTab] = useState<'orders' | 'returns'>('orders');
   const [channelFilter, setChannelFilter] = useState<'all' | OrderChannel>('all');
@@ -586,22 +589,32 @@ export function OrdersView({
     return map;
   }, [products]);
 
-  const resolveProductForItem = (item: OrderItem): ProductRecord | undefined => {
+  const resolveProductForItem = (item: OrderItem, strictIdOnly = false): ProductRecord | undefined => {
     if (item.product_id) {
       const byId = productById.get(item.product_id);
       if (byId) return byId;
     }
+    if (strictIdOnly) return undefined;
     const cleanTitle = (item.title || '').trim().toLowerCase();
     if (cleanTitle) return productByTitle.get(cleanTitle);
     return undefined;
   };
 
-  const resolveItemThumbnail = (item: OrderItem): string | undefined => {
-    const prod = resolveProductForItem(item);
+  const resolveItemThumbnail = (item: OrderItem, order?: OrderRecord): string | undefined => {
+    const isLandingOrder = Boolean(
+      order?.landing_page_id ||
+        order?.landing_package_qty ||
+        order?.landing_page_hero_image ||
+        item.landing_package_qty ||
+        item.hero_image
+    );
+    const prod = resolveProductForItem(item, isLandingOrder);
     return (
+      item.image_url ||
       item.thumbnail_url ||
       item.image ||
-      item.image_url ||
+      item.hero_image ||
+      (isLandingOrder ? order?.landing_page_hero_image : undefined) ||
       getPrimaryProductImage(prod) ||
       undefined
     );
@@ -781,9 +794,12 @@ export function OrdersView({
       void insertCustomerStoreNotification({
         store_id: storeId,
         customer_phone: updated.customer_phone || updated.sender_phone || null,
+        customer_name: updated.customer_name,
+        order_id: updated.id,
         title: notif.title,
         message: notif.message,
         type: 'order',
+        source: 'auto_order',
       });
     } catch (err) {
       const msg = formatSupabaseError(err, lang);
@@ -905,17 +921,12 @@ export function OrdersView({
       void insertCustomerStoreNotification({
         store_id: storeId,
         customer_phone: updated.customer_phone || updated.sender_phone || null,
-        title: `${providerMeta.en} — #${orderCode}`,
-        message: `${dynamicStoreName} আপনার অর্ডার #${orderCode} ${providerMeta.en}-এর মাধ্যমে ডেলিভারিতে পাঠিয়েছে${trackingInfo}।`,
-        type: 'order',
-      });
-
-      void insertAutomatedSellerOrderMessage({
-        store_id: storeId,
         customer_name: updated.customer_name,
-        customer_phone: updated.customer_phone || updated.sender_phone || null,
         order_id: updated.id,
-        message: `আপনার অর্ডার #${orderCode} ${providerMeta.en}-এ বুকিং করা হয়েছে${trackingInfo}। শীঘ্রই ডেলিভারিম্যান যোগাযোগ করবে।`,
+        title: `অর্ডার পাঠানো হয়েছে / Shipped via ${providerMeta.en} (#${orderCode})`,
+        message: `${dynamicStoreName} আপনার অর্ডার #${orderCode} ${providerMeta.en}-এর মাধ্যমে ডেলিভারিতে পাঠিয়েছে${trackingInfo}। Your order #${orderCode} has been dispatched via ${providerMeta.en}${trackingInfo}.`,
+        type: 'order',
+        source: 'auto_order',
       });
 
       setCourierOrder(null);
@@ -1100,22 +1111,16 @@ export function OrdersView({
             : `Hello ${customerName}, unfortunately your return/refund request for order #${orderCode} is not eligible for the following reason: ${note}`;
       }
 
-      await Promise.all([
-        insertCustomerStoreNotification({
-          store_id: storeId,
-          customer_phone: customerPhone,
-          title: notifTitle,
-          message: notifMessage,
-          type: 'order',
-        }),
-        insertAutomatedSellerOrderMessage({
-          store_id: storeId,
-          customer_name: customerName,
-          customer_phone: customerPhone,
-          order_id: linkedOrderId,
-          message: chatMessage,
-        }),
-      ]);
+      await insertCustomerStoreNotification({
+        store_id: storeId,
+        customer_phone: customerPhone,
+        customer_name: customerName,
+        order_id: linkedOrderId,
+        title: notifTitle,
+        message: `${notifMessage}${chatMessage ? ` ${chatMessage}` : ''}`,
+        type: 'order',
+        source: 'auto_order',
+      });
 
       setReviewSheetTarget(null);
       setBannerMsg(
@@ -1220,10 +1225,10 @@ export function OrdersView({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
+          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight dark:text-slate-100">
             {t.orders.title}
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-sm text-slate-500 mt-0.5 dark:text-slate-400">
             {sectionTab === 'returns'
               ? lang === 'bn'
                 ? 'কাস্টমারদের পাঠানো রিটার্ন ও রিফান্ড অনুরোধ, কারণ এবং ছবি যাচাই করে সিদ্ধান্ত নিন'
@@ -1237,17 +1242,17 @@ export function OrdersView({
         {/* Sleek Channel Filter Bar (All | Online | In Shop | Return & Refund) + Square "+" Button + Date Filter */}
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto w-full sm:w-auto">
           <div className="flex items-start sm:items-center gap-2 w-full sm:w-auto">
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl flex-1 sm:flex-initial min-w-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl flex-1 sm:flex-initial min-w-0 dark:bg-slate-800 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => {
                   setSectionTab('orders');
                   setChannelFilter('all');
                 }}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer${
                   sectionTab === 'orders' && channelFilter === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <span>{lang === 'bn' ? 'সব' : 'All'}</span>
@@ -1262,10 +1267,10 @@ export function OrdersView({
                   setSectionTab('orders');
                   setChannelFilter('online');
                 }}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer${
                   sectionTab === 'orders' && channelFilter === 'online'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <Globe className="w-3.5 h-3.5 text-indigo-600" />
@@ -1281,10 +1286,10 @@ export function OrdersView({
                   setSectionTab('orders');
                   setChannelFilter('in_shop');
                 }}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer${
                   sectionTab === 'orders' && channelFilter === 'in_shop'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <Store className="w-3.5 h-3.5 text-orange-600" />
@@ -1298,10 +1303,10 @@ export function OrdersView({
                 <button
                   type="button"
                   onClick={() => setSectionTab('returns')}
-                  className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer${
                     sectionTab === 'returns'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
@@ -1340,7 +1345,7 @@ export function OrdersView({
           </div>
 
           {sectionTab === 'orders' && (
-            <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-xs">
+            <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-xs dark:bg-slate-900 dark:border-slate-700">
               {(
                 [
                   { key: 'today', en: 'Today', bn: 'আজ' },
@@ -1359,10 +1364,10 @@ export function OrdersView({
                       setEndDate('');
                       setDateFilter(d.key);
                     }}
-                    className={`min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-lg active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer${
                       isSelected
                         ? 'bg-slate-900 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {lang === 'bn' ? d.bn : d.en}
@@ -1375,7 +1380,7 @@ export function OrdersView({
       </div>
 
       {bannerMsg && (
-        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center justify-between gap-2 flex-wrap">
+        <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-center justify-between gap-2 flex-wrap dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{bannerMsg}</span>
@@ -1386,14 +1391,14 @@ export function OrdersView({
                 <button
                   type="button"
                   onClick={() => handleShareOrPrintOrder(lastCreatedOrder)}
-                  className="px-2.5 py-1 text-xs font-semibold bg-white border border-emerald-200 text-emerald-800 rounded-lg hover:bg-emerald-100 cursor-pointer"
+                  className="px-2.5 py-1 text-xs font-semibold bg-white border border-emerald-200 text-emerald-800 rounded-lg hover:bg-emerald-100 cursor-pointer dark:bg-slate-900 dark:border-emerald-900/70 dark:text-emerald-200"
                 >
                   {lang === 'bn' ? 'ইনভয়েস' : 'Invoice'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPosReceiptOrder(lastCreatedOrder)}
-                  className="px-2.5 py-1 text-xs font-semibold bg-white border border-emerald-200 text-emerald-800 rounded-lg hover:bg-emerald-100 cursor-pointer"
+                  className="px-2.5 py-1 text-xs font-semibold bg-white border border-emerald-200 text-emerald-800 rounded-lg hover:bg-emerald-100 cursor-pointer dark:bg-slate-900 dark:border-emerald-900/70 dark:text-emerald-200"
                 >
                   {lang === 'bn' ? 'প্রিন্ট (POS)' : 'Print (POS)'}
                 </button>
@@ -1414,7 +1419,7 @@ export function OrdersView({
       )}
 
       {errorMsg && (
-        <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start justify-between gap-2">
+        <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start justify-between gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
@@ -1432,14 +1437,14 @@ export function OrdersView({
 
       {sectionTab === 'returns' && returnPolicyEnabled ? (
         returnRequestsTableMissing && consolidatedReturnCases.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2 dark:bg-slate-900 dark:border-slate-700">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto dark:bg-slate-800">
               <RotateCcw className="w-6 h-6" />
             </div>
-            <p className="text-base font-semibold text-slate-900">
+            <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {lang === 'bn' ? 'রিটার্ন ও রিফান্ড ইনবক্স প্রস্তুত' : 'Return & Refund Ready'}
             </p>
-            <p className="text-sm text-slate-500 max-w-md mx-auto">
+            <p className="text-sm text-slate-500 max-w-md mx-auto dark:text-slate-400">
               {lang === 'bn'
                 ? 'কাস্টমাররা স্টোরফ্রন্ট থেকে কোনো পণ্যের রিটার্ন বা রিফান্ড আবেদন করলেই এখানে ছবি ও কারণসহ দেখাবে।'
                 : 'When shoppers submit a return or refund request from your storefront, their reason and verification photos will appear here.'}
@@ -1448,7 +1453,7 @@ export function OrdersView({
         ) : (
           <div className="space-y-3">
             {/* Compact Return & Refund Sub-Filter Pills */}
-            <div className="flex items-center gap-1.5 p-1 bg-slate-100 border border-slate-200/80 rounded-xl overflow-x-auto">
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100 border border-slate-200/80 rounded-xl overflow-x-auto dark:bg-slate-800">
               {RETURN_SUB_FILTERS.map((sub) => {
                 const isSelected = returnSubFilter === sub.key;
                 const count = returnCountsByStatus[sub.key] || 0;
@@ -1457,18 +1462,18 @@ export function OrdersView({
                     key={sub.key}
                     type="button"
                     onClick={() => setReturnSubFilter(sub.key)}
-                    className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer${
                       isSelected
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                     }`}
                   >
                     <span>{lang === 'bn' ? sub.bn : sub.en}</span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold leading-none ${
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-bold leading-none${
                         isSelected
                           ? 'bg-slate-900 text-white'
-                          : 'bg-slate-200/90 text-slate-700'
+                          : 'bg-slate-200/90 text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       {count}
@@ -1479,11 +1484,11 @@ export function OrdersView({
             </div>
 
             {filteredReturnCases.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2.5">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2.5 dark:bg-slate-900 dark:border-slate-700">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto dark:bg-slate-800">
                   <RotateCcw className="w-6 h-6" />
                 </div>
-                <p className="text-base font-semibold text-slate-900">
+                <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   {consolidatedReturnCases.length === 0
                     ? lang === 'bn'
                       ? 'এখনো কোনো রিটার্ন বা রিফান্ড অনুরোধ আসেনি'
@@ -1492,7 +1497,7 @@ export function OrdersView({
                       ? 'এই ফিল্টারে কোনো অনুরোধ নেই'
                       : 'No requests match this filter'}
                 </p>
-                <p className="text-sm text-slate-500 max-w-sm mx-auto">
+                <p className="text-sm text-slate-500 max-w-sm mx-auto dark:text-slate-400">
                   {consolidatedReturnCases.length === 0
                     ? lang === 'bn'
                       ? 'কোনো ক্রেতা রিটার্ন/রিফান্ড আবেদন করলে এখানে বিস্তারিত ও ছবি দেখা যাবে।'
@@ -1505,7 +1510,7 @@ export function OrdersView({
                   <button
                     type="button"
                     onClick={() => setReturnSubFilter('all')}
-                    className="inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                    className="inline-flex items-center px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                   >
                     {lang === 'bn' ? 'সবগুলো দেখুন' : 'Show All Requests'}
                   </button>
@@ -1557,25 +1562,25 @@ export function OrdersView({
                   return (
                     <div
                       key={key}
-                      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs"
+                      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs dark:bg-slate-900 dark:border-slate-700"
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-bold text-sm text-slate-900">
+                            <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
                               #{reqCode}
                             </span>
-                            <span className="text-sm font-semibold text-slate-800 truncate">
+                            <span className="text-sm font-semibold text-slate-800 truncate dark:text-slate-200">
                               {customerName}
                             </span>
                             <span
-                              className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${reqTypeMeta.badgeClass}`}
+                              className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap${reqTypeMeta.badgeClass}`}
                             >
                               {lang === 'bn' ? reqTypeMeta.bn : reqTypeMeta.en}
                             </span>
                             {statusBadge && (
                               <span
-                                className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${statusBadge.className}`}
+                                className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap${statusBadge.className}`}
                               >
                                 {statusBadge.label}
                               </span>
@@ -1585,7 +1590,7 @@ export function OrdersView({
                               (linkedOrder.status === 'returned' ||
                                 linkedOrder.status === 'refunded') && (
                                 <span
-                                  className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap ${ORDER_STATUS_META[linkedOrder.status].colorClass}`}
+                                  className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border whitespace-nowrap${ORDER_STATUS_META[linkedOrder.status].colorClass}`}
                                 >
                                   {lang === 'bn'
                                     ? ORDER_STATUS_META[linkedOrder.status].bn
@@ -1594,11 +1599,11 @@ export function OrdersView({
                               )}
                           </div>
 
-                          <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
+                          <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap dark:text-slate-400">
                             {customerPhone && (
                               <a
                                 href={`tel:${customerPhone}`}
-                                className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline"
+                                className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline dark:text-teal-400"
                               >
                                 <Phone className="w-3 h-3" />
                                 <span>{customerPhone}</span>
@@ -1611,7 +1616,7 @@ export function OrdersView({
                               </span>
                             )}
                             {linkedOrder && (
-                              <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                              <span className="font-mono font-semibold text-slate-700 tabular-nums dark:text-slate-300">
                                 {formatTaka(linkedOrder.total_amount, lang)}
                               </span>
                             )}
@@ -1636,7 +1641,7 @@ export function OrdersView({
                               onClick={() => setDeleteReturnTarget(req)}
                               title={lang === 'bn' ? 'অনুরোধ মুছুন' : 'Delete Request'}
                               aria-label={lang === 'bn' ? 'অনুরোধ মুছুন' : 'Delete Request'}
-                              className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1646,7 +1651,7 @@ export function OrdersView({
                               onClick={() => setDeleteTarget(linkedOrder)}
                               title={lang === 'bn' ? 'অর্ডার মুছুন' : 'Delete Order'}
                               aria-label={lang === 'bn' ? 'অর্ডার মুছুন' : 'Delete Order'}
-                              className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1656,8 +1661,8 @@ export function OrdersView({
 
                       {req ? (
                         <>
-                          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2">
-                            <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2 dark:bg-slate-950">
+                            <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap dark:text-slate-200">
                               {req.reason ||
                                 (lang === 'bn'
                                   ? 'কোনো লিখিত কারণ দেওয়া হয়নি।'
@@ -1665,12 +1670,12 @@ export function OrdersView({
                             </p>
 
                             {(req.refund_method || req.refund_account) && (
-                              <div className="flex items-center gap-2 text-xs text-slate-700 pt-2 border-t border-slate-200/70">
-                                <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                                <span className="text-slate-500">
+                              <div className="flex items-center gap-2 text-xs text-slate-700 pt-2 border-t border-slate-200/70 dark:text-slate-300">
+                                <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0 dark:text-teal-400" />
+                                <span className="text-slate-500 dark:text-slate-400">
                                   {lang === 'bn' ? 'রিফান্ড অ্যাকাউন্ট:' : 'Refund Account:'}
                                 </span>
-                                <span className="font-mono font-semibold text-slate-900">
+                                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                                   {[req.refund_method, req.refund_account].filter(Boolean).join(' · ')}
                                 </span>
                               </div>
@@ -1684,7 +1689,7 @@ export function OrdersView({
                                   key={`${req.id}-photo-${idx}`}
                                   type="button"
                                   onClick={() => setLightboxPhoto(photoUrl)}
-                                  className="group relative w-16 h-16 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden cursor-pointer hover:border-teal-500 transition-colors"
+                                  className="group relative w-16 h-16 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden cursor-pointer hover:border-teal-500 transition-colors dark:border-slate-700 dark:bg-slate-800"
                                   aria-label={
                                     lang === 'bn' ? 'ছবি বড় করে দেখুন' : 'Zoom verification photo'
                                   }
@@ -1704,7 +1709,7 @@ export function OrdersView({
 
                           {(req.status === 'refunded' &&
                             (req.refund_amount != null || req.refund_method || req.refund_trx_id)) && (
-                            <div className="flex items-center gap-2 text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2 flex-wrap">
+                            <div className="flex items-center gap-2 text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2 flex-wrap dark:text-teal-300 dark:bg-teal-950/40 dark:border-teal-800/70">
                               <Wallet className="w-3.5 h-3.5 shrink-0" />
                               <span className="font-semibold">
                                 {lang === 'bn' ? 'রিফান্ড তথ্য:' : 'Refund Details:'}
@@ -1724,8 +1729,8 @@ export function OrdersView({
                           )}
 
                           {req.seller_note && (
-                            <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
-                              <span className="font-semibold text-slate-800">
+                            <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 dark:text-slate-400 dark:bg-slate-950 dark:border-slate-700">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
                                 {lang === 'bn' ? 'আপনার নোট: ' : 'Seller Note: '}
                               </span>
                               {req.seller_note}
@@ -1734,7 +1739,7 @@ export function OrdersView({
                         </>
                       ) : (
                         linkedOrder && (
-                          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-600">
+                          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-600 dark:bg-slate-950 dark:text-slate-400">
                             {linkedOrder.status === 'refunded'
                               ? lang === 'bn'
                                 ? 'এই অর্ডারটি রিফান্ড সম্পন্ন হিসেবে মার্ক করা আছে। প্রয়োজনে যাচাই / সিদ্ধান্ত থেকে রিফান্ড তথ্য আপডেট করুন।'
@@ -1759,17 +1764,17 @@ export function OrdersView({
       ) : (
         <>
           {/* Start Date & End Date Filter Bar */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5 dark:bg-slate-900">
             <div className="grid grid-cols-2 gap-2.5 flex-1">
               <label
                 htmlFor="orders-start-date"
-                className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer dark:border-slate-700 dark:bg-slate-800/40"
               >
-                <span className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 dark:bg-teal-950/40 dark:text-teal-400">
                   <Calendar className="w-3.5 h-3.5" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {lang === 'bn' ? 'শুরুর তারিখ' : 'Start Date'}
                   </span>
                   <input
@@ -1781,20 +1786,20 @@ export function OrdersView({
                       setStartDate(e.target.value);
                       setDateFilter('all');
                     }}
-                    className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer"
+                    className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer dark:text-slate-100"
                   />
                 </span>
               </label>
 
               <label
                 htmlFor="orders-end-date"
-                className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-teal-400 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/15 transition-all cursor-pointer dark:border-slate-700 dark:bg-slate-800/40"
               >
-                <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0 dark:bg-indigo-950/40">
                   <Calendar className="w-3.5 h-3.5" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {lang === 'bn' ? 'শেষ তারিখ' : 'End Date'}
                   </span>
                   <input
@@ -1806,7 +1811,7 @@ export function OrdersView({
                       setEndDate(e.target.value);
                       setDateFilter('all');
                     }}
-                    className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer"
+                    className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer dark:text-slate-100"
                   />
                 </span>
               </label>
@@ -1820,7 +1825,7 @@ export function OrdersView({
                   setEndDate('');
                   setDateFilter('all');
                 }}
-                className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 border border-slate-200/80 hover:border-rose-200 rounded-xl active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 border border-slate-200/80 hover:border-rose-200 rounded-xl active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer dark:text-slate-400 dark:bg-slate-800"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>{lang === 'bn' ? 'মুছুন' : 'Clear'}</span>
@@ -1830,14 +1835,14 @@ export function OrdersView({
 
           {/* Status Filter Bar + Search */}
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-lg overflow-x-auto">
+            <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-lg overflow-x-auto dark:bg-slate-800">
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
-                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer${
                   statusFilter === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold dark:bg-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
                 <span>{t.orders.all}</span>
@@ -1856,10 +1861,10 @@ export function OrdersView({
                     key={itemKey}
                     type="button"
                     onClick={() => setStatusFilter(itemKey)}
-                    className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap shrink-0 cursor-pointer${
                       statusFilter === itemKey
-                        ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-xs font-semibold dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                     }`}
                   >
                     <span>{label}</span>
@@ -1878,31 +1883,31 @@ export function OrdersView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.orders.searchPlaceholder}
-                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
               />
             </div>
           </div>
 
           {/* Compact Line-by-Line Orders List */}
           {loading ? (
-            <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+            <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:divide-slate-800">
               {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="p-4 flex items-center justify-between gap-3 animate-pulse">
-                  <div className="h-4 w-48 bg-slate-200/80 rounded" />
-                  <div className="h-4 w-24 bg-slate-100 rounded" />
+                  <div className="h-4 w-48 bg-slate-200/80 rounded dark:bg-slate-700/80" />
+                  <div className="h-4 w-24 bg-slate-100 rounded dark:bg-slate-800" />
                 </div>
               ))}
             </div>
           ) : filteredOrders.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2 dark:bg-slate-900 dark:border-slate-700">
+          <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto dark:bg-slate-800">
             <ShoppingBag className="w-6 h-6" />
           </div>
-          <p className="text-base font-semibold text-slate-900">{t.orders.emptyTitle}</p>
-          <p className="text-sm text-slate-500 max-w-sm mx-auto">{t.orders.emptyDesc}</p>
+          <p className="text-base font-semibold text-slate-900 dark:text-slate-100">{t.orders.emptyTitle}</p>
+          <p className="text-sm text-slate-500 max-w-sm mx-auto dark:text-slate-400">{t.orders.emptyDesc}</p>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 shadow-2xs">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 shadow-2xs dark:bg-slate-900 dark:border-slate-700 dark:divide-slate-800">
           {filteredOrders.map((order) => {
             const statusMeta =
               ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending_12h;
@@ -1926,7 +1931,7 @@ export function OrdersView({
                   ? 'আইটেম'
                   : 'Items';
             const singleItemThumb =
-              items.length === 1 ? resolveItemThumbnail(items[0]) : undefined;
+              items.length === 1 ? resolveItemThumbnail(items[0], order) : undefined;
 
             const isExpanded = expandedOrderId === order.id;
             const isLongPressed = longPressedOrderId === order.id;
@@ -1949,11 +1954,69 @@ export function OrdersView({
               isExpanded && order.status === 'delivered' ? getReviewsForOrder(order) : [];
             const reviewsExpanded = expandedReviewsOrderId === order.id;
 
-            // Seller-only private cost & profit math (never exposed to customer storefront or invoice)
-            const itemsSellingSum = items.reduce(
-              (sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1),
+            // Resolve landing-page / combo package accurate quantity & unit price
+            const isOrderLanding = Boolean(
+              order.landing_page_id ||
+                order.landing_package_qty ||
+                order.package_qty ||
+                order.landing_page_hero_image
+            );
+            const enrichedItems = items.map((it) => {
+              const prod = resolveProductForItem(
+                it,
+                isOrderLanding || Boolean(it.landing_package_qty || it.hero_image)
+              );
+              const rawQty = Math.max(1, Number(it.quantity || 1));
+              const pkgQty = Number(
+                it.landing_package_qty ||
+                  it.package_qty ||
+                  (items.length === 1 ? order.landing_package_qty || order.package_qty : 0) ||
+                  0
+              );
+              const realQty = pkgQty > 0 ? pkgQty : rawQty;
+              const billedTotal = Number(
+                it.package_price != null && Number(it.package_price) > 0
+                  ? it.package_price
+                  : Number(it.price || 0) * rawQty
+              );
+              const realUnitPrice = Number(
+                it.real_unit_price ||
+                  it.original_unit_price ||
+                  (items.length === 1 ? order.real_unit_price : 0) ||
+                  (pkgQty > 0 ? prod?.selling_price || prod?.price : 0) ||
+                  it.unit_price ||
+                  it.price ||
+                  0
+              );
+              const pkgName =
+                it.package_name ||
+                (items.length === 1 ? order.landing_package_name || order.package_name : null) ||
+                null;
+              const isPackageItem =
+                pkgQty > 0 && (pkgQty !== rawQty || Boolean(pkgName) || realUnitPrice * realQty > billedTotal);
+              const unitCost = Number(
+                prod?.cost_price || prod?.buying_price || prod?.purchase_price || prod?.cost || 0
+              );
+              return {
+                item: it,
+                prod,
+                rawQty,
+                realQty,
+                realUnitPrice: Number.isFinite(realUnitPrice) ? realUnitPrice : 0,
+                billedTotal: Number.isFinite(billedTotal) ? billedTotal : 0,
+                pkgName,
+                isPackageItem,
+                unitCost: Number.isFinite(unitCost) ? unitCost : 0,
+                thumb: resolveItemThumbnail(it, order),
+              };
+            });
+
+            const hasPackageOrder = enrichedItems.some((e) => e.isPackageItem);
+            const packageOriginalTotal = enrichedItems.reduce(
+              (sum, e) => sum + e.realUnitPrice * e.realQty,
               0
             );
+            const itemsSellingSum = enrichedItems.reduce((sum, e) => sum + e.billedTotal, 0);
             const sellingSubtotal =
               items.length > 0
                 ? itemsSellingSum
@@ -1965,22 +2028,55 @@ export function OrdersView({
                         Number(order.delivery_charge || 0) +
                         Number(order.discount_amount || 0)
                     );
-            const totalBuyingCost = items.reduce((sum, it) => {
-              const prod = resolveProductForItem(it);
-              const unitCost = Number(
-                prod?.cost_price || prod?.buying_price || prod?.purchase_price || prod?.cost || 0
-              );
-              return sum + (Number.isFinite(unitCost) ? unitCost : 0) * Number(it.quantity || 1);
-            }, 0);
+            const computedPackageDiscount = Math.max(
+              0,
+              Number(order.package_discount || 0) ||
+                (hasPackageOrder ? packageOriginalTotal - sellingSubtotal : 0)
+            );
+            const totalBuyingCost = enrichedItems.reduce(
+              (sum, e) => sum + e.unitCost * e.realQty,
+              0
+            );
             const orderDiscount = Number(order.discount_amount || 0);
+            const orderVat = Number(order.vat_amount ?? order.tax_amount ?? 0);
             const netProfit = sellingSubtotal - orderDiscount - totalBuyingCost;
             const isProfitPositive = netProfit >= 0;
+
+            const paymentCategoryLabel =
+              order.payment_category === 'mobile_banking'
+                ? lang === 'bn'
+                  ? 'মোবাইল ব্যাংকিং'
+                  : 'Mobile Banking'
+                : order.payment_category === 'card_bank'
+                  ? lang === 'bn'
+                    ? 'কার্ড / ব্যাংক'
+                    : 'Card / Bank'
+                  : order.payment_category === 'cash'
+                    ? lang === 'bn'
+                      ? 'ক্যাশ'
+                      : 'Cash'
+                    : '';
+            const paymentProviderLabel = order.payment_provider || order.payment_method || '';
+            const deliveryZoneSummary = [
+              order.delivery_zone_label,
+              [order.delivery_upazila || order.upazila, order.delivery_district || order.district, order.delivery_division || order.division]
+                .filter(Boolean)
+                .join(', '),
+            ]
+              .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+              .join(' · ');
+            const sellerNoteText = (order.seller_notes || order.notes || '').trim();
 
             return (
               <div
                 key={order.id}
+                style={
+                  isExpanded
+                    ? { borderColor: hexToRgba(brandColor, 0.42), borderWidth: 1 }
+                    : undefined
+                }
                 className={`transition-colors ${
-                  isLongPressed ? 'bg-rose-50/70' : isExpanded ? 'bg-slate-50/60' : 'hover:bg-slate-50/70'
+                  isExpanded ? 'rounded-2xl my-2 overflow-hidden shadow-xs bg-white dark:bg-slate-900' : isLongPressed ? 'bg-rose-50/70' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/60'
                 }`}
               >
                 {/* Compact Single-Line Order Row (Press & Hold 600ms to reveal Delete) */}
@@ -2007,7 +2103,7 @@ export function OrdersView({
                     {/* Far-Left 36x36px Thumbnail (1 item) or Shopping Cart Icon (multi-item) */}
                     {items.length > 1 ? (
                       <div
-                        className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center shrink-0"
+                        className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center shrink-0 dark:bg-teal-950/40 dark:text-teal-400"
                         title={
                           lang === 'bn'
                             ? `${items.length}টি আলাদা পণ্য`
@@ -2017,7 +2113,7 @@ export function OrdersView({
                         <ShoppingCart className="w-4 h-4" />
                       </div>
                     ) : (
-                      <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center dark:bg-slate-800 dark:border-slate-700">
                         <ResilientProductImage
                           src={singleItemThumb}
                           alt={items[0]?.title || orderCode}
@@ -2026,16 +2122,16 @@ export function OrdersView({
                       </div>
                     )}
 
-                    <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 shrink-0">
+                    <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 shrink-0 dark:text-slate-100">
                       #{orderCode}
                     </span>
-                    <span className="font-semibold text-xs sm:text-sm text-slate-800 truncate max-w-[95px] sm:max-w-[155px]">
+                    <span className="font-semibold text-xs sm:text-sm text-slate-800 truncate max-w-[95px] sm:max-w-[155px] dark:text-slate-200">
                       {order.customer_name}
                     </span>
                     <span className="hidden sm:inline text-slate-300" aria-hidden="true">
                       ·
                     </span>
-                    <span className="text-xs text-slate-500 truncate flex-1 min-w-0">
+                    <span className="text-xs text-slate-500 truncate flex-1 min-w-0 dark:text-slate-400">
                       {itemSummary}
                     </span>
                   </div>
@@ -2045,8 +2141,8 @@ export function OrdersView({
                       <span
                         className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold tabular-nums rounded-md border whitespace-nowrap ${
                           pending12h.isUrgent
-                            ? 'text-rose-700 bg-rose-50 border-rose-200'
-                            : 'text-amber-700 bg-amber-50 border-amber-200'
+                            ? 'text-rose-700 bg-rose-50 border-rose-200 dark:bg-rose-950/40 dark:border-rose-900/70'
+                            : 'text-amber-700 bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900/70'
                         }`}
                         title={pending12h.label}
                       >
@@ -2054,11 +2150,11 @@ export function OrdersView({
                         {pending12h.compactLabel}
                       </span>
                     )}
-                    <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 tabular-nums">
+                    <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 tabular-nums dark:text-slate-100">
                       {formatTaka(order.total_amount, lang)}
                     </span>
                     {showCollapsedReturnBadge && activeReturnBadge && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded-md border border-amber-200 bg-amber-50 text-amber-800 whitespace-nowrap">
+                      <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded-md border border-amber-200 bg-amber-50 text-amber-800 whitespace-nowrap dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300">
                         {lang === 'bn' ? activeReturnBadge.bn : activeReturnBadge.en}
                       </span>
                     )}
@@ -2077,8 +2173,8 @@ export function OrdersView({
 
                 {/* Long-Press Revealed Delete Action Bar (Hidden by Default) */}
                 {isLongPressed && (
-                  <div className="px-4 py-2.5 bg-rose-50 border-y border-rose-200 flex items-center justify-between gap-3">
-                    <p className="text-xs font-semibold text-rose-800">
+                  <div className="px-4 py-2.5 bg-rose-50 border-y border-rose-200 flex items-center justify-between gap-3 dark:bg-rose-950/40 dark:border-rose-900/70">
+                    <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">
                       {lang === 'bn'
                         ? `অর্ডার #${orderCode} মুছে ফেলতে চান?`
                         : `Delete order #${orderCode}?`}
@@ -2087,7 +2183,7 @@ export function OrdersView({
                       <button
                         type="button"
                         onClick={() => setLongPressedOrderId(null)}
-                        className="min-h-[32px] px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer"
+                        className="min-h-[32px] px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700"
                       >
                         {t.products.cancel}
                       </button>
@@ -2107,14 +2203,17 @@ export function OrdersView({
 
                 {/* Expanded Order Details Drawer/Panel */}
                 {isExpanded && (
-                  <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-slate-200/80 bg-white space-y-4">
+                  <div
+                    style={{ borderTopColor: hexToRgba(brandColor, 0.25) }}
+                    className="px-4 sm:px-5 pb-5 pt-3 border-t bg-white space-y-4 dark:bg-slate-900"
+                  >
                     {/* Meta + Status Selector + Invoice Button */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                      <div className="flex items-center gap-2.5 text-xs text-slate-500 flex-wrap">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                      <div className="flex items-center gap-2.5 text-xs text-slate-500 flex-wrap dark:text-slate-400">
                         {order.customer_phone && (
                           <a
                             href={`tel:${order.customer_phone}`}
-                            className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline"
+                            className="inline-flex items-center gap-1 font-mono font-semibold text-teal-700 hover:underline dark:text-teal-400"
                           >
                             <Phone className="w-3.5 h-3.5" />
                             {order.customer_phone}
@@ -2124,7 +2223,7 @@ export function OrdersView({
                           <Calendar className="w-3.5 h-3.5 text-slate-400" />
                           {formatDateTime(order.created_at, lang)}
                         </span>
-                        <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                        <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-400">
                           ·{' '}
                           {getOrderChannel(order) === 'in_shop'
                             ? lang === 'bn'
@@ -2168,7 +2267,7 @@ export function OrdersView({
                                 setCopiedSlip(false);
                                 setInvoiceOrder(order);
                               }}
-                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
+                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer dark:text-teal-300 dark:bg-teal-950/40 dark:border-teal-800/70"
                             >
                               <Printer className="w-3.5 h-3.5" />
                               <span>{lang === 'bn' ? 'ইনভয়েস' : 'Invoice'}</span>
@@ -2177,7 +2276,7 @@ export function OrdersView({
                             <button
                               type="button"
                               onClick={() => setPosReceiptOrder(order)}
-                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer"
+                              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg active:scale-[0.96] transition-all cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700"
                             >
                               <Printer className="w-3.5 h-3.5" />
                               <span>{lang === 'bn' ? 'POS রসিদ' : 'Print (POS)'}</span>
@@ -2204,32 +2303,46 @@ export function OrdersView({
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                       {/* Product Items */}
                       <div className="lg:col-span-5 space-y-2.5">
-                        {items.length > 0 ? (
-                          items.map((item, idx) => {
-                            const itemThumb = resolveItemThumbnail(item);
-                            return (
-                              <div key={idx} className="flex items-center gap-3">
-                                <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                                  <ResilientProductImage
-                                    src={itemThumb}
-                                    alt={item.title}
-                                    iconClassName="w-4 h-4 text-slate-400"
-                                  />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-sm font-medium text-slate-900 truncate">
-                                    {item.title}
-                                  </p>
-                                  <p className="text-xs text-slate-500 font-mono tabular-nums">
-                                    {item.quantity} × {formatTaka(item.price, lang)}
-                                    {item.variant ? ` · ${item.variant}` : ''}
-                                  </p>
-                                </div>
+                        {enrichedItems.length > 0 ? (
+                          enrichedItems.map((entry, idx) => (
+                            <div key={idx} className="flex items-start gap-3">
+                              <div
+                                style={brandBorderStyle}
+                                className="w-11 h-11 rounded-lg bg-slate-100 border overflow-hidden shrink-0 flex items-center justify-center dark:bg-slate-800"
+                              >
+                                <ResilientProductImage
+                                  src={entry.thumb}
+                                  alt={entry.item.title}
+                                  iconClassName="w-4 h-4 text-slate-400"
+                                />
                               </div>
-                            );
-                          })
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="text-sm font-medium text-slate-900 truncate dark:text-slate-100">
+                                  {entry.item.title}
+                                </p>
+                                <p className="text-xs text-slate-500 font-mono tabular-nums dark:text-slate-400">
+                                  {entry.realQty} × {formatTaka(entry.realUnitPrice, lang)}
+                                  {entry.item.variant ? ` · ${entry.item.variant}` : ''}
+                                </p>
+                                {entry.isPackageItem && (
+                                  <span
+                                    style={{
+                                      backgroundColor: brandTintBg,
+                                      borderColor: hexToRgba(brandColor, 0.3),
+                                      color: brandColor,
+                                    }}
+                                    className="inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold leading-tight"
+                                  >
+                                    {lang === 'bn' ? 'প্যাকেজ:' : 'Package:'}{' '}
+                                    {entry.pkgName || `${entry.realQty} pcs`} ·{' '}
+                                    {formatTaka(entry.billedTotal, lang)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))
                         ) : (
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
                             {lang === 'bn' ? 'অর্ডার আইটেম বিস্তারিত নেই' : 'No line-item details'}
                           </p>
                         )}
@@ -2237,33 +2350,37 @@ export function OrdersView({
 
                       {/* BD Delivery Address */}
                       <div className="lg:col-span-4 space-y-1 text-sm">
-                        <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                        <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5 dark:text-slate-400">
                           <MapPin className="w-3.5 h-3.5" />
                           {t.orders.deliveryAddress}
                         </p>
                         {fullBdLocation && (
-                          <p className="font-medium text-slate-900">{fullBdLocation}</p>
+                          <p className="font-medium text-slate-900 dark:text-slate-100">{fullBdLocation}</p>
                         )}
-                        <p className="text-xs text-slate-600 leading-relaxed">
+                        <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-400">
                           {order.address_detail || '—'}
                         </p>
                       </div>
 
                       {/* Payment & Total */}
                       <div className="lg:col-span-3 space-y-1.5 text-sm lg:text-right">
-                        <p className="text-xs font-medium text-slate-500 flex items-center lg:justify-end gap-1.5">
+                        <p className="text-xs font-medium text-slate-500 flex items-center lg:justify-end gap-1.5 dark:text-slate-400">
                           <CreditCard className="w-3.5 h-3.5" />
                           {t.orders.paymentInfo}
                         </p>
-                        <p className="font-semibold text-slate-900">
-                          {isCod ? t.orders.cod : `${t.orders.advance} (${order.payment_method})`}
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          {isCod
+                            ? t.orders.cod
+                            : order.payment_provider || order.payment_method
+                              ? `${paymentCategoryLabel ? `${paymentCategoryLabel} · ` : ''}${paymentProviderLabel}`
+                              : `${t.orders.advance} (${order.payment_method})`}
                         </p>
                         {!isCod && (order.trx_id || order.sender_phone) && (
-                          <div className="text-xs font-mono text-slate-600 space-y-0.5">
+                          <div className="text-xs font-mono text-slate-600 space-y-0.5 dark:text-slate-400">
                             {order.trx_id && (
                               <p>
                                 {t.orders.trxId}:{' '}
-                                <span className="font-semibold text-slate-900">{order.trx_id}</span>
+                                <span className="font-semibold text-slate-900 dark:text-slate-100">{order.trx_id}</span>
                               </p>
                             )}
                             {order.sender_phone && (
@@ -2273,42 +2390,104 @@ export function OrdersView({
                             )}
                           </div>
                         )}
-                        <p className="pt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                        <p className="pt-1 font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
                           {t.orders.total}: {formatTaka(order.total_amount, lang)}
                         </p>
                       </div>
                     </div>
 
                     {/* Seller-Only Private Buying Cost & Net Profit Breakdown (NEVER shown to customers or invoices) */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                          <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <div
+                      style={brandBorderStyle}
+                      className="rounded-xl border bg-slate-50/90 p-3.5 space-y-3 dark:bg-slate-800/40"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <p
+                          style={{ color: brandColor }}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
                           <span>সেলার হিসাব (শুধুমাত্র আপনার জন্য)</span>
                         </p>
-                        {orderDiscount > 0 && (
-                          <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                            {lang === 'bn' ? 'ডিসকাউন্ট বাদ:' : 'Discount:'}{' '}
-                            -{formatTaka(orderDiscount, lang)}
+                        {order.payment_status && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300">
+                            {order.payment_status === 'fully_paid'
+                              ? lang === 'bn' ? 'পরিশোধিত' : 'Fully Paid'
+                              : order.payment_status === 'partially_paid'
+                                ? lang === 'bn' ? 'আংশিক পরিশোধিত' : 'Partially Paid'
+                                : lang === 'bn' ? 'বাকি' : 'Unpaid'}
                           </span>
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between">
-                          <p className="text-[11px] font-medium text-slate-500">
+                      {/* Core Price & Profit Cards */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {hasPackageOrder && (
+                          <>
+                            <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between dark:bg-slate-900 dark:border-slate-700">
+                              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                পণ্যের আসল মূল্য ({enrichedItems.reduce((s, e) => s + e.realQty, 0)} টি)
+                              </p>
+                              <p className="font-mono text-sm font-bold text-slate-900 tabular-nums sm:mt-0.5 dark:text-slate-100">
+                                {formatTaka(packageOriginalTotal, lang)}
+                              </p>
+                            </div>
+                            {computedPackageDiscount > 0 && (
+                              <div className="rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2 flex sm:block items-center justify-between dark:bg-amber-950/30 dark:border-amber-900/60">
+                                <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                                  প্যাকেজ / কম্বো ছাড়
+                                </p>
+                                <p className="font-mono text-sm font-bold text-amber-700 tabular-nums sm:mt-0.5 dark:text-amber-300">
+                                  -{formatTaka(computedPackageDiscount, lang)}
+                                </p>
+                              </div>
+                            )}
+                          </>
+                        )}
+
+                        <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between dark:bg-slate-900 dark:border-slate-700">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             বিক্রয় মূল্য (Selling Subtotal)
                           </p>
-                          <p className="font-mono text-sm font-bold text-slate-900 tabular-nums sm:mt-0.5">
+                          <p className="font-mono text-sm font-bold text-slate-900 tabular-nums sm:mt-0.5 dark:text-slate-100">
                             {formatTaka(sellingSubtotal, lang)}
                           </p>
                         </div>
 
-                        <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between">
-                          <p className="text-[11px] font-medium text-slate-500">
+                        {orderDiscount > 0 && (
+                          <div className="rounded-lg border border-amber-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between dark:bg-slate-900 dark:border-amber-900/60">
+                            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              ছাড় / কুপন (Discount / Promo)
+                              {order.discount_percent ? ` · ${order.discount_percent}%` : ''}
+                            </p>
+                            <p className="font-mono text-sm font-bold text-amber-700 tabular-nums sm:mt-0.5 dark:text-amber-400">
+                              -{formatTaka(orderDiscount, lang)}
+                            </p>
+                          </div>
+                        )}
+
+                        {orderVat > 0 && (
+                          <div className="rounded-lg border border-sky-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between dark:bg-slate-900 dark:border-sky-900/60">
+                            <p className="text-[11px] font-medium text-sky-700 dark:text-sky-400">
+                              ভ্যাট / ট্যাক্স (VAT / Tax)
+                              {order.vat_percent ? ` · ${order.vat_percent}%` : ''}
+                            </p>
+                            <p className="font-mono text-sm font-bold text-sky-700 tabular-nums sm:mt-0.5 dark:text-sky-400">
+                              +{formatTaka(orderVat, lang)}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 flex sm:block items-center justify-between dark:bg-slate-900 dark:border-slate-700">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             আসল ক্রয়মূল্য (Buying Cost)
+                            {enrichedItems.length === 1 && enrichedItems[0].unitCost > 0 && (
+                              <span className="block text-[10px] font-mono text-slate-400">
+                                {enrichedItems[0].realQty} × {formatTaka(enrichedItems[0].unitCost, lang)}
+                              </span>
+                            )}
                           </p>
-                          <p className="font-mono text-sm font-bold text-slate-700 tabular-nums sm:mt-0.5">
+                          <p className="font-mono text-sm font-bold text-slate-700 tabular-nums sm:mt-0.5 dark:text-slate-300">
                             {formatTaka(totalBuyingCost, lang)}
                           </p>
                         </div>
@@ -2316,8 +2495,8 @@ export function OrdersView({
                         <div
                           className={`rounded-lg border px-3 py-2 flex sm:block items-center justify-between ${
                             isProfitPositive
-                              ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
-                              : 'border-rose-200 bg-rose-50/80 text-rose-800'
+                              ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/70 dark:text-emerald-200'
+                              : 'border-rose-200 bg-rose-50/80 text-rose-800 dark:bg-rose-950/30 dark:border-rose-900/70 dark:text-rose-200'
                           }`}
                         >
                           <p className="text-[11px] font-semibold">
@@ -2325,7 +2504,7 @@ export function OrdersView({
                           </p>
                           <p
                             className={`font-mono text-sm font-bold tabular-nums sm:mt-0.5 ${
-                              isProfitPositive ? 'text-emerald-700' : 'text-rose-700'
+                              isProfitPositive ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
                             }`}
                           >
                             {netProfit < 0 ? '-' : ''}
@@ -2333,15 +2512,90 @@ export function OrdersView({
                           </p>
                         </div>
                       </div>
+
+                      {/* Payment Breakdown & Manual Order Extras */}
+                      {(paymentCategoryLabel ||
+                        paymentProviderLabel ||
+                        order.paid_amount != null ||
+                        (order.due_amount ?? 0) > 0 ||
+                        order.customer_email ||
+                        sellerNoteText ||
+                        deliveryZoneSummary) && (
+                        <div className="pt-2.5 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs dark:border-slate-700">
+                          {(paymentCategoryLabel || paymentProviderLabel) && (
+                            <div className="flex items-center justify-between sm:justify-start gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">
+                                {lang === 'bn' ? 'পেমেন্ট মাধ্যম:' : 'Payment:'}
+                              </span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {[paymentCategoryLabel, paymentProviderLabel].filter(Boolean).join(' · ')}
+                              </span>
+                            </div>
+                          )}
+                          {order.paid_amount != null && (
+                            <div className="flex items-center justify-between sm:justify-start gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">
+                                {lang === 'bn' ? 'পরিশোধিত:' : 'Paid Amount:'}
+                              </span>
+                              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                                {formatTaka(Number(order.paid_amount), lang)}
+                              </span>
+                            </div>
+                          )}
+                          {Number(order.due_amount || 0) > 0 && (
+                            <div className="flex items-center justify-between sm:justify-start gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">
+                                {lang === 'bn' ? 'বাকি:' : 'Due Amount:'}
+                              </span>
+                              <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                                {formatTaka(Number(order.due_amount), lang)}
+                              </span>
+                            </div>
+                          )}
+                          {order.customer_email && (
+                            <div className="flex items-center justify-between sm:justify-start gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">
+                                {lang === 'bn' ? 'ইমেইল:' : 'Customer Email:'}
+                              </span>
+                              <span className="font-medium text-slate-800 dark:text-slate-200 break-all">
+                                {order.customer_email}
+                              </span>
+                            </div>
+                          )}
+                          {deliveryZoneSummary && (
+                            <div className="flex items-start justify-between sm:justify-start gap-2 sm:col-span-2">
+                              <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                                {lang === 'bn' ? 'ডেলিভারি জোন:' : 'Delivery Zone:'}
+                              </span>
+                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                                {deliveryZoneSummary}
+                              </span>
+                            </div>
+                          )}
+                          {sellerNoteText && (
+                            <div className="flex items-start justify-between sm:justify-start gap-2 sm:col-span-2">
+                              <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                                {lang === 'bn' ? 'অর্ডার নোট:' : 'Order Notes:'}
+                              </span>
+                              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
+                                {sellerNoteText}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Linked Return / Refund Request Card inside Expanded Order */}
                     {showLinkedReturnCard && (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                      <div
+                        style={brandBorderStyle}
+                        className="rounded-xl border bg-slate-50/70 p-3.5 space-y-2.5 dark:bg-slate-800/40"
+                      >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                              <RotateCcw className="w-3.5 h-3.5 text-teal-700" />
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100">
+                              <RotateCcw className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                               <span>
                                 {lang === 'bn'
                                   ? 'রিটার্ন / রিফান্ড অনুরোধ'
@@ -2396,7 +2650,7 @@ export function OrdersView({
 
                         {linkedReturnReq ? (
                           <div className="space-y-2">
-                            <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                            <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap dark:text-slate-200">
                               {linkedReturnReq.reason ||
                                 (lang === 'bn'
                                   ? 'কোনো লিখিত কারণ দেওয়া হয়নি।'
@@ -2407,9 +2661,9 @@ export function OrdersView({
                               linkedReturnReq.refund_account ||
                               linkedReturnReq.refund_amount != null ||
                               linkedReturnReq.refund_trx_id) && (
-                              <div className="flex items-center gap-2 text-xs text-slate-700 flex-wrap">
-                                <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                                <span className="font-mono font-semibold text-slate-900">
+                              <div className="flex items-center gap-2 text-xs text-slate-700 flex-wrap dark:text-slate-300">
+                                <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0 dark:text-teal-400" />
+                                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                                   {[
                                     linkedReturnReq.refund_amount != null
                                       ? formatTaka(linkedReturnReq.refund_amount, lang)
@@ -2433,7 +2687,7 @@ export function OrdersView({
                                     key={`${linkedReturnReq.id}-ord-photo-${idx}`}
                                     type="button"
                                     onClick={() => setLightboxPhoto(photoUrl)}
-                                    className="group relative w-14 h-14 rounded-lg border border-slate-200 bg-white overflow-hidden cursor-pointer hover:border-teal-500 transition-colors"
+                                    className="group relative w-14 h-14 rounded-lg border border-slate-200 bg-white overflow-hidden cursor-pointer hover:border-teal-500 transition-colors dark:border-slate-700 dark:bg-slate-900"
                                     aria-label={
                                       lang === 'bn' ? 'ছবি বড় করে দেখুন' : 'Zoom proof photo'
                                     }
@@ -2452,8 +2706,8 @@ export function OrdersView({
                             )}
 
                             {linkedReturnReq.seller_note && (
-                              <p className="text-xs text-slate-600 bg-white rounded-lg px-3 py-1.5 border border-slate-200">
-                                <span className="font-semibold text-slate-800">
+                              <p className="text-xs text-slate-600 bg-white rounded-lg px-3 py-1.5 border border-slate-200 dark:text-slate-400 dark:bg-slate-900 dark:border-slate-700">
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
                                   {lang === 'bn' ? 'আপনার নোট: ' : 'Seller Note: '}
                                 </span>
                                 {linkedReturnReq.seller_note}
@@ -2461,7 +2715,7 @@ export function OrdersView({
                             )}
                           </div>
                         ) : (
-                          <p className="text-xs text-slate-600">
+                          <p className="text-xs text-slate-600 dark:text-slate-400">
                             {order.status === 'refunded'
                               ? lang === 'bn'
                                 ? 'এই অর্ডারটি রিফান্ড সম্পন্ন হিসেবে মার্ক করা আছে। প্রয়োজনে রিভিউ / অ্যাকশন থেকে ক্রেতাকে কনফার্মেশন পাঠান।'
@@ -2476,9 +2730,9 @@ export function OrdersView({
 
                     {/* Delivered Order -> Product Reviews Section */}
                     {order.status === 'delivered' && (
-                      <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                      <div className="pt-3 border-t border-slate-100 space-y-2.5 dark:border-slate-800">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
                             <MessageSquare className="w-3.5 h-3.5 text-amber-600" />
                             <span>
                               {lang === 'bn' ? 'প্রোডাক্ট রিভিউ' : 'Product Reviews'} (
@@ -2492,7 +2746,7 @@ export function OrdersView({
                               onClick={() =>
                                 setExpandedReviewsOrderId(reviewsExpanded ? null : order.id)
                               }
-                              className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                              className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer dark:text-teal-400"
                             >
                               {reviewsExpanded
                                 ? lang === 'bn'
@@ -2506,7 +2760,7 @@ export function OrdersView({
                         </div>
 
                         {matchedOrderReviews.length === 0 ? (
-                          <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+                          <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2 dark:text-slate-400 dark:bg-slate-950">
                             {lang === 'bn'
                               ? 'এই অর্ডারের পণ্যে এখনো কোনো রিভিউ আসেনি।'
                               : 'No reviews submitted for these products yet.'}
@@ -2515,27 +2769,27 @@ export function OrdersView({
                           // Initial 1-line compact preview
                           <div
                             onClick={() => setExpandedReviewsOrderId(order.id)}
-                            className="flex items-center justify-between gap-3 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-lg px-3 py-2 cursor-pointer transition-colors"
+                            className="flex items-center justify-between gap-3 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-lg px-3 py-2 cursor-pointer transition-colors dark:bg-slate-950"
                           >
                             <div className="min-w-0 flex items-center gap-2 text-xs">
                               <span className="inline-flex items-center gap-0.5 font-mono font-bold text-amber-600 shrink-0">
                                 <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
                                 {matchedOrderReviews[0].rating}
                               </span>
-                              <span className="font-semibold text-slate-800 shrink-0">
+                              <span className="font-semibold text-slate-800 shrink-0 dark:text-slate-200">
                                 {matchedOrderReviews[0].customer_name}:
                               </span>
-                              <span className="text-slate-600 truncate">
+                              <span className="text-slate-600 truncate dark:text-slate-400">
                                 {matchedOrderReviews[0].comment}
                               </span>
                             </div>
-                            <span className="text-[11px] font-semibold text-teal-700 shrink-0">
+                            <span className="text-[11px] font-semibold text-teal-700 shrink-0 dark:text-teal-400">
                               {lang === 'bn' ? 'উত্তর দিন →' : 'Reply →'}
                             </span>
                           </div>
                         ) : (
                           // Expanded all reviews for this order's products with inline Reply
-                          <div className="space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-xl p-3">
+                          <div className="space-y-2.5 bg-slate-50/70 border border-slate-200 rounded-xl p-3 dark:bg-slate-800/40 dark:border-slate-700">
                             {matchedOrderReviews.map((rev) => {
                               const matchedProd = rev.product_id
                                 ? productById.get(rev.product_id)
@@ -2550,11 +2804,11 @@ export function OrdersView({
                               return (
                                 <div
                                   key={rev.id}
-                                  className="bg-white border border-slate-200/90 rounded-xl p-3 space-y-2"
+                                  className="bg-white border border-slate-200/90 rounded-xl p-3 space-y-2 dark:bg-slate-900"
                                 >
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0">
-                                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center dark:bg-slate-800 dark:border-slate-700">
                                         <ResilientProductImage
                                           src={thumb}
                                           alt={prodTitle || 'Product'}
@@ -2562,7 +2816,7 @@ export function OrdersView({
                                         />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-xs font-bold text-slate-900 truncate">
+                                        <p className="text-xs font-bold text-slate-900 truncate dark:text-slate-100">
                                           {rev.customer_name}
                                           {prodTitle ? ` · ${prodTitle}` : ''}
                                         </p>
@@ -2585,7 +2839,7 @@ export function OrdersView({
                                           setReplyingReviewId(rev.id);
                                           setReplyDraft(rev.seller_reply || '');
                                         }}
-                                        className="text-xs font-semibold text-teal-700 hover:underline shrink-0 cursor-pointer"
+                                        className="text-xs font-semibold text-teal-700 hover:underline shrink-0 cursor-pointer dark:text-teal-400"
                                       >
                                         {rev.seller_reply
                                           ? lang === 'bn'
@@ -2598,12 +2852,12 @@ export function OrdersView({
                                     )}
                                   </div>
 
-                                  <p className="text-xs text-slate-700 leading-relaxed">
+                                  <p className="text-xs text-slate-700 leading-relaxed dark:text-slate-300">
                                     {rev.comment}
                                   </p>
 
                                   {rev.seller_reply && !isReplying && (
-                                    <p className="text-xs text-teal-800 bg-teal-50/70 rounded-lg p-2">
+                                    <p className="text-xs text-teal-800 bg-teal-50/70 rounded-lg p-2 dark:text-teal-300">
                                       <span className="font-semibold">
                                         {lang === 'bn' ? 'আপনার উত্তর: ' : 'Your reply: '}
                                       </span>
@@ -2622,7 +2876,7 @@ export function OrdersView({
                                             ? 'কাস্টমারকে উত্তর লিখুন...'
                                             : 'Write a reply...'
                                         }
-                                        className="flex-1 min-w-0 min-h-[36px] px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                                        className="flex-1 min-w-0 min-h-[36px] px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 dark:border-slate-700"
                                       />
                                       <button
                                         type="button"
@@ -2630,7 +2884,7 @@ export function OrdersView({
                                           setReplyingReviewId(null);
                                           setReplyDraft('');
                                         }}
-                                        className="min-h-[36px] px-2.5 text-xs text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
+                                        className="min-h-[36px] px-2.5 text-xs text-slate-600 bg-slate-100 rounded-lg cursor-pointer dark:text-slate-400 dark:bg-slate-800"
                                       >
                                         {t.products.cancel}
                                       </button>
@@ -2741,11 +2995,11 @@ export function OrdersView({
               >
                 <div
                   id="printable-invoice"
-                  className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto"
+                  className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto dark:bg-slate-900 dark:border-slate-700"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {/* Modal Header (Hidden on Print) */}
-                  <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50 print:hidden">
+                  <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50 print:hidden dark:border-slate-700 dark:bg-slate-950">
                     <div className="flex items-center gap-2 min-w-0">
                       <button
                         type="button"
@@ -2753,22 +3007,22 @@ export function OrdersView({
                           if (!stepBack()) setInvoiceOrder(null);
                         }}
                         aria-label={lang === 'bn' ? 'পিছনে যান' : 'Back'}
-                        className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                        className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-700 dark:text-slate-300"
                       >
                         <ArrowLeft className="w-4 h-4" />
                       </button>
                       <div className="min-w-0">
-                        <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                        <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate dark:text-slate-100">
                           {lang === 'bn' ? 'ইনভয়েস ও প্যাকিং স্লিপ' : 'Invoice & Packing Slip'}
                         </h2>
-                        <p className="text-[11px] font-mono text-slate-500 truncate">#{invCode}</p>
+                        <p className="text-[11px] font-mono text-slate-500 truncate dark:text-slate-400">#{invCode}</p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setInvoiceOrder(null)}
                       aria-label="Close invoice"
-                      className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+                      className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer dark:text-slate-400"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -2777,7 +3031,7 @@ export function OrdersView({
                   {/* Printable Sheet Body (Customer-facing ONLY — no status badge, no cost/profit) */}
                   <div className="p-5 sm:p-7 space-y-5 max-h-[72vh] overflow-y-auto print:max-h-none print:overflow-visible print:p-0 print:space-y-3">
                     {/* Store Brand Header */}
-                    <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 print:pb-3">
+                    <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 print:pb-3 dark:border-slate-700">
                       <div className="flex items-center gap-3 min-w-0">
                         {store?.logo_url && !invoiceLogoFailed ? (
                           <img
@@ -2785,7 +3039,7 @@ export function OrdersView({
                             alt={store.name}
                             referrerPolicy="no-referrer"
                             onError={() => setInvoiceLogoFailed(true)}
-                            className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                            className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0 dark:border-slate-700"
                           />
                         ) : (
                           <div
@@ -2796,16 +3050,16 @@ export function OrdersView({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="font-display text-lg font-bold text-slate-900 truncate">
+                          <p className="font-display text-lg font-bold text-slate-900 truncate dark:text-slate-100">
                             {dynamicStoreName}
                           </p>
                           {store?.subdomain && (
-                            <p className="text-xs font-mono text-slate-500">
+                            <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
                               {store.custom_domain || formatStoreSubdomain(store.subdomain, store.name)}
                             </p>
                           )}
                           {store?.whatsapp_number && (
-                            <p className="text-xs font-mono text-slate-500">
+                            <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
                               WhatsApp: {store.whatsapp_number}
                             </p>
                           )}
@@ -2815,28 +3069,28 @@ export function OrdersView({
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                           {lang === 'bn' ? 'ইনভয়েস' : 'INVOICE'}
                         </p>
-                        <p className="font-mono text-sm font-bold text-slate-900">#{invCode}</p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">
+                        <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">#{invCode}</p>
+                        <p className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                           {formatDateTime(invoiceOrder.created_at, lang)}
                         </p>
                       </div>
                     </div>
 
                     {/* Ship To & Payment Details */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200/80 print:grid-cols-2 print:p-3 print:gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 rounded-xl p-4 border border-slate-200/80 print:grid-cols-2 print:p-3 print:gap-3 dark:bg-slate-950">
                       <div className="space-y-1">
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                           {lang === 'bn' ? 'ক্রেতার তথ্য ও ডেলিভারি ঠিকানা' : 'Bill & Ship To'}
                         </p>
-                        <p className="text-sm font-bold text-slate-900">{invoiceOrder.customer_name}</p>
+                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{invoiceOrder.customer_name}</p>
                         {invoiceOrder.customer_phone && (
-                          <p className="text-xs font-mono text-slate-700">{invoiceOrder.customer_phone}</p>
+                          <p className="text-xs font-mono text-slate-700 dark:text-slate-300">{invoiceOrder.customer_phone}</p>
                         )}
                         {invLocation && (
-                          <p className="text-xs font-medium text-slate-700">{invLocation}</p>
+                          <p className="text-xs font-medium text-slate-700 dark:text-slate-300">{invLocation}</p>
                         )}
                         {invoiceOrder.address_detail && (
-                          <p className="text-xs text-slate-600 leading-relaxed">
+                          <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-400">
                             {invoiceOrder.address_detail}
                           </p>
                         )}
@@ -2845,22 +3099,22 @@ export function OrdersView({
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                           {lang === 'bn' ? 'পেমেন্ট বিবরণ' : 'Payment Details'}
                         </p>
-                        <p className="text-sm font-semibold text-slate-900">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {invIsCod
                             ? t.orders.cod
                             : `${t.orders.advance} (${invoiceOrder.payment_method})`}
                         </p>
                         {!invIsCod && invoiceOrder.trx_id && (
-                          <p className="text-xs font-mono text-slate-700">
+                          <p className="text-xs font-mono text-slate-700 dark:text-slate-300">
                             TrxID: <span className="font-semibold">{invoiceOrder.trx_id}</span>
                           </p>
                         )}
                         {!invIsCod && invoiceOrder.sender_phone && (
-                          <p className="text-xs font-mono text-slate-600">
+                          <p className="text-xs font-mono text-slate-600 dark:text-slate-400">
                             {t.orders.senderPhone}: {invoiceOrder.sender_phone}
                           </p>
                         )}
-                        <p className="text-xs font-semibold text-teal-700 pt-1">
+                        <p className="text-xs font-semibold text-teal-700 pt-1 dark:text-teal-400">
                           {invIsCod
                             ? lang === 'bn'
                               ? 'ডেলিভারির সময় সংগ্রহযোগ্য'
@@ -2873,40 +3127,40 @@ export function OrdersView({
                     </div>
 
                     {/* Line Items Table */}
-                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="border border-slate-200 rounded-xl overflow-hidden dark:border-slate-700">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:bg-slate-950 dark:border-slate-700 dark:text-slate-400">
                             <th className="py-2.5 px-3.5">{lang === 'bn' ? 'পণ্য' : 'Item'}</th>
                             <th className="py-2.5 px-2.5 text-center">{lang === 'bn' ? 'পরিমাণ' : 'Qty'}</th>
                             <th className="py-2.5 px-2.5 text-right">{lang === 'bn' ? 'দর' : 'Price'}</th>
                             <th className="py-2.5 px-3.5 text-right">{lang === 'bn' ? 'মোট' : 'Amount'}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 text-xs">
+                        <tbody className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
                           {invItems.length > 0 ? (
                             invItems.map((it, i) => (
                               <tr key={i}>
                                 <td className="py-2.5 px-3.5 print:py-2">
-                                  <p className="font-semibold text-slate-900">{it.title}</p>
+                                  <p className="font-semibold text-slate-900 dark:text-slate-100">{it.title}</p>
                                   {it.variant && (
-                                    <p className="text-[11px] text-slate-500">{it.variant}</p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{it.variant}</p>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-2.5 print:py-2 text-center font-mono tabular-nums text-slate-700">
+                                <td className="py-2.5 px-2.5 print:py-2 text-center font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                   {it.quantity}
                                 </td>
-                                <td className="py-2.5 px-2.5 print:py-2 text-right font-mono tabular-nums text-slate-700">
+                                <td className="py-2.5 px-2.5 print:py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                   {formatTaka(it.price, lang)}
                                 </td>
-                                <td className="py-2.5 px-3.5 print:py-2 text-right font-mono font-semibold tabular-nums text-slate-900">
+                                <td className="py-2.5 px-3.5 print:py-2 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                                   {formatTaka(it.price * it.quantity, lang)}
                                 </td>
                               </tr>
                             ))
                           ) : (
                             <tr>
-                              <td colSpan={4} className="py-4 px-3.5 text-center text-slate-500">
+                              <td colSpan={4} className="py-4 px-3.5 text-center text-slate-500 dark:text-slate-400">
                                 {lang === 'bn' ? 'কোনো পণ্যের বিস্তারিত নেই' : 'No line-item details'}
                               </td>
                             </tr>
@@ -2918,7 +3172,7 @@ export function OrdersView({
                     {/* Totals */}
                     <div className="flex justify-end">
                       <div className="w-full sm:w-64 print:w-64 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between text-slate-600">
+                        <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                           <span>{lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
                           <span className="font-mono tabular-nums">{formatTaka(subtotal, lang)}</span>
                         </div>
@@ -2930,7 +3184,7 @@ export function OrdersView({
                             </span>
                           </div>
                         )}
-                        <div className="flex items-center justify-between text-slate-600">
+                        <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                           <span>{lang === 'bn' ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
                           <span className="font-mono tabular-nums">
                             {deliveryCharge > 0
@@ -2948,7 +3202,7 @@ export function OrdersView({
                             </span>
                           </div>
                         )}
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900 dark:border-slate-700 dark:text-slate-100">
                           <span>{lang === 'bn' ? 'সর্বমোট' : 'Grand Total'}</span>
                           <span className="font-mono tabular-nums">
                             {formatTaka(invoiceOrder.total_amount, lang)}
@@ -2969,7 +3223,7 @@ export function OrdersView({
                       </div>
                     </div>
 
-                    <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-dashed border-slate-200">
+                    <p className="text-[11px] text-center text-slate-400 pt-2 border-t border-dashed border-slate-200 dark:border-slate-700">
                       {lang === 'bn'
                         ? `${dynamicStoreName}-এর সাথে কেনাকাটার জন্য ধন্যবাদ!`
                         : `Thank you for shopping with ${dynamicStoreName}!`}
@@ -2977,12 +3231,12 @@ export function OrdersView({
                   </div>
 
                   {/* Modal Footer Actions (Hidden on Print) */}
-                  <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50 print:hidden flex-wrap">
+                  <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50 print:hidden flex-wrap dark:border-slate-700 dark:bg-slate-950">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleCopyPackingSlip(invoiceOrder)}
-                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-700 dark:border-slate-700"
                       >
                         {copiedSlip ? (
                           <>
@@ -3002,7 +3256,7 @@ export function OrdersView({
                         <button
                           type="button"
                           onClick={() => handleShareOrPrintOrder(invoiceOrder)}
-                          className="inline-flex items-center gap-1.5 min-h-[40px] px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 min-h-[40px] px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-700 dark:border-slate-700"
                         >
                           <Share2 className="w-3.5 h-3.5" />
                           <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
@@ -3037,9 +3291,9 @@ export function OrdersView({
             <form
               onSubmit={handleDispatchToCourier}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden dark:bg-slate-900 dark:border-slate-700"
             >
-              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
@@ -3047,7 +3301,7 @@ export function OrdersView({
                       if (!stepBack()) setCourierOrder(null);
                     }}
                     aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
-                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-700 dark:text-slate-300"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
@@ -3055,10 +3309,10 @@ export function OrdersView({
                     <Truck className="w-4 h-4" />
                   </span>
                   <div className="min-w-0">
-                    <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+                    <h2 className="font-display text-sm font-bold text-slate-900 truncate dark:text-slate-100">
                       {lang === 'bn' ? 'কুরিয়ারে পার্সেল পাঠান' : 'Send Order to Courier'}
                     </h2>
-                    <p className="text-[11px] font-mono text-slate-500">
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                       #{courierOrder.order_number || courierOrder.order_code || courierOrder.id.slice(0, 8)}
                     </p>
                   </div>
@@ -3066,24 +3320,24 @@ export function OrdersView({
                 <button
                   type="button"
                   onClick={() => setCourierOrder(null)}
-                  className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer dark:text-slate-400"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="p-5 space-y-4">
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs space-y-1">
-                  <p className="font-bold text-slate-900">{courierOrder.customer_name}</p>
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs space-y-1 dark:bg-slate-950">
+                  <p className="font-bold text-slate-900 dark:text-slate-100">{courierOrder.customer_name}</p>
                   {courierOrder.customer_phone && (
-                    <p className="font-mono text-slate-600">{courierOrder.customer_phone}</p>
+                    <p className="font-mono text-slate-600 dark:text-slate-400">{courierOrder.customer_phone}</p>
                   )}
-                  <p className="text-slate-600">
+                  <p className="text-slate-600 dark:text-slate-400">
                     {[courierOrder.address_detail, courierOrder.upazila, courierOrder.district, courierOrder.division]
                       .filter(Boolean)
                       .join(', ') || '—'}
                   </p>
-                  <p className="font-mono font-bold text-teal-700 pt-1">
+                  <p className="font-mono font-bold text-teal-700 pt-1 dark:text-teal-400">
                     {(courierOrder.payment_method || 'cod').toLowerCase() === 'cod'
                       ? `COD: ${formatTaka(courierOrder.total_amount, lang)}`
                       : `Paid (${courierOrder.payment_method}) · ${formatTaka(courierOrder.total_amount, lang)}`}
@@ -3091,7 +3345,7 @@ export function OrdersView({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {lang === 'bn' ? 'কুরিয়ার পার্টনার নির্বাচন করুন' : 'Select Active Courier'}
                   </label>
                   <div className="grid grid-cols-1 gap-2">
@@ -3102,10 +3356,10 @@ export function OrdersView({
                           key={c.id}
                           type="button"
                           onClick={() => setSelectedCourierId(c.id)}
-                          className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                          className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer${
                             active
-                              ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              ? 'border-indigo-500 bg-indigo-50 text-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                           }`}
                         >
                           <span className="flex items-center gap-2">
@@ -3120,7 +3374,7 @@ export function OrdersView({
                 </div>
 
                 <div className="space-y-1">
-                  <label htmlFor="courier-parcel-note" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="courier-parcel-note" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     {lang === 'bn'
                       ? 'কনসাইনমেন্ট / ট্র্যাকিং নোট (ঐচ্ছিক)'
                       : 'Consignment / Tracking Note (Optional)'}
@@ -3135,16 +3389,16 @@ export function OrdersView({
                         ? 'যেমন: Parcel ID #SF-10293 বা ফ্র্যাজাইল'
                         : 'e.g., Consignment ID or delivery instruction'
                     }
-                    className="w-full min-h-[40px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+                    className="w-full min-h-[40px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 dark:border-slate-700"
                   />
                 </div>
               </div>
 
-              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2 dark:border-slate-800 dark:bg-slate-950">
                 <button
                   type="button"
                   onClick={() => setCourierOrder(null)}
-                  className="min-h-[40px] px-4 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 cursor-pointer"
+                  className="min-h-[40px] px-4 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700"
                 >
                   {t.products.cancel}
                 </button>

@@ -591,13 +591,13 @@ export function AnalyticsReportModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden"
+        className="fixed inset-0 z-50 flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden dark:bg-slate-950"
         role="dialog"
         aria-modal="true"
         aria-label={lang === 'bn' ? meta.bn : meta.en}
       >
         {/* Pinned Non-Shrinking Modal Header */}
-        <div className="shrink-0 bg-white border-b border-slate-200 px-4 pb-3 pt-[max(0.85rem,env(safe-area-inset-top))]">
+        <div className="shrink-0 bg-white border-b border-slate-200 px-4 pb-3 pt-[max(0.85rem,env(safe-area-inset-top))] dark:bg-slate-900 dark:border-slate-700">
           <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
@@ -606,7 +606,7 @@ export function AnalyticsReportModal({
                   if (!stepBack()) onClose();
                 }}
                 aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
-                className="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out shrink-0 cursor-pointer"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out shrink-0 cursor-pointer dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
@@ -617,10 +617,10 @@ export function AnalyticsReportModal({
                 <HeaderIcon className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate dark:text-slate-100">
                   {lang === 'bn' ? meta.bn : meta.en}
                 </h2>
-                <p className="text-xs text-slate-500 truncate">
+                <p className="text-xs text-slate-500 truncate dark:text-slate-400">
                   {lang === 'bn' ? meta.subtitleBn : meta.subtitleEn}
                 </p>
               </div>
@@ -632,7 +632,7 @@ export function AnalyticsReportModal({
                 if (!stepBack()) onClose();
               }}
               aria-label={lang === 'bn' ? 'রিপোর্ট বন্ধ করুন' : 'Close report'}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer shrink-0"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg active:scale-[0.94] transition-all duration-150 ease-out cursor-pointer shrink-0 dark:hover:text-slate-100 dark:hover:bg-slate-700"
             >
               <X className="w-4 h-4" />
             </button>
@@ -644,11 +644,11 @@ export function AnalyticsReportModal({
           <div className="max-w-5xl mx-auto w-full space-y-4">
             {/* Channel Drill-Down Filter Bar (All | Online | In Shop) for Order KPI Reports */}
             {reportType !== 'inventory' && (
-              <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-                <p className="text-xs font-semibold text-slate-600">
+              <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2 dark:bg-slate-900 dark:border-slate-700">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   {lang === 'bn' ? 'অর্ডার চ্যানেল' : 'Order Channel'}
                 </p>
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 w-full">
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 w-full dark:bg-slate-800">
                   {(
                     [
                       {
@@ -681,10 +681,10 @@ export function AnalyticsReportModal({
                         key={tab.key}
                         type="button"
                         onClick={() => setChannelFilter(tab.key)}
-                        className={`flex items-center justify-center gap-1 min-w-0 px-1.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                        className={`flex items-center justify-center gap-1 min-w-0 px-1.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer${
                           active
-                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? 'bg-white text-slate-900 shadow-xs font-semibold dark:bg-slate-900 dark:text-slate-100'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                         }`}
                       >
                         {TabIcon && <TabIcon className="w-3.5 h-3.5 shrink-0" />}
@@ -692,10 +692,10 @@ export function AnalyticsReportModal({
                           {lang === 'bn' ? tab.labelBn : tab.labelEn}
                         </span>
                         <span
-                          className={`shrink-0 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold font-mono tabular-nums ${
+                          className={`shrink-0 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold font-mono tabular-nums${
                             active
                               ? 'bg-slate-900 text-white'
-                              : 'bg-slate-200/90 text-slate-700'
+                              : 'bg-slate-200/90 text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {tab.count}
@@ -708,15 +708,15 @@ export function AnalyticsReportModal({
             )}
 
             {/* Simplified 2-Box Date Range Filter ("From" & "To") + 3 Quick-Select Buttons */}
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3 dark:bg-slate-900 dark:border-slate-700">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <Calendar className="w-3.5 h-3.5 text-teal-700" />
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <Calendar className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                   <span>{lang === 'bn' ? 'তারিখ নির্বাচন করুন' : 'Date Range'}</span>
                 </div>
 
                 {/* 3 Tiny Quick-Select Buttons */}
-                <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
+                <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg dark:bg-slate-800">
                   {(
                     [
                       {
@@ -749,10 +749,10 @@ export function AnalyticsReportModal({
                         setFromDate(chip.from);
                         setToDate(chip.to);
                       }}
-                      className={`min-h-[30px] px-2.5 py-1 text-[11px] font-semibold rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[30px] px-2.5 py-1 text-[11px] font-semibold rounded-md active:scale-[0.96] transition-all duration-150 ease-out whitespace-nowrap cursor-pointer${
                         activePreset === chip.key
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                       }`}
                     >
                       {lang === 'bn' ? chip.bn : chip.en}
@@ -764,7 +764,7 @@ export function AnalyticsReportModal({
               {/* Clean 2-Box From & To Inputs */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <label htmlFor="analytics-from-date" className="block text-[11px] font-medium text-slate-500">
+                  <label htmlFor="analytics-from-date" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {lang === 'bn' ? 'শুরু (From)' : 'From'}
                   </label>
                   <input
@@ -773,11 +773,11 @@ export function AnalyticsReportModal({
                     value={fromDate}
                     max={toDate || todayStr}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="w-full min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium bg-white text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 cursor-pointer"
+                    className="w-full min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium bg-white text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 cursor-pointer dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="analytics-to-date" className="block text-[11px] font-medium text-slate-500">
+                  <label htmlFor="analytics-to-date" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {lang === 'bn' ? 'শেষ (To)' : 'To'}
                   </label>
                   <input
@@ -786,7 +786,7 @@ export function AnalyticsReportModal({
                     value={toDate}
                     min={fromDate}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="w-full min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium bg-white text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 cursor-pointer"
+                    className="w-full min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium bg-white text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 cursor-pointer dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700"
                   />
                 </div>
               </div>
@@ -797,12 +797,12 @@ export function AnalyticsReportModal({
               {summaryStats.map((stat) => (
                 <div
                   key={stat.label}
-                  className="bg-white border border-slate-200 rounded-xl px-3.5 py-3 space-y-0.5"
+                  className="bg-white border border-slate-200 rounded-xl px-3.5 py-3 space-y-0.5 dark:bg-slate-900 dark:border-slate-700"
                 >
-                  <p className="text-[11px] sm:text-xs font-medium text-slate-500">{stat.label}</p>
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">{stat.label}</p>
                   <p
-                    className={`font-display text-lg sm:text-2xl font-bold tabular-nums ${
-                      'tone' in stat && stat.tone ? stat.tone : 'text-slate-900'
+                    className={`font-display text-lg sm:text-2xl font-bold tabular-nums${
+                      'tone' in stat && stat.tone ? stat.tone : 'text-slate-900 dark:text-slate-100'
                     }`}
                   >
                     {stat.value}
@@ -812,11 +812,11 @@ export function AnalyticsReportModal({
             </div>
 
             {/* YouTube Analytics-Style Smooth Auto-Scaling AreaChart */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 dark:bg-slate-900 dark:border-slate-700">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div>
-                  <h3 className="font-display text-sm font-bold text-slate-900">{rangeHeading}</h3>
-                  <p className="text-[11px] text-slate-500">
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">{rangeHeading}</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {lang === 'bn'
                       ? 'যেকোনো পয়েন্টে ট্যাপ বা হোভার করে বিস্তারিত দেখুন'
                       : 'Tap or hover along the curve for exact figures'}
@@ -824,7 +824,7 @@ export function AnalyticsReportModal({
                 </div>
 
                 {reportType === 'fulfillment' && (
-                  <div className="flex items-center gap-3 text-xs text-slate-600">
+                  <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                       {lang === 'bn' ? 'ডেলিভারি' : 'Delivered'}
@@ -961,9 +961,9 @@ export function AnalyticsReportModal({
             </div>
 
             {/* Itemized Records with Timestamps & Safe Delete */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-display text-sm font-bold text-slate-900">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden dark:bg-slate-900 dark:border-slate-700">
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between dark:border-slate-800">
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                   {reportType === 'inventory'
                     ? lang === 'bn'
                       ? 'এই সময়ের পণ্য তালিকা'
@@ -972,7 +972,7 @@ export function AnalyticsReportModal({
                       ? 'বিস্তারিত অর্ডার তালিকা'
                       : 'Orders in Date Range'}
                 </h3>
-                <span className="text-xs text-slate-500 tabular-nums">
+                <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                   {reportType === 'inventory' ? filteredProducts.length : filteredOrders.length}{' '}
                   {lang === 'bn' ? 'টি রেকর্ড' : 'records'}
                 </span>
@@ -980,13 +980,13 @@ export function AnalyticsReportModal({
 
               {reportType === 'inventory' ? (
                 filteredProducts.length === 0 ? (
-                  <p className="p-6 text-center text-sm text-slate-500">
+                  <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                     {lang === 'bn'
                       ? 'এই তারিখের মধ্যে কোনো পণ্য যোগ করা হয়নি'
                       : 'No products added in this date range'}
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredProducts.map((p) => {
                       const isLow = Number(p.stock || 0) <= 5;
                       return (
@@ -996,7 +996,7 @@ export function AnalyticsReportModal({
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-semibold text-slate-900 truncate">
+                              <span className="font-semibold text-slate-900 truncate dark:text-slate-100">
                                 {p.title}
                               </span>
                               {isLow && (
@@ -1006,7 +1006,7 @@ export function AnalyticsReportModal({
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-slate-500 tabular-nums">
+                            <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                               {getCategoryLabel(p.category, lang)} ·{' '}
                               {formatDateTime(p.created_at, lang)}
                             </p>
@@ -1014,12 +1014,12 @@ export function AnalyticsReportModal({
 
                           <div className="flex items-center gap-3 shrink-0">
                             <div className="text-right">
-                              <p className="font-mono font-bold text-slate-900 tabular-nums">
+                              <p className="font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
                                 {formatTaka(p.selling_price, lang)}
                               </p>
                               <p
-                                className={`text-xs font-mono tabular-nums ${
-                                  isLow ? 'text-rose-600 font-semibold' : 'text-slate-500'
+                                className={`text-xs font-mono tabular-nums${
+                                  isLow ? 'text-rose-600 font-semibold' : 'text-slate-500 dark:text-slate-400'
                                 }`}
                               >
                                 {p.stock} {lang === 'bn' ? 'পিস' : 'units'}
@@ -1042,13 +1042,13 @@ export function AnalyticsReportModal({
                   </div>
                 )
               ) : filteredOrders.length === 0 ? (
-                <p className="p-6 text-center text-sm text-slate-500">
+                <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                   {lang === 'bn'
                     ? 'এই তারিখের মধ্যে কোনো অর্ডার পাওয়া যায়নি'
                     : 'No orders found in this date range'}
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredOrders.map((o) => {
                     const st = ORDER_STATUS_META[o.status] ?? ORDER_STATUS_META.pending_12h;
                     const estProfit = estimateOrderProfit(o, productMap);
@@ -1059,17 +1059,17 @@ export function AnalyticsReportModal({
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-bold text-slate-900">
+                            <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                               #{o.order_number || o.id.slice(0, 8)}
                             </span>
-                            <span className="font-medium text-slate-800 truncate">
+                            <span className="font-medium text-slate-800 truncate dark:text-slate-200">
                               {o.customer_name}
                             </span>
-                            <span className="text-xs font-medium text-slate-600">
+                            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                               · {lang === 'bn' ? st.bn : st.en}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-500 tabular-nums">
+                          <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                             {formatDateTime(o.created_at, lang)} ·{' '}
                             {getOrderChannel(o) === 'in_shop'
                               ? lang === 'bn'
@@ -1084,7 +1084,7 @@ export function AnalyticsReportModal({
 
                         <div className="flex items-center gap-3 shrink-0">
                           <div className="text-right">
-                            <p className="font-mono font-bold text-slate-900 tabular-nums">
+                            <p className="font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
                               {formatTaka(o.total_amount, lang)}
                             </p>
                             {reportType === 'profit' && (

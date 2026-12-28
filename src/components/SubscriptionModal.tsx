@@ -359,18 +359,18 @@ export function SubscriptionModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[65] flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden sm:bg-slate-950/55 sm:backdrop-blur-xs sm:items-center sm:justify-center sm:p-4"
+      className="fixed inset-0 z-[65] flex flex-col bg-[#F8FAFC] h-[100dvh] max-h-[100dvh] overflow-hidden sm:bg-slate-950/55 sm:backdrop-blur-xs sm:items-center sm:justify-center sm:p-4 dark:bg-slate-950"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'bn' ? 'সাবস্ক্রিপশন ও প্ল্যান' : 'Subscription & Plan'}
       onClick={onClose}
     >
       <div
-        className="w-full flex-1 min-h-0 flex flex-col bg-[#F8FAFC] overflow-hidden sm:flex-initial sm:w-full sm:max-w-xl sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-2xl"
+        className="w-full flex-1 min-h-0 flex flex-col bg-[#F8FAFC] overflow-hidden sm:flex-initial sm:w-full sm:max-w-xl sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-2xl dark:bg-slate-950"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fixed Non-Shrinking Top Header Bar */}
-        <div className="shrink-0 bg-white border-b border-slate-200 px-4 pb-3 pt-[max(0.85rem,env(safe-area-inset-top))] flex items-center justify-between gap-3">
+        <div className="shrink-0 bg-white border-b border-slate-200 px-4 pb-3 pt-[max(0.85rem,env(safe-area-inset-top))] flex items-center justify-between gap-3 dark:bg-slate-900 dark:border-slate-700">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -389,7 +389,7 @@ export function SubscriptionModal({
                     ? 'পেছনে যান'
                     : 'Back'
               }
-              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -397,10 +397,10 @@ export function SubscriptionModal({
               <Crown className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate dark:text-slate-100">
                 {lang === 'bn' ? 'সাবস্ক্রিপশন ও প্ল্যান' : 'Subscription & Plan'}
               </h2>
-              <p className="text-[11px] text-slate-500 truncate">{store.name}</p>
+              <p className="text-[11px] text-slate-500 truncate dark:text-slate-400">{store.name}</p>
             </div>
           </div>
 
@@ -408,7 +408,7 @@ export function SubscriptionModal({
             type="button"
             onClick={onClose}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
-            className="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer dark:hover:bg-slate-700 dark:text-slate-400"
           >
             <X className="w-4 h-4" />
           </button>
@@ -422,24 +422,24 @@ export function SubscriptionModal({
           {step === 'plans' ? (
             <>
               {/* Compact Current Active Plan Card */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2 shadow-2xs">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2 shadow-2xs dark:bg-slate-900 dark:border-slate-700">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
-                    <p className="text-[11px] font-semibold text-slate-500">
+                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       {lang === 'bn' ? 'বর্তমান সক্রিয় প্ল্যান' : 'Current Active Plan'}
                     </p>
-                    <p className="font-display text-lg font-bold text-slate-900 truncate">
+                    <p className="font-display text-lg font-bold text-slate-900 truncate dark:text-slate-100">
                       {summary.planName}
                     </p>
                   </div>
                   {summary.daysLeft !== null && (
                     <div
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border shrink-0 ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border shrink-0${
                         summary.isExpired
-                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:border-rose-900/70'
                           : summary.isExpiringSoon
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/70'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-900/70'
                       }`}
                     >
                       <CalendarClock className="w-3.5 h-3.5" />
@@ -457,9 +457,9 @@ export function SubscriptionModal({
                 </div>
 
                 {summary.expiresAtIso && (
-                  <p className="text-xs text-slate-500 tabular-nums">
+                  <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                     {lang === 'bn' ? 'মেয়াদ উত্তীর্ণ হবে:' : 'Valid until:'}{' '}
-                    <span className="font-semibold text-slate-700">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
                       {formatDateTime(summary.expiresAtIso, lang)}
                     </span>
                   </p>
@@ -468,10 +468,10 @@ export function SubscriptionModal({
 
               {/* Section Header */}
               <div className="px-0.5 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   {lang === 'bn' ? 'সকল সাবস্ক্রিপশন প্যাকেজ' : 'Available Subscription Plans'}
                 </h3>
-                <span className="text-xs font-medium text-slate-500 tabular-nums">
+                <span className="text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
                   {effectivePlans.length}{' '}
                   {lang === 'bn' ? 'টি প্ল্যান' : effectivePlans.length === 1 ? 'plan' : 'plans'}
                 </span>
@@ -494,15 +494,15 @@ export function SubscriptionModal({
                             }
                           : undefined
                       }
-                      className={`rounded-2xl border bg-white p-5 shadow-sm space-y-4 transition-all ${
-                        hasBadge ? 'ring-1 ring-inset ring-teal-500/10' : 'border-slate-200'
+                      className={`rounded-2xl border bg-white p-5 shadow-sm space-y-4 transition-all dark:bg-slate-900${
+                        hasBadge ? 'ring-1 ring-inset ring-teal-500/10' : 'border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       {/* Top Row: Plan Name + Optional Badge Pill, Bold Price & Duration */}
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h4 className="font-display text-base font-bold text-slate-900">
+                            <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                               {plan.name}
                             </h4>
                             {hasBadge && (
@@ -517,23 +517,23 @@ export function SubscriptionModal({
                               </span>
                             )}
                             {isCurrent && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap dark:bg-emerald-950/40 dark:border-emerald-900/70">
                                 {lang === 'bn' ? 'বর্তমান প্ল্যান' : 'Active'}
                               </span>
                             )}
                           </div>
                           {plan.description && (
-                            <p className="text-xs text-slate-500 leading-relaxed">
+                            <p className="text-xs text-slate-500 leading-relaxed dark:text-slate-400">
                               {plan.description}
                             </p>
                           )}
                         </div>
 
                         <div className="text-right shrink-0">
-                          <p className="font-mono text-xl font-extrabold text-slate-900 tabular-nums leading-tight">
+                          <p className="font-mono text-xl font-extrabold text-slate-900 tabular-nums leading-tight dark:text-slate-100">
                             {formatTaka(plan.price, lang)}
                           </p>
-                          <p className="text-xs font-medium text-slate-500 tabular-nums">
+                          <p className="text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
                             / {plan.duration_days} {lang === 'bn' ? 'দিন' : 'days'}
                           </p>
                         </div>
@@ -541,11 +541,11 @@ export function SubscriptionModal({
 
                       {/* Middle: Clean Checklist of Features */}
                       {plan.features.length > 0 && (
-                        <ul className="space-y-2 pt-3 border-t border-slate-100">
+                        <ul className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                           {plan.features.map((feat, idx) => (
                             <li
                               key={`${plan.id}-feat-${idx}`}
-                              className="text-xs sm:text-sm text-slate-700 flex items-start gap-2"
+                              className="text-xs sm:text-sm text-slate-700 flex items-start gap-2 dark:text-slate-300"
                             >
                               <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                               <span>{feat}</span>
@@ -584,7 +584,7 @@ export function SubscriptionModal({
             /* Step 2 — Dedicated Payment Steps View */
             <form
               onSubmit={handleSubmit}
-              className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm"
+              className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm dark:bg-slate-900 dark:border-slate-700"
             >
               {/* Back Link to Step 1 */}
               <div className="flex items-center justify-between gap-2">
@@ -593,7 +593,7 @@ export function SubscriptionModal({
                   onClick={() => {
                     if (!goBack()) handleBackToPlans();
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline cursor-pointer py-1"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline cursor-pointer py-1 dark:text-teal-400"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'অন্য প্ল্যান দেখুন' : 'Change Plan'}</span>
@@ -611,14 +611,14 @@ export function SubscriptionModal({
                       {selectedPlan.name}
                     </span>
                     {selectedPlan.badge && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-teal-800 border border-teal-200 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-teal-800 border border-teal-200 whitespace-nowrap dark:bg-slate-900 dark:text-teal-300 dark:border-teal-800/70">
                         {selectedPlan.badge}
                       </span>
                     )}
                   </div>
                   <div className="font-mono text-sm font-extrabold text-teal-900 tabular-nums shrink-0">
                     {formatTaka(selectedPlan.price, lang)}{' '}
-                    <span className="text-xs font-medium text-teal-700">
+                    <span className="text-xs font-medium text-teal-700 dark:text-teal-400">
                       / {selectedPlan.duration_days} {lang === 'bn' ? 'দিন' : 'days'}
                     </span>
                   </div>
@@ -626,14 +626,14 @@ export function SubscriptionModal({
               )}
 
               {errorMsg && (
-                <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2">
+                <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
               {successMsg && (
-                <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs flex items-start gap-2">
+                <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs flex items-start gap-2 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{successMsg}</span>
                 </div>
@@ -641,14 +641,14 @@ export function SubscriptionModal({
 
               {/* Founder Official bKash / Nagad / Rocket Numbers with 1-Tap Copy */}
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-700">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {lang === 'bn'
                     ? 'নিচের নম্বরে সেন্ড মানি / পেমেন্ট করুন (কপি করতে ট্যাপ করুন):'
                     : 'Send Money / Pay to any official number below (1-tap copy):'}
                 </p>
 
                 {founderAccounts.length === 0 ? (
-                  <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs">
+                  <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300">
                     {lang === 'bn'
                       ? 'পেমেন্ট নম্বর এখনো কনফিগার করা হয়নি। এডমিনের সাথে যোগাযোগ করুন।'
                       : 'Official payment numbers have not been configured yet. Please contact support.'}
@@ -671,7 +671,7 @@ export function SubscriptionModal({
                           <button
                             type="button"
                             onClick={() => handleCopyNumber(acc.key, acc.number)}
-                            className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg bg-white border border-slate-200/80 text-xs font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.96] transition-all cursor-pointer shrink-0"
+                            className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg bg-white border border-slate-200/80 text-xs font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.96] transition-all cursor-pointer shrink-0 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                           >
                             {isCopied ? (
                               <>
@@ -682,7 +682,7 @@ export function SubscriptionModal({
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                                 <span>{lang === 'bn' ? 'কপি' : 'Copy'}</span>
                               </>
                             )}
@@ -694,7 +694,7 @@ export function SubscriptionModal({
                 )}
 
                 {platformSettings?.payment_instructions && (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                  <p className="text-[11px] text-slate-500 leading-relaxed dark:text-slate-400">
                     {platformSettings.payment_instructions}
                   </p>
                 )}
@@ -702,7 +702,7 @@ export function SubscriptionModal({
 
               {/* Payment Method Used (WhiteSelectSheet) */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {lang === 'bn' ? 'কোন মাধ্যমে টাকা পাঠিয়েছেন?' : 'Payment Method Used'}
                 </label>
                 <WhiteSelectSheet
@@ -724,7 +724,7 @@ export function SubscriptionModal({
                 <div className="space-y-1">
                   <label
                     htmlFor="sub-sender-num"
-                    className="block text-xs font-semibold text-slate-700"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                   >
                     {lang === 'bn' ? 'আপনার সেন্ডার নম্বর *' : 'Sender Number *'}
                   </label>
@@ -736,14 +736,14 @@ export function SubscriptionModal({
                     value={senderNumber}
                     onChange={(e) => setSenderNumber(e.target.value)}
                     placeholder="017XXXXXXXX"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label
                     htmlFor="sub-trx-id"
-                    className="block text-xs font-semibold text-slate-700"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                   >
                     {lang === 'bn'
                       ? 'ট্রানজেকশন আইডি (TrxID) *'
@@ -756,7 +756,7 @@ export function SubscriptionModal({
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value.toUpperCase())}
                     placeholder="9G7H2K1L0M"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                   />
                 </div>
               </div>
@@ -790,13 +790,13 @@ export function SubscriptionModal({
 
           {/* Recent Submitted Subscription Requests */}
           {requests.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-              <div className="px-4 py-3 border-b border-slate-100">
-                <h3 className="text-xs font-bold text-slate-900">
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs dark:bg-slate-900 dark:border-slate-700">
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                   {lang === 'bn' ? 'সাম্প্রতিক রিকোয়েস্টসমূহ' : 'Recent Subscription Requests'}
                 </h3>
               </div>
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {requests.slice(0, 5).map((req) => {
                   const st = req.status.toLowerCase();
                   const statusTone =
@@ -811,15 +811,15 @@ export function SubscriptionModal({
                       className="px-4 py-3 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0 space-y-0.5">
-                        <p className="font-semibold text-slate-900 truncate">
+                        <p className="font-semibold text-slate-900 truncate dark:text-slate-100">
                           {req.plan_name} · {formatTaka(req.amount, lang)}
                         </p>
-                        <p className="text-[11px] font-mono text-slate-500 truncate">
+                        <p className="text-[11px] font-mono text-slate-500 truncate dark:text-slate-400">
                           {req.payment_method} · {req.sender_number} · {req.trx_id}
                         </p>
                       </div>
                       <span
-                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase shrink-0 ${statusTone}`}
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase shrink-0${statusTone}`}
                       >
                         {req.status}
                       </span>

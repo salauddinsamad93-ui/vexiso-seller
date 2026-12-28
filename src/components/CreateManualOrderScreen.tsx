@@ -9,8 +9,10 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  CreditCard,
   FileText,
   Globe,
+  Landmark,
   Lock,
   Mail,
   MapPin,
@@ -23,6 +25,7 @@ import {
   Search,
   Share2,
   ShoppingBag,
+  Smartphone,
   Store,
   Trash2,
   Truck,
@@ -31,7 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { useBackLayer, useBackNav } from '../lib/backNavigation';
-import { getContrastTextColor } from '../lib/colorUtils';
+import { getContrastTextColor, hexToRgba } from '../lib/colorUtils';
 import { formatDateTime, formatTaka } from '../lib/i18n';
 import { formatStoreSubdomain } from '../lib/storeUrl';
 import {
@@ -44,10 +47,13 @@ import {
   getPrimaryProductImage,
   getStorefrontSettings,
   Language,
+  normalizeBankAccounts,
+  normalizeMobileBankingAccounts,
   OrderChannel,
   OrderItem,
   OrderRecord,
   OrderStatus,
+  PaymentCategoryType,
   PaymentStatusType,
   ProductRecord,
   StoreRecord,
@@ -68,7 +74,17 @@ interface CreateManualOrderScreenProps {
   onOpenPosReceiptPreview: (order: OrderRecord) => void;
 }
 
-type ManualPaymentMethod = 'Cash' | 'bKash' | 'Nagad' | 'Card/Bank';
+const MFS_PROVIDER_LABELS: Record<string, string> = {
+  bkash: 'bKash',
+  nagad: 'Nagad',
+  rocket: 'Rocket',
+  upay: 'Upay',
+};
+
+function formatMfsProviderLabel(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  return MFS_PROVIDER_LABELS[key] || raw.trim();
+}
 
 function formatMoney2(value: number, lang: Language): string {
   const num = Number.isFinite(value) ? value : 0;
@@ -164,11 +180,11 @@ export function PosReceiptModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:border-0 print:shadow-none print:rounded-none print:max-w-[80mm]"
+        className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:border-0 print:shadow-none print:rounded-none print:max-w-[80mm] dark:bg-slate-900 dark:border-slate-700"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar (Hidden on Print) */}
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 print:hidden">
+        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 print:hidden dark:border-slate-700 dark:bg-slate-950">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -176,22 +192,22 @@ export function PosReceiptModal({
                 if (!stepBack()) onClose();
               }}
               aria-label={lang === 'bn' ? 'পিছনে যান' : 'Back'}
-              className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-700 dark:text-slate-300"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {lang === 'bn' ? 'পস থার্মাল রসিদ (৮০মিমি)' : 'POS Receipt (80mm)'}
               </h2>
-              <p className="text-[11px] font-mono text-slate-500">#{receiptCode}</p>
+              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">#{receiptCode}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
-            className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center cursor-pointer dark:text-slate-400"
           >
             <X className="w-4 h-4" />
           </button>
@@ -201,44 +217,44 @@ export function PosReceiptModal({
         <div className="p-4 bg-slate-100/70 print:bg-white print:p-0">
           <div
             id="printable-pos-receipt"
-            className="w-full max-w-[302px] mx-auto bg-white border border-dashed border-slate-300 rounded-xl p-4 font-mono text-[11px] text-slate-900 space-y-2.5 shadow-xs print:border-0 print:rounded-none print:shadow-none"
+            className="w-full max-w-[302px] mx-auto bg-white border border-dashed border-slate-300 rounded-xl p-4 font-mono text-[11px] text-slate-900 space-y-2.5 shadow-xs print:border-0 print:rounded-none print:shadow-none dark:bg-slate-900 dark:border-slate-600 dark:text-slate-100"
           >
-            <div className="text-center space-y-0.5 pb-2 border-b border-dashed border-slate-300">
+            <div className="text-center space-y-0.5 pb-2 border-b border-dashed border-slate-300 dark:border-slate-600">
               <p className="text-sm font-extrabold tracking-tight uppercase">{dynamicStoreName}</p>
-              {store?.address && <p className="text-[10px] text-slate-600">{store.address}</p>}
+              {store?.address && <p className="text-[10px] text-slate-600 dark:text-slate-400">{store.address}</p>}
               {store?.whatsapp_number && (
-                <p className="text-[10px] text-slate-600">Tel: {store.whatsapp_number}</p>
+                <p className="text-[10px] text-slate-600 dark:text-slate-400">Tel: {store.whatsapp_number}</p>
               )}
               {store?.subdomain && (
-                <p className="text-[10px] text-slate-500">
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
                   {store.custom_domain || formatStoreSubdomain(store.subdomain, store.name)}
                 </p>
               )}
             </div>
 
-            <div className="space-y-0.5 text-[10px] pb-2 border-b border-dashed border-slate-300">
+            <div className="space-y-0.5 text-[10px] pb-2 border-b border-dashed border-slate-300 dark:border-slate-600">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{lang === 'bn' ? 'রসিদ নং:' : 'Receipt:'}</span>
+                <span className="text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'রসিদ নং:' : 'Receipt:'}</span>
                 <span className="font-bold">#{receiptCode}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{lang === 'bn' ? 'তারিখ:' : 'Date:'}</span>
+                <span className="text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'তারিখ:' : 'Date:'}</span>
                 <span className="tabular-nums">{formatDateTime(order.created_at, lang)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">{lang === 'bn' ? 'ক্রেতা:' : 'Customer:'}</span>
+                <span className="text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'ক্রেতা:' : 'Customer:'}</span>
                 <span className="font-semibold truncate max-w-[165px]">{order.customer_name}</span>
               </div>
               {order.customer_phone && (
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">{lang === 'bn' ? 'ফোন:' : 'Phone:'}</span>
+                  <span className="text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'ফোন:' : 'Phone:'}</span>
                   <span>{order.customer_phone}</span>
                 </div>
               )}
             </div>
 
-            <div className="space-y-1.5 pb-2 border-b border-dashed border-slate-300">
-              <div className="flex justify-between text-[10px] font-bold text-slate-500 uppercase">
+            <div className="space-y-1.5 pb-2 border-b border-dashed border-slate-300 dark:border-slate-600">
+              <div className="flex justify-between text-[10px] font-bold text-slate-500 uppercase dark:text-slate-400">
                 <span>{lang === 'bn' ? 'পণ্য ও পরিমাণ' : 'Item'}</span>
                 <span>{lang === 'bn' ? 'টাকা' : 'Amt'}</span>
               </div>
@@ -250,14 +266,14 @@ export function PosReceiptModal({
                       {formatMoney2(Number(it.price || 0) * Number(it.quantity || 1), lang)}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-500 tabular-nums">
+                  <p className="text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
                     {it.quantity} × {formatMoney2(Number(it.price || 0), lang)}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="space-y-1 text-[11px] pb-2 border-b border-dashed border-slate-300">
+            <div className="space-y-1 text-[11px] pb-2 border-b border-dashed border-slate-300 dark:border-slate-600">
               <div className="flex justify-between">
                 <span>{lang === 'bn' ? 'মোট মূল্য' : 'Subtotal'}</span>
                 <span className="tabular-nums">{formatMoney2(subtotal, lang)}</span>
@@ -280,7 +296,7 @@ export function PosReceiptModal({
                   {deliveryCharge > 0 ? formatMoney2(deliveryCharge, lang) : lang === 'bn' ? 'ফ্রি' : 'Free'}
                 </span>
               </div>
-              <div className="flex justify-between text-xs font-extrabold pt-1 border-t border-slate-300">
+              <div className="flex justify-between text-xs font-extrabold pt-1 border-t border-slate-300 dark:border-slate-600">
                 <span>{lang === 'bn' ? 'সর্বমোট' : 'GRAND TOTAL'}</span>
                 <span className="tabular-nums">{formatMoney2(grandTotal, lang)}</span>
               </div>
@@ -299,12 +315,12 @@ export function PosReceiptModal({
             </div>
 
             {order.notes && (
-              <p className="text-[10px] text-slate-600 text-center italic">
+              <p className="text-[10px] text-slate-600 text-center italic dark:text-slate-400">
                 {order.notes}
               </p>
             )}
 
-            <p className="text-[10px] text-center text-slate-600 pt-0.5">
+            <p className="text-[10px] text-center text-slate-600 pt-0.5 dark:text-slate-400">
               {lang === 'bn'
                 ? `${dynamicStoreName}-এ কেনাকাটার জন্য ধন্যবাদ!`
                 : `Thank you for shopping at ${dynamicStoreName}!`}
@@ -313,11 +329,11 @@ export function PosReceiptModal({
         </div>
 
         {/* Actions (Hidden on Print) */}
-        <div className="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2 print:hidden">
+        <div className="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2 print:hidden dark:border-slate-700 dark:bg-slate-900">
           <button
             type="button"
             onClick={handleCopyPosText}
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
           >
             {copiedReceipt ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copiedReceipt ? (lang === 'bn' ? 'কপি হয়েছে' : 'Copied!') : (lang === 'bn' ? 'কপি' : 'Copy')}</span>
@@ -382,7 +398,10 @@ export function CreateManualOrderScreen({
   // Payment
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatusType>('fully_paid');
   const [paidAmountInput, setPaidAmountInput] = useState('0');
-  const [paymentMethod, setPaymentMethod] = useState<ManualPaymentMethod>('Cash');
+  const [dueAmountInput, setDueAmountInput] = useState('0');
+  const [paymentEditSource, setPaymentEditSource] = useState<'paid' | 'due'>('paid');
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategoryType>('cash');
+  const [paymentProvider, setPaymentProvider] = useState<string>('Cash');
 
   // Customer Info
   const [customerName, setCustomerName] = useState('');
@@ -471,7 +490,10 @@ export function CreateManualOrderScreen({
     setDeliveryChargeInput('0');
     setPaymentStatus('fully_paid');
     setPaidAmountInput('0');
-    setPaymentMethod('Cash');
+    setDueAmountInput('0');
+    setPaymentEditSource('paid');
+    setPaymentCategory('cash');
+    setPaymentProvider('Cash');
     setCustomerName('');
     setCustomerPhone('');
     setCustomerEmail('');
@@ -551,23 +573,99 @@ export function CreateManualOrderScreen({
   const deliveryCharge = Math.max(0, round2(Number(deliveryChargeInput || 0) || 0));
   const grandTotal = Math.max(0, round2(subtotal - discountAmount + taxAmount + deliveryCharge));
 
-  // Sync Paid Amount when Payment Status is Fully Paid or Unpaid
+  // Sync Paid/Due Amounts when Payment Status or Grand Total changes
   useEffect(() => {
     if (paymentStatus === 'fully_paid') {
       setPaidAmountInput(String(grandTotal));
+      setDueAmountInput('0');
     } else if (paymentStatus === 'unpaid') {
       setPaidAmountInput('0');
+      setDueAmountInput(String(grandTotal));
+    } else if (paymentEditSource === 'due') {
+      const dueNum = Math.max(0, Math.min(grandTotal, round2(Number(dueAmountInput || 0) || 0)));
+      const nextPaid = Math.max(0, round2(grandTotal - dueNum));
+      setPaidAmountInput(String(nextPaid));
+    } else {
+      const paidNum = Math.max(0, Math.min(grandTotal, round2(Number(paidAmountInput || 0) || 0)));
+      const nextDue = Math.max(0, round2(grandTotal - paidNum));
+      setDueAmountInput(String(nextDue));
     }
-  }, [paymentStatus, grandTotal]);
+  }, [paymentStatus, grandTotal, paymentEditSource]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paidAmount = useMemo(() => {
     if (paymentStatus === 'fully_paid') return grandTotal;
     if (paymentStatus === 'unpaid') return 0;
+    if (paymentEditSource === 'due') {
+      const d = Math.max(0, Math.min(grandTotal, round2(Number(dueAmountInput || 0) || 0)));
+      return Math.max(0, round2(grandTotal - d));
+    }
     return Math.max(0, Math.min(grandTotal, round2(Number(paidAmountInput || 0) || 0)));
-  }, [paymentStatus, grandTotal, paidAmountInput]);
+  }, [paymentStatus, grandTotal, paidAmountInput, dueAmountInput, paymentEditSource]);
 
-  const dueAmount = Math.max(0, round2(grandTotal - paidAmount));
+  const dueAmount = useMemo(() => {
+    if (paymentStatus === 'fully_paid') return 0;
+    if (paymentStatus === 'unpaid') return grandTotal;
+    if (paymentEditSource === 'due') {
+      return Math.max(0, Math.min(grandTotal, round2(Number(dueAmountInput || 0) || 0)));
+    }
+    return Math.max(0, round2(grandTotal - paidAmount));
+  }, [paymentStatus, grandTotal, dueAmountInput, paidAmount, paymentEditSource]);
+
   const netProfit = round2(subtotal - totalBuyingCost - discountAmount);
+
+  const mobileBankingOptions = useMemo(() => {
+    const base: Array<{ value: string; label: string; sub?: string }> = [
+      { value: 'bKash', label: 'bKash' },
+      { value: 'Nagad', label: 'Nagad' },
+      { value: 'Rocket', label: 'Rocket' },
+      { value: 'Upay', label: 'Upay' },
+    ];
+    const seen = new Set(base.map((b) => b.value.toLowerCase()));
+    const sellerAccounts = normalizeMobileBankingAccounts(store?.mobile_banking_accounts);
+    for (const acc of sellerAccounts) {
+      const provLabel = formatMfsProviderLabel(String(acc.provider || ''));
+      if (!provLabel) continue;
+      const num = String(acc.number || '').trim();
+      const val = num ? `${provLabel} (${num})` : provLabel;
+      if (!seen.has(provLabel.toLowerCase())) {
+        seen.add(provLabel.toLowerCase());
+        base.push({ value: provLabel, label: provLabel, sub: num || undefined });
+      } else if (num && !seen.has(val.toLowerCase())) {
+        seen.add(val.toLowerCase());
+        base.push({ value: val, label: `${provLabel}`, sub: num });
+      }
+    }
+    return base;
+  }, [store?.mobile_banking_accounts]);
+
+  const cardBankOptions = useMemo(() => {
+    const base: Array<{ value: string; label: string; sub?: string }> = [
+      { value: 'Visa / Mastercard', label: 'Visa / Mastercard' },
+      { value: 'Bank Transfer', label: 'Bank Transfer' },
+    ];
+    const seen = new Set(base.map((b) => b.value.toLowerCase()));
+    const sellerBanks = normalizeBankAccounts(store?.bank_accounts);
+    for (const bank of sellerBanks) {
+      const bName = String(bank.bank_name || '').trim();
+      const accNum = String(bank.account_number || '').trim();
+      if (!bName) continue;
+      const val = accNum ? `${bName} (${accNum})` : bName;
+      if (!seen.has(val.toLowerCase())) {
+        seen.add(val.toLowerCase());
+        base.push({ value: val, label: bName, sub: accNum || bank.account_name || undefined });
+      }
+    }
+    return base;
+  }, [store?.bank_accounts]);
+
+  const effectivePaymentMethod = useMemo(() => {
+    if (paymentStatus === 'unpaid') return 'Unpaid / Due';
+    if (paymentCategory === 'cash') return 'Cash';
+    return paymentProvider || (paymentCategory === 'mobile_banking' ? 'bKash' : 'Card / Bank');
+  }, [paymentStatus, paymentCategory, paymentProvider]);
+
+  const discountPercentValue = Math.max(0, round2(Number(discountPctInput || 0) || 0));
+  const vatPercentValue = Math.max(0, round2(Number(taxPctInput || 0) || 0));
 
   const filteredPickerProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -645,12 +743,48 @@ export function CreateManualOrderScreen({
 
   const handlePaymentStatusChange = (next: PaymentStatusType) => {
     setPaymentStatus(next);
+    setPaymentEditSource('paid');
     if (next === 'fully_paid') {
       setPaidAmountInput(String(grandTotal));
+      setDueAmountInput('0');
     } else if (next === 'unpaid') {
       setPaidAmountInput('0');
+      setDueAmountInput(String(grandTotal));
     } else {
-      setPaidAmountInput(String(round2(grandTotal / 2)));
+      const half = round2(grandTotal / 2);
+      setPaidAmountInput(String(half));
+      setDueAmountInput(String(round2(grandTotal - half)));
+    }
+  };
+
+  const handlePaidAmountChange = (raw: string) => {
+    setPaymentEditSource('paid');
+    setPaidAmountInput(raw);
+    const num = Math.max(0, Math.min(grandTotal, round2(Number(raw || 0) || 0)));
+    setDueAmountInput(raw.trim() === '' ? String(grandTotal) : String(Math.max(0, round2(grandTotal - num))));
+  };
+
+  const handleDueAmountChange = (raw: string) => {
+    setPaymentEditSource('due');
+    setDueAmountInput(raw);
+    const num = Math.max(0, Math.min(grandTotal, round2(Number(raw || 0) || 0)));
+    setPaidAmountInput(raw.trim() === '' ? String(grandTotal) : String(Math.max(0, round2(grandTotal - num))));
+  };
+
+  const handlePaymentCategoryChange = (cat: PaymentCategoryType) => {
+    setPaymentCategory(cat);
+    if (cat === 'cash') {
+      setPaymentProvider('Cash');
+    } else if (cat === 'mobile_banking') {
+      setPaymentProvider((prev) =>
+        mobileBankingOptions.some((o) => o.value === prev) ? prev : mobileBankingOptions[0]?.value || 'bKash'
+      );
+    } else {
+      setPaymentProvider((prev) =>
+        cardBankOptions.some((o) => o.value === prev)
+          ? prev
+          : cardBankOptions[0]?.value || 'Visa / Mastercard'
+      );
     }
   };
 
@@ -726,6 +860,7 @@ export function CreateManualOrderScreen({
         ? 'Dhaka'
         : selectedArea?.areaName || 'Bangladesh';
     const districtLabel = isPickup ? '' : selectedArea?.areaName || '';
+    const zoneLabel = selectedArea?.label || selectedArea?.areaName || divisionLabel;
 
     return {
       isPickup,
@@ -735,6 +870,7 @@ export function CreateManualOrderScreen({
       cleanAddress,
       divisionLabel,
       districtLabel,
+      zoneLabel,
       orderItems,
       code,
     };
@@ -763,20 +899,30 @@ export function CreateManualOrderScreen({
       division: built.divisionLabel,
       district: built.districtLabel || null,
       upazila: null,
+      delivery_division: built.divisionLabel,
+      delivery_district: built.districtLabel || null,
+      delivery_upazila: null,
+      delivery_zone_label: built.zoneLabel,
       address_detail: built.cleanAddress,
       delivery_address: [built.cleanAddress, built.districtLabel].filter(Boolean).join(', '),
       items: built.orderItems,
       subtotal,
       delivery_charge: deliveryCharge,
       discount_amount: discountAmount,
+      discount_percent: discountPercentValue > 0 ? discountPercentValue : null,
       tax_amount: taxAmount,
+      vat_percent: vatPercentValue > 0 ? vatPercentValue : null,
+      vat_amount: taxAmount,
       paid_amount: paidAmount,
       due_amount: dueAmount,
       payment_status: paymentStatus,
+      payment_category: paymentStatus === 'unpaid' ? null : paymentCategory,
+      payment_provider: paymentStatus === 'unpaid' ? null : effectivePaymentMethod,
       grand_total: grandTotal,
       total_amount: grandTotal,
-      payment_method: paymentMethod,
+      payment_method: effectivePaymentMethod,
       notes: notes.trim() || null,
+      seller_notes: notes.trim() || null,
       status: orderStatus,
       created_at: new Date().toISOString(),
     };
@@ -823,6 +969,10 @@ export function CreateManualOrderScreen({
         division: built.divisionLabel,
         district: built.districtLabel,
         upazila: '',
+        delivery_division: built.divisionLabel,
+        delivery_district: built.districtLabel || null,
+        delivery_upazila: null,
+        delivery_zone_label: built.zoneLabel,
         address_detail: built.cleanAddress,
         delivery_address:
           [built.cleanAddress, built.districtLabel].filter(Boolean).join(', ') ||
@@ -831,14 +981,20 @@ export function CreateManualOrderScreen({
         subtotal,
         delivery_charge: deliveryCharge,
         discount_amount: discountAmount,
+        discount_percent: discountPercentValue,
         tax_amount: taxAmount,
+        vat_percent: vatPercentValue,
+        vat_amount: taxAmount,
         paid_amount: paidAmount,
         due_amount: dueAmount,
         payment_status: paymentStatus,
+        payment_category: paymentStatus === 'unpaid' ? null : paymentCategory,
+        payment_provider: paymentStatus === 'unpaid' ? null : effectivePaymentMethod,
         grand_total: grandTotal,
         total_amount: grandTotal,
-        payment_method: paymentMethod,
+        payment_method: effectivePaymentMethod,
         notes: notes.trim() || null,
+        seller_notes: notes.trim() || null,
         status: orderStatus,
       });
 
@@ -870,6 +1026,8 @@ export function CreateManualOrderScreen({
 
   const brandColor = store?.primary_color || '#F85606';
   const brandText = getContrastTextColor(brandColor);
+  const brandBorderStyle = { borderColor: hexToRgba(brandColor, 0.36) };
+  const brandTintBg = hexToRgba(brandColor, 0.08);
 
   const paymentStatusMeta: Record<
     PaymentStatusType,
@@ -895,13 +1053,13 @@ export function CreateManualOrderScreen({
   return createPortal(
     <>
       <div
-        className="fixed inset-0 z-50 bg-slate-50 flex flex-col"
+        className="fixed inset-0 z-50 bg-slate-50 flex flex-col dark:bg-slate-950"
         role="dialog"
         aria-modal="true"
         aria-label={lang === 'bn' ? 'নতুন অর্ডার তৈরি করুন' : 'Create Order'}
       >
         {/* Top Navigation Bar */}
-        <header className="px-4 sm:px-6 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <header className="px-4 sm:px-6 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 dark:bg-slate-900 dark:border-slate-700">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -910,15 +1068,15 @@ export function CreateManualOrderScreen({
                 if (!stepBack()) onClose();
               }}
               aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
-              className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-700 dark:text-slate-300"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+              <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate dark:text-slate-100">
                 {lang === 'bn' ? 'নতুন অর্ডার তৈরি করুন' : 'Create Order'}
               </h1>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-xs text-slate-500 truncate dark:text-slate-400">
                 {lang === 'bn'
                   ? 'দোকানে বিক্রি বা অনলাইন ম্যানুয়াল অর্ডার এন্ট্রি'
                   : 'Fast manual & POS order builder'}
@@ -931,7 +1089,7 @@ export function CreateManualOrderScreen({
             disabled={saving}
             onClick={onClose}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
-            className="w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer dark:hover:text-slate-200 dark:hover:bg-slate-700"
           >
             <X className="w-4 h-4" />
           </button>
@@ -942,16 +1100,22 @@ export function CreateManualOrderScreen({
           <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4">
             <div className="max-w-3xl mx-auto space-y-3.5 pb-4">
               {errorMsg && (
-                <div className="p-3.5 rounded-2xl border border-rose-200 bg-rose-50 text-rose-800 text-xs font-medium flex items-start gap-2">
+                <div className="p-3.5 rounded-2xl border border-rose-200 bg-rose-50 text-rose-800 text-xs font-medium flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
               {/* 1. Order Information Card */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl p-4 space-y-3 dark:bg-slate-900"
+              >
                 <div className="flex items-center gap-2.5">
-                  <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+                  <span
+                    style={{ backgroundColor: brandTintBg, color: brandColor }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  >
                     {orderType === 'in_shop' ? (
                       <Store className="w-4.5 h-4.5" />
                     ) : (
@@ -959,10 +1123,10 @@ export function CreateManualOrderScreen({
                     )}
                   </span>
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       {lang === 'bn' ? 'অর্ডারের তথ্য' : 'Order Information'}
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {lang === 'bn'
                         ? 'অর্ডারটি কি দোকানে বিক্রি নাকি অনলাইন?'
                         : 'Choose whether this sale is In Shop or Online'}
@@ -974,10 +1138,19 @@ export function CreateManualOrderScreen({
                   <button
                     type="button"
                     onClick={() => handleOrderTypeSwitch('in_shop')}
+                    style={
+                      orderType === 'in_shop'
+                        ? {
+                            backgroundColor: brandTintBg,
+                            borderColor: brandColor,
+                            color: brandColor,
+                          }
+                        : undefined
+                    }
                     className={`min-h-[46px] px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                       orderType === 'in_shop'
-                        ? 'bg-orange-50 text-orange-900 border-orange-300 shadow-xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        ? 'shadow-xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-950 dark:text-slate-400 dark:border-slate-700 dark:hover:bg-slate-800'
                     }`}
                   >
                     <Store className="w-4 h-4 shrink-0" />
@@ -987,10 +1160,19 @@ export function CreateManualOrderScreen({
                   <button
                     type="button"
                     onClick={() => handleOrderTypeSwitch('online')}
+                    style={
+                      orderType === 'online'
+                        ? {
+                            backgroundColor: brandTintBg,
+                            borderColor: brandColor,
+                            color: brandColor,
+                          }
+                        : undefined
+                    }
                     className={`min-h-[46px] px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                       orderType === 'online'
-                        ? 'bg-indigo-50 text-indigo-900 border-indigo-300 shadow-xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        ? 'shadow-xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-950 dark:text-slate-400 dark:border-slate-700 dark:hover:bg-slate-800'
                     }`}
                   >
                     <Globe className="w-4 h-4 shrink-0" />
@@ -1000,17 +1182,23 @@ export function CreateManualOrderScreen({
               </section>
 
               {/* 2. Products Card */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl p-4 space-y-3 dark:bg-slate-900"
+              >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <span
+                      style={{ backgroundColor: brandTintBg, color: brandColor }}
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    >
                       <ShoppingBag className="w-4.5 h-4.5" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? 'প্রোডাক্ট' : 'Products'}
                       </h2>
-                      <p className="text-xs text-slate-500 tabular-nums">
+                      <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                         {lang === 'bn'
                           ? `${totalUnits} টি আইটেম`
                           : `${totalUnits} ${totalUnits === 1 ? 'item' : 'items'}`}
@@ -1021,7 +1209,8 @@ export function CreateManualOrderScreen({
                   <button
                     type="button"
                     onClick={() => setPickerOpen(true)}
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
+                    style={{ backgroundColor: brandColor, color: brandText }}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xs hover:brightness-105 active:scale-[0.97] transition-all cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{lang === 'bn' ? 'প্রোডাক্ট যোগ করুন' : 'Add Product'}</span>
@@ -1032,42 +1221,42 @@ export function CreateManualOrderScreen({
                   <button
                     type="button"
                     onClick={() => setPickerOpen(true)}
-                    className="w-full py-6 px-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 text-center space-y-1 transition-colors cursor-pointer"
+                    className="w-full py-6 px-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 text-center space-y-1 transition-colors cursor-pointer dark:border-slate-700 dark:bg-slate-800/40"
                   >
-                    <p className="text-xs font-semibold text-slate-700">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {lang === 'bn'
                         ? 'এখনো কোনো প্রোডাক্ট যোগ করা হয়নি'
                         : 'No products added yet'}
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {lang === 'bn'
                         ? 'স্টোরের তালিকা থেকে বাছাই করতে এখানে ট্যাপ করুন'
                         : 'Tap "+ Add Product" to select items from your store inventory'}
                     </p>
                   </button>
                 ) : (
-                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden dark:divide-slate-800 dark:border-slate-800">
                     {selectedLines.map(({ product, quantity, unitPrice }) => {
                       const maxStock = Math.max(0, Math.floor(Number(product.stock ?? 0)));
                       return (
                         <div
                           key={product.id}
-                          className="p-2.5 sm:p-3 bg-white flex items-center justify-between gap-2.5"
+                          className="p-2.5 sm:p-3 bg-white flex items-center justify-between gap-2.5 dark:bg-slate-900"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <ResilientProductImage
                               src={getPrimaryProductImage(product)}
                               alt={product.title}
-                              className="w-11 h-11 rounded-xl border border-slate-200 shrink-0"
+                              className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 dark:border-slate-700"
                               iconClassName="w-4 h-4 text-slate-300"
                             />
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold text-slate-900 truncate">
+                              <p className="text-xs font-semibold text-slate-900 truncate dark:text-slate-100">
                                 {product.title}
                               </p>
-                              <p className="text-[11px] font-mono text-slate-500 tabular-nums">
+                              <p className="text-[11px] font-mono text-slate-500 tabular-nums dark:text-slate-400">
                                 {formatMoney2(unitPrice, lang)} × {quantity} ={' '}
-                                <span className="font-bold text-slate-800">
+                                <span className="font-bold text-slate-800 dark:text-slate-200">
                                   {formatMoney2(unitPrice * quantity, lang)}
                                 </span>
                               </p>
@@ -1075,16 +1264,16 @@ export function CreateManualOrderScreen({
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <div className="inline-flex items-center border border-slate-200 rounded-xl bg-slate-50 overflow-hidden">
+                            <div className="inline-flex items-center border border-slate-200 rounded-xl bg-slate-50 overflow-hidden dark:border-slate-700 dark:bg-slate-950">
                               <button
                                 type="button"
                                 onClick={() => adjustQty(product, -1)}
                                 aria-label={lang === 'bn' ? 'কমান' : 'Decrease'}
-                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-200/70 cursor-pointer"
+                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-200/70 cursor-pointer dark:text-slate-300"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
-                              <span className="w-7 text-center font-mono text-xs font-bold text-slate-900 tabular-nums">
+                              <span className="w-7 text-center font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-slate-100">
                                 {quantity}
                               </span>
                               <button
@@ -1092,7 +1281,7 @@ export function CreateManualOrderScreen({
                                 onClick={() => adjustQty(product, 1)}
                                 disabled={quantity >= maxStock}
                                 aria-label={lang === 'bn' ? 'বাড়ান' : 'Increase'}
-                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-200/70 disabled:opacity-40 cursor-pointer"
+                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-200/70 disabled:opacity-40 cursor-pointer dark:text-slate-300"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -1113,32 +1302,44 @@ export function CreateManualOrderScreen({
                 )}
 
                 {/* Soft-tinted Total highlight bar */}
-                <div className="rounded-xl bg-indigo-50/90 border border-indigo-100 px-3.5 py-2.5 flex items-center justify-between">
-                  <span className="text-xs font-bold text-indigo-900">
+                <div
+                  style={{
+                    backgroundColor: brandTintBg,
+                    borderColor: hexToRgba(brandColor, 0.3),
+                  }}
+                  className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between"
+                >
+                  <span style={{ color: brandColor }} className="text-xs font-bold">
                     {lang === 'bn' ? 'মোট পণ্যের দাম' : 'Total'}
                   </span>
-                  <span className="font-mono text-sm sm:text-base font-extrabold text-indigo-900 tabular-nums">
+                  <span
+                    style={{ color: brandColor }}
+                    className="font-mono text-sm sm:text-base font-extrabold tabular-nums"
+                  >
                     {formatMoney2(subtotal, lang)}
                   </span>
                 </div>
               </section>
 
-              {/* 3. Discount Card (Collapsible, soft amber accent) */}
-              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              {/* 3. Discount Card (Collapsible) */}
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl overflow-hidden dark:bg-slate-900"
+              >
                 <button
                   type="button"
                   onClick={() => setDiscountOpen((v) => !v)}
                   className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-amber-50/30 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 dark:bg-amber-950/40">
                       <Percent className="w-4.5 h-4.5" />
                     </span>
                     <div className="text-left min-w-0">
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? 'ডিসকাউন্ট / ছাড়' : 'Discount'}
                       </h2>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {lang === 'bn' ? 'শতাংশ (%) অথবা টাকা (৳)' : 'Sync % percentage and ৳ amount'}
                       </p>
                     </div>
@@ -1158,9 +1359,9 @@ export function CreateManualOrderScreen({
                 </button>
 
                 {discountOpen && (
-                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 grid grid-cols-2 gap-3">
+                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 grid grid-cols-2 gap-3 dark:border-slate-800">
                     <div className="space-y-1">
-                      <label htmlFor="pos-discount-pct" className="block text-xs font-semibold text-slate-600">
+                      <label htmlFor="pos-discount-pct" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {lang === 'bn' ? 'শতাংশ (%)' : 'Percentage (%)'}
                       </label>
                       <input
@@ -1176,7 +1377,7 @@ export function CreateManualOrderScreen({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="pos-discount-amt" className="block text-xs font-semibold text-slate-600">
+                      <label htmlFor="pos-discount-amt" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {lang === 'bn' ? 'টাকা (৳)' : 'Amount (৳)'}
                       </label>
                       <input
@@ -1194,22 +1395,25 @@ export function CreateManualOrderScreen({
                 )}
               </section>
 
-              {/* 4. VAT / Tax Card (Collapsible, soft blue accent) */}
-              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              {/* 4. VAT / Tax Card (Collapsible) */}
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl overflow-hidden dark:bg-slate-900"
+              >
                 <button
                   type="button"
                   onClick={() => setTaxOpen((v) => !v)}
                   className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-sky-50/30 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0 dark:bg-sky-950/40">
                       <Receipt className="w-4.5 h-4.5" />
                     </span>
                     <div className="text-left min-w-0">
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? 'ভ্যাট / ট্যাক্স' : 'VAT / Tax'}
                       </h2>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {lang === 'bn' ? 'ঐচ্ছিক কর হিসাব যোগ করুন' : 'Optional percentage tax'}
                       </p>
                     </div>
@@ -1229,9 +1433,9 @@ export function CreateManualOrderScreen({
                 </button>
 
                 {taxOpen && (
-                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 grid grid-cols-2 gap-3">
+                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 grid grid-cols-2 gap-3 dark:border-slate-800">
                     <div className="space-y-1">
-                      <label htmlFor="pos-tax-pct" className="block text-xs font-semibold text-slate-600">
+                      <label htmlFor="pos-tax-pct" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {lang === 'bn' ? 'শতাংশ (%)' : 'Percentage (%)'}
                       </label>
                       <input
@@ -1247,7 +1451,7 @@ export function CreateManualOrderScreen({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="pos-tax-amt" className="block text-xs font-semibold text-slate-600">
+                      <label htmlFor="pos-tax-amt" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {lang === 'bn' ? 'ভ্যাট টাকা (৳)' : 'Amount (৳)'}
                       </label>
                       <input
@@ -1265,28 +1469,31 @@ export function CreateManualOrderScreen({
                 )}
               </section>
 
-              {/* 5. Delivery Card (Collapsible, soft teal accent) */}
-              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              {/* 5. Delivery Card (Collapsible) */}
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl overflow-hidden dark:bg-slate-900"
+              >
                 <button
                   type="button"
                   onClick={() => setDeliveryOpen((v) => !v)}
                   className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-teal-50/30 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0 dark:bg-teal-950/40">
                       <Truck className="w-4.5 h-4.5" />
                     </span>
                     <div className="text-left min-w-0">
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? 'ডেলিভারি' : 'Delivery'}
                       </h2>
-                      <p className="text-xs text-slate-500 truncate">
+                      <p className="text-xs text-slate-500 truncate dark:text-slate-400">
                         {deliveryOptions.find((o) => o.key === deliveryKey)?.areaName || 'Pickup'}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-xs font-bold text-teal-700 tabular-nums">
+                    <span className="font-mono text-xs font-bold text-teal-700 tabular-nums dark:text-teal-400">
                       {deliveryCharge > 0
                         ? formatMoney2(deliveryCharge, lang)
                         : lang === 'bn'
@@ -1302,9 +1509,9 @@ export function CreateManualOrderScreen({
                 </button>
 
                 {deliveryOpen && (
-                  <div className="px-4 pb-4 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="px-4 pb-4 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 dark:border-slate-800">
                     <div className="space-y-1">
-                      <label className="block text-xs font-semibold text-slate-600">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {lang === 'bn' ? 'ডেলিভারি জোন' : 'Delivery Zone'}
                       </label>
                       <WhiteSelectSheet
@@ -1321,7 +1528,7 @@ export function CreateManualOrderScreen({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="pos-delivery-charge" className="block text-xs font-semibold text-slate-600">
+                      <label htmlFor="pos-delivery-charge" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                         {lang === 'bn' ? 'ডেলিভারি চার্জ (৳)' : 'Delivery Charge (৳)'}
                       </label>
                       <input
@@ -1339,18 +1546,24 @@ export function CreateManualOrderScreen({
                 )}
               </section>
 
-              {/* 6. Payment Card (Soft emerald accent) */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3.5">
+              {/* 6. Payment Card */}
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl p-4 space-y-3.5 dark:bg-slate-900"
+              >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2.5">
-                    <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <span
+                      style={{ backgroundColor: brandTintBg, color: brandColor }}
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    >
                       <Wallet className="w-4.5 h-4.5" />
                     </span>
                     <div>
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? 'পেমেন্ট' : 'Payment'}
                       </h2>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {lang === 'bn' ? 'পেমেন্ট অবস্থা ও মাধ্যম' : 'Payment status & method'}
                       </p>
                     </div>
@@ -1365,9 +1578,9 @@ export function CreateManualOrderScreen({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="block text-xs font-semibold text-slate-600">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                       {lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস' : 'Status'}
                     </label>
                     <WhiteSelectSheet
@@ -1393,87 +1606,220 @@ export function CreateManualOrderScreen({
                         },
                       ]}
                       onChange={(val) => handlePaymentStatusChange(val as PaymentStatusType)}
-                      buttonClassName="min-h-[42px] bg-emerald-50/25 border-emerald-200/80"
+                      buttonClassName="min-h-[42px] bg-emerald-50/25 border-emerald-200/80 dark:bg-slate-800/50 dark:border-slate-700"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label htmlFor="pos-paid-amount" className="block text-xs font-semibold text-slate-600">
-                      {lang === 'bn' ? 'পরিশোধিত টাকা (৳)' : 'Paid Amount (৳)'}
-                    </label>
-                    <input
-                      id="pos-paid-amount"
-                      type="number"
-                      min={0}
-                      max={grandTotal}
-                      step="any"
-                      inputMode="decimal"
-                      readOnly={paymentStatus !== 'partially_paid'}
-                      value={
-                        paymentStatus === 'fully_paid'
-                          ? String(grandTotal)
-                          : paymentStatus === 'unpaid'
-                            ? '0'
-                            : paidAmountInput
-                      }
-                      onChange={(e) => setPaidAmountInput(e.target.value)}
-                      className={`w-full min-h-[42px] px-3 py-2 text-sm font-mono font-bold rounded-xl border focus:outline-none ${
-                        paymentStatus === 'partially_paid'
-                          ? 'bg-white border-emerald-300 text-slate-900 focus:border-emerald-500'
-                          : 'bg-slate-50 border-slate-200 text-slate-700'
-                      }`}
-                    />
-                  </div>
+                  {paymentStatus === 'partially_paid' ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label htmlFor="pos-paid-amount" className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          {lang === 'bn' ? 'পরিশোধিত টাকা (৳)' : 'Paid Amount (৳)'}
+                        </label>
+                        <input
+                          id="pos-paid-amount"
+                          type="number"
+                          min={0}
+                          max={grandTotal}
+                          step="any"
+                          inputMode="decimal"
+                          value={paidAmountInput}
+                          onChange={(e) => handlePaidAmountChange(e.target.value)}
+                          className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-bold rounded-xl border bg-white border-emerald-300 text-slate-900 focus:outline-none focus:border-emerald-500 dark:bg-slate-950 dark:border-emerald-700 dark:text-slate-100"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="pos-due-amount" className="block text-xs font-semibold text-rose-700 dark:text-rose-400">
+                          {lang === 'bn' ? 'বাকি টাকা (৳)' : 'Due Amount (৳)'}
+                        </label>
+                        <input
+                          id="pos-due-amount"
+                          type="number"
+                          min={0}
+                          max={grandTotal}
+                          step="any"
+                          inputMode="decimal"
+                          value={dueAmountInput}
+                          onChange={(e) => handleDueAmountChange(e.target.value)}
+                          className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-bold rounded-xl border bg-white border-rose-300 text-slate-900 focus:outline-none focus:border-rose-500 dark:bg-slate-950 dark:border-rose-700 dark:text-slate-100"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <label htmlFor="pos-paid-amount" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
+                        {lang === 'bn' ? 'পরিশোধিত টাকা (৳)' : 'Paid Amount (৳)'}
+                      </label>
+                      <input
+                        id="pos-paid-amount"
+                        type="number"
+                        readOnly
+                        value={paymentStatus === 'fully_paid' ? String(grandTotal) : '0'}
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-bold rounded-xl border bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-700 dark:text-slate-300"
+                      />
+                    </div>
+                  )}
                 </div>
 
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-semibold text-slate-600">
-                    {lang === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {(
-                      [
-                        { value: 'Cash', en: 'Cash', bn: 'ক্যাশ' },
-                        { value: 'bKash', en: 'bKash', bn: 'বিকাশ' },
-                        { value: 'Nagad', en: 'Nagad', bn: 'নগদ (Nagad)' },
-                        { value: 'Card/Bank', en: 'Card/Bank', bn: 'কার্ড / ব্যাংক' },
-                      ] as const
-                    ).map((pm) => {
-                      const active = paymentMethod === pm.value;
-                      return (
-                        <button
-                          key={pm.value}
-                          type="button"
-                          onClick={() => setPaymentMethod(pm.value)}
-                          className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                            active
-                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {lang === 'bn' ? pm.bn : pm.en}
-                        </button>
-                      );
-                    })}
+                {/* 3-category Payment Method Selector (Hidden when Unpaid) */}
+                {paymentStatus !== 'unpaid' && (
+                  <div className="space-y-2.5 pt-1">
+                    <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
+                      {lang === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'cash', en: 'Cash', bn: 'ক্যাশ', Icon: Wallet },
+                          { id: 'mobile_banking', en: 'Mobile Banking', bn: 'মোবাইল ব্যাংকিং', Icon: Smartphone },
+                          { id: 'card_bank', en: 'Card / Bank', bn: 'কার্ড / ব্যাংক', Icon: CreditCard },
+                        ] as const
+                      ).map(({ id, en, bn, Icon }) => {
+                        const active = paymentCategory === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => handlePaymentCategoryChange(id)}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: brandColor,
+                                    borderColor: brandColor,
+                                    color: brandText,
+                                  }
+                                : undefined
+                            }
+                            className={`min-h-[44px] px-2 py-2 rounded-xl border text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer leading-tight text-center ${
+                              active
+                                ? 'shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-950 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{lang === 'bn' ? bn : en}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {paymentCategory === 'mobile_banking' && (
+                      <div
+                        style={{
+                          backgroundColor: brandTintBg,
+                          borderColor: hexToRgba(brandColor, 0.25),
+                        }}
+                        className="rounded-xl border p-2.5 space-y-2"
+                      >
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          {lang === 'bn' ? 'প্রোভাইডার বাছাই করুন' : 'Select Mobile Banking Provider'}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {mobileBankingOptions.map((opt) => {
+                            const isSel = paymentProvider === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => setPaymentProvider(opt.value)}
+                                style={
+                                  isSel
+                                    ? {
+                                        backgroundColor: brandColor,
+                                        borderColor: brandColor,
+                                        color: brandText,
+                                      }
+                                    : undefined
+                                }
+                                className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                                  isSel
+                                    ? 'shadow-2xs'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span>{opt.label}</span>
+                                {opt.sub && (
+                                  <span className={`ml-1 font-mono text-[10px] ${isSel ? 'opacity-90' : 'text-slate-400'}`}>
+                                    {opt.sub}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {paymentCategory === 'card_bank' && (
+                      <div
+                        style={{
+                          backgroundColor: brandTintBg,
+                          borderColor: hexToRgba(brandColor, 0.25),
+                        }}
+                        className="rounded-xl border p-2.5 space-y-2"
+                      >
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                          <Landmark className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'কার্ড বা ব্যাংক বাছাই করুন' : 'Select Card or Bank Account'}</span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {cardBankOptions.map((opt) => {
+                            const isSel = paymentProvider === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => setPaymentProvider(opt.value)}
+                                style={
+                                  isSel
+                                    ? {
+                                        backgroundColor: brandColor,
+                                        borderColor: brandColor,
+                                        color: brandText,
+                                      }
+                                    : undefined
+                                }
+                                className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                                  isSel
+                                    ? 'shadow-2xs'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span>{opt.label}</span>
+                                {opt.sub && (
+                                  <span className={`ml-1 font-mono text-[10px] ${isSel ? 'opacity-90' : 'text-slate-400'}`}>
+                                    {opt.sub}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
               </section>
 
               {/* 7. Summary Details Card */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl p-4 space-y-2.5 dark:bg-slate-900"
+              >
                 <div className="flex items-center gap-2.5 pb-1">
                   <span className="w-9 h-9 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
                     <Calculator className="w-4.5 h-4.5" />
                   </span>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     {lang === 'bn' ? 'বিলের সারসংক্ষেপ' : 'Summary Details'}
                   </h2>
                 </div>
 
                 <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between text-slate-600">
+                  <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                     <span>{lang === 'bn' ? 'পণ্যের মোট দাম' : 'Product Price'}</span>
-                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100">
                       {formatMoney2(subtotal, lang)}
                     </span>
                   </div>
@@ -1489,18 +1835,18 @@ export function CreateManualOrderScreen({
                       +{formatMoney2(taxAmount, lang)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-slate-600">
+                  <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                     <span>{lang === 'bn' ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
-                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100">
                       +{formatMoney2(deliveryCharge, lang)}
                     </span>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                    <span className="text-sm font-bold text-slate-900">
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between dark:border-slate-700">
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       {lang === 'bn' ? 'সর্বমোট বিল' : 'Grand Total'}
                     </span>
-                    <span className="font-mono text-lg font-extrabold text-slate-900 tabular-nums">
+                    <span className="font-mono text-lg font-extrabold text-slate-900 tabular-nums dark:text-slate-100">
                       {formatMoney2(grandTotal, lang)}
                     </span>
                   </div>
@@ -1512,7 +1858,7 @@ export function CreateManualOrderScreen({
 
                   <div
                     className={`flex items-center justify-between font-semibold ${
-                      dueAmount > 0 ? 'text-rose-600' : 'text-slate-500'
+                      dueAmount > 0 ? 'text-rose-600' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     <span>{lang === 'bn' ? 'বাকি টাকা' : 'Due Amount'}</span>
@@ -1522,8 +1868,8 @@ export function CreateManualOrderScreen({
                   <div
                     className={`mt-2 px-3 py-2 rounded-xl border flex items-center justify-between text-xs font-semibold ${
                       netProfit >= 0
-                        ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800'
-                        : 'bg-rose-50/80 border-rose-200 text-rose-800'
+                        ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/70 dark:text-emerald-200'
+                        : 'bg-rose-50/80 border-rose-200 text-rose-800 dark:bg-rose-950/30 dark:border-rose-900/70 dark:text-rose-200'
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
@@ -1541,16 +1887,19 @@ export function CreateManualOrderScreen({
               </section>
 
               {/* 8. Customer Information Card */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl p-4 space-y-3 dark:bg-slate-900"
+              >
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center shrink-0">
                     <User className="w-4.5 h-4.5" />
                   </span>
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       {lang === 'bn' ? 'কাস্টমারের তথ্য' : 'Customer Information'}
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {lang === 'bn'
                         ? 'ফোন নম্বর দিলে ক্রেতা তালিকায় সেভ থাকবে'
                         : 'Phone syncs automatically to your customer directory'}
@@ -1560,7 +1909,7 @@ export function CreateManualOrderScreen({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="pos-cust-name" className="block text-xs font-semibold text-slate-600">
+                    <label htmlFor="pos-cust-name" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                       {lang === 'bn' ? 'নাম' : 'Name'}
                     </label>
                     <div className="relative">
@@ -1573,13 +1922,13 @@ export function CreateManualOrderScreen({
                         placeholder={
                           lang === 'bn' ? 'যেমন: দোকানের ক্রেতা' : 'Walk-in Customer'
                         }
-                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 dark:bg-slate-900 dark:border-slate-700"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="pos-cust-phone" className="block text-xs font-semibold text-slate-600">
+                    <label htmlFor="pos-cust-phone" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                       {deliveryKey === 'pickup'
                         ? lang === 'bn'
                           ? 'মোবাইল নম্বর (ঐচ্ছিক)'
@@ -1599,13 +1948,13 @@ export function CreateManualOrderScreen({
                           setErrorMsg(null);
                         }}
                         placeholder="01XXXXXXXXX"
-                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 dark:bg-slate-900 dark:border-slate-700"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="pos-cust-email" className="block text-xs font-semibold text-slate-600">
+                    <label htmlFor="pos-cust-email" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                       {lang === 'bn' ? 'ইমেইল (ঐচ্ছিক)' : 'Email (optional)'}
                     </label>
                     <div className="relative">
@@ -1616,13 +1965,13 @@ export function CreateManualOrderScreen({
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
                         placeholder="customer@example.com"
-                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 dark:bg-slate-900 dark:border-slate-700"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="pos-cust-address" className="block text-xs font-semibold text-slate-600">
+                    <label htmlFor="pos-cust-address" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                       {lang === 'bn' ? 'ঠিকানা (ঐচ্ছিক)' : 'Address (optional)'}
                     </label>
                     <div className="relative">
@@ -1641,7 +1990,7 @@ export function CreateManualOrderScreen({
                               ? 'বাসা, রোড, এলাকা...'
                               : 'House, road, area...'
                         }
-                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 dark:bg-slate-900 dark:border-slate-700"
                       />
                     </div>
                   </div>
@@ -1649,21 +1998,24 @@ export function CreateManualOrderScreen({
               </section>
 
               {/* 9. Notes Card (Collapsible) */}
-              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <section
+                style={brandBorderStyle}
+                className="bg-white border rounded-2xl overflow-hidden dark:bg-slate-900"
+              >
                 <button
                   type="button"
                   onClick={() => setNotesOpen((v) => !v)}
-                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors cursor-pointer dark:hover:bg-slate-800"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 dark:bg-slate-800 dark:text-slate-400">
                       <FileText className="w-4.5 h-4.5" />
                     </span>
                     <div className="text-left min-w-0">
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {lang === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Notes'}
                       </h2>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {lang === 'bn'
                           ? 'বিশেষ নির্দেশনা বা ডেলিভারি নোট'
                           : 'Order instructions or seller remarks'}
@@ -1683,7 +2035,7 @@ export function CreateManualOrderScreen({
                 </button>
 
                 {notesOpen && (
-                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 space-y-1">
+                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 space-y-1 dark:border-slate-800">
                     <textarea
                       rows={3}
                       maxLength={512}
@@ -1694,7 +2046,7 @@ export function CreateManualOrderScreen({
                           ? 'অর্ডার সংক্রান্ত কোনো বিশেষ নোট থাকলে লিখুন...'
                           : 'Add delivery instructions or internal notes...'
                       }
-                      className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-slate-400 resize-none"
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-slate-400 resize-none dark:bg-slate-950 dark:border-slate-700"
                     />
                     <p className="text-right font-mono text-[11px] text-slate-400 tabular-nums">
                       {notes.length}/512
@@ -1706,7 +2058,7 @@ export function CreateManualOrderScreen({
           </div>
 
           {/* Sticky Bottom Action Bar */}
-          <div className="bg-white border-t border-slate-200 px-3.5 sm:px-6 py-2.5 shrink-0 pb-safe">
+          <div className="bg-white border-t border-slate-200 px-3.5 sm:px-6 py-2.5 shrink-0 pb-safe dark:bg-slate-900 dark:border-slate-700">
             <div className="max-w-3xl mx-auto space-y-2">
               <div className="flex items-center gap-2.5">
                 <div className="flex-1 min-w-0">
@@ -1769,7 +2121,7 @@ export function CreateManualOrderScreen({
                     const preview = buildPreviewOrderRecord();
                     if (preview) onOpenInvoicePreview(preview);
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:hover:bg-slate-700 dark:text-slate-300"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'শেয়ার / প্রিন্ট' : 'Share/Print'}</span>
@@ -1781,7 +2133,7 @@ export function CreateManualOrderScreen({
                     const preview = buildPreviewOrderRecord();
                     if (preview) onOpenPosReceiptPreview(preview);
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:hover:bg-slate-700 dark:text-slate-300"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'প্রিন্ট (POS)' : 'Print (POS)'}</span>
@@ -1803,15 +2155,15 @@ export function CreateManualOrderScreen({
             onClick={() => setPickerOpen(false)}
           >
             <div
-              className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85dvh]"
+              className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85dvh] dark:bg-slate-900 dark:border-slate-700"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
+              <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white dark:border-slate-800 dark:bg-slate-900">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     {lang === 'bn' ? 'স্টোর থেকে প্রোডাক্ট বাছাই করুন' : 'Select Products'}
                   </h3>
-                  <p className="text-xs text-slate-500 tabular-nums">
+                  <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                     {lang === 'bn'
                       ? `${products.length}টি পণ্যের মধ্যে ${totalUnits}টি নির্বাচিত`
                       : `${totalUnits} selected from ${products.length} products`}
@@ -1821,13 +2173,13 @@ export function CreateManualOrderScreen({
                   type="button"
                   onClick={() => setPickerOpen(false)}
                   aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
-                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer dark:hover:text-slate-200 dark:hover:bg-slate-700"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-3 border-b border-slate-100 bg-white">
+              <div className="p-3 border-b border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900">
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1839,14 +2191,14 @@ export function CreateManualOrderScreen({
                         ? 'প্রোডাক্টের নাম বা SKU দিয়ে খুঁজুন...'
                         : 'Search products by name or SKU...'
                     }
-                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-slate-400"
+                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-slate-400 dark:bg-slate-950 dark:border-slate-700"
                   />
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 bg-white">
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-slate-900">
                 {filteredPickerProducts.length === 0 ? (
-                  <div className="py-10 px-4 text-center text-xs text-slate-500">
+                  <div className="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
                     {products.length === 0
                       ? lang === 'bn'
                         ? 'আপনার স্টোরে এখনো কোনো প্রোডাক্ট নেই।'
@@ -1866,22 +2218,22 @@ export function CreateManualOrderScreen({
                       <div
                         key={product.id}
                         className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
-                          qty > 0 ? 'bg-indigo-50/45' : 'hover:bg-slate-50'
+                          qty > 0 ? 'bg-indigo-50/45' : 'hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <ResilientProductImage
                             src={getPrimaryProductImage(product)}
                             alt={product.title}
-                            className="w-11 h-11 rounded-xl border border-slate-200 shrink-0"
+                            className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 dark:border-slate-700"
                             iconClassName="w-4 h-4 text-slate-300"
                           />
                           <div className="min-w-0">
-                            <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate dark:text-slate-100">
                               {product.title}
                             </p>
-                            <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
-                              <span className="font-mono font-bold text-slate-800 tabular-nums">
+                            <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 dark:text-slate-400">
+                              <span className="font-mono font-bold text-slate-800 tabular-nums dark:text-slate-200">
                                 {formatTaka(unitPrice, lang)}
                               </span>
                               <span aria-hidden="true">·</span>
@@ -1891,7 +2243,7 @@ export function CreateManualOrderScreen({
                                     ? 'text-rose-600'
                                     : stockNum <= 5
                                       ? 'text-amber-700'
-                                      : 'text-slate-500'
+                                      : 'text-slate-500 dark:text-slate-400'
                                 }`}
                               >
                                 {outOfStock
@@ -1908,12 +2260,12 @@ export function CreateManualOrderScreen({
 
                         <div className="shrink-0">
                           {qty > 0 ? (
-                            <div className="inline-flex items-center border border-indigo-200 bg-white rounded-xl overflow-hidden shadow-2xs">
+                            <div className="inline-flex items-center border border-indigo-200 bg-white rounded-xl overflow-hidden shadow-2xs dark:border-indigo-800/70 dark:bg-slate-900">
                               <button
                                 type="button"
                                 onClick={() => adjustQty(product, -1)}
                                 aria-label={lang === 'bn' ? 'কমান' : 'Decrease'}
-                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer dark:text-slate-300 dark:hover:bg-slate-700"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -1925,7 +2277,7 @@ export function CreateManualOrderScreen({
                                 onClick={() => adjustQty(product, 1)}
                                 disabled={qty >= stockNum}
                                 aria-label={lang === 'bn' ? 'বাড়ান' : 'Increase'}
-                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                                className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer dark:text-slate-300 dark:hover:bg-slate-700"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -1935,7 +2287,7 @@ export function CreateManualOrderScreen({
                               type="button"
                               disabled={outOfStock}
                               onClick={() => adjustQty(product, 1)}
-                              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer inline-flex items-center gap-1"
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer inline-flex items-center gap-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               <span>{lang === 'bn' ? 'যোগ' : 'Add'}</span>
@@ -1948,17 +2300,18 @@ export function CreateManualOrderScreen({
                 )}
               </div>
 
-              <div className="px-4 py-3 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
+              <div className="px-4 py-3 border-t border-slate-100 bg-white flex items-center justify-between gap-3 dark:border-slate-800 dark:bg-slate-900">
                 <div className="text-xs">
-                  <span className="text-slate-500">{lang === 'bn' ? 'সর্বমোট:' : 'Subtotal:'} </span>
-                  <span className="font-mono font-bold text-slate-900 tabular-nums">
+                  <span className="text-slate-500 dark:text-slate-400">{lang === 'bn' ? 'সর্বমোট:' : 'Subtotal:'} </span>
+                  <span className="font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
                     {formatMoney2(subtotal, lang)}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPickerOpen(false)}
-                  className="min-h-[40px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                  style={{ backgroundColor: brandColor, color: brandText }}
+                  className="min-h-[40px] px-5 rounded-xl hover:brightness-105 text-xs font-bold cursor-pointer"
                 >
                   {lang === 'bn' ? `সম্পন্ন (${totalUnits})` : `Done (${totalUnits})`}
                 </button>

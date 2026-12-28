@@ -73,7 +73,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+    <div className="min-h-screen bg-slate-50 grid grid-cols-1 lg:grid-cols-12 items-stretch dark:bg-slate-950">
       {/* Left: Editorial Commerce Studio Panel (Desktop) */}
       <div className="hidden lg:flex lg:col-span-6 relative overflow-hidden bg-slate-900">
         <img
@@ -111,22 +111,22 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
       </div>
 
       {/* Right: Clean Seller Authentication Form */}
-      <div className="lg:col-span-6 flex flex-col justify-between p-6 sm:p-10 lg:p-14 bg-white">
+      <div className="lg:col-span-6 flex flex-col justify-between p-6 sm:p-10 lg:p-14 bg-white dark:bg-slate-900">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 lg:hidden">
             <div className="w-8 h-8 rounded-lg bg-teal-700 flex items-center justify-center">
               <Store className="w-4 h-4 text-white" />
             </div>
-            <span className="font-display text-lg font-bold text-slate-900">Vexiso</span>
+            <span className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">Vexiso</span>
           </div>
-          <div className="hidden lg:block text-sm text-slate-500">
+          <div className="hidden lg:block text-sm text-slate-500 dark:text-slate-400">
             {t.sellerPanel}
           </div>
 
           <button
             type="button"
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
           >
             <Globe className="w-3.5 h-3.5" />
             <span>{lang === 'en' ? 'বাংলা' : 'English'}</span>
@@ -135,10 +135,10 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
 
         <div className="w-full max-w-md mx-auto my-8 space-y-6">
           <div className="space-y-1.5">
-            <h2 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
+            <h2 className="font-display text-2xl font-bold text-slate-900 tracking-tight dark:text-slate-100">
               {mode === 'login' ? t.auth.loginTab : t.auth.signupTab}
             </h2>
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
               {lang === 'bn'
                 ? 'Vexiso সেলার অ্যাডমিন প্যানেলে প্রবেশ করুন'
                 : 'Access your white-label Vexiso Seller workspace'}
@@ -146,7 +146,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
           </div>
 
           {/* Mode Segmented Control */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg dark:bg-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -154,10 +154,10 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}
-              className={`min-h-[40px] text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] text-sm font-medium rounded-md transition-colors whitespace-nowrap${
                 mode === 'login'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               {t.auth.loginTab}
@@ -169,10 +169,10 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}
-              className={`min-h-[40px] text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] text-sm font-medium rounded-md transition-colors whitespace-nowrap${
                 mode === 'signup'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               {t.auth.signupTab}
@@ -181,14 +181,14 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
 
 
           {errorMsg && (
-            <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2.5">
+            <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-sm flex items-start gap-2.5 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-start gap-2.5">
+            <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm flex items-start gap-2.5 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{successMsg}</span>
             </div>
@@ -196,7 +196,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="auth-email" className="block text-sm font-medium text-slate-700">
+              <label htmlFor="auth-email" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {t.auth.email}
               </label>
               <div className="relative">
@@ -209,13 +209,13 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seller@yourshop.com"
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="auth-password" className="block text-sm font-medium text-slate-700">
+              <label htmlFor="auth-password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 {t.auth.password}
               </label>
               <div className="relative">
@@ -229,7 +229,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                 />
                 <button
                   type="button"
@@ -246,7 +246,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
               <div className="space-y-1.5">
                 <label
                   htmlFor="auth-confirm-password"
-                  className="block text-sm font-medium text-slate-700"
+                  className="block text-sm font-medium text-slate-700 dark:text-slate-300"
                 >
                   {t.auth.confirmPassword}
                 </label>
@@ -261,14 +261,14 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 dark:bg-slate-900 dark:border-slate-700"
                   />
                 </div>
               </div>
             )}
 
             {mode === 'signup' && (
-              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-950">
                 <label className="flex items-start gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -277,9 +277,9 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                       setAgreedToTerms(e.target.checked);
                       if (e.target.checked && errorMsg) setErrorMsg(null);
                     }}
-                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0 cursor-pointer dark:border-slate-600 dark:text-teal-400"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed">
+                  <span className="text-xs text-slate-700 leading-relaxed dark:text-slate-300">
                     {lang === 'bn' ? 'আমি ' : 'I agree to '}
                     <button
                       type="button"
@@ -287,7 +287,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
                         e.preventDefault();
                         setTermsOpen(true);
                       }}
-                      className="font-semibold text-teal-700 hover:text-teal-900 underline cursor-pointer text-left"
+                      className="font-semibold text-teal-700 hover:text-teal-900 underline cursor-pointer text-left dark:text-teal-400"
                     >
                       {lang === 'bn'
                         ? 'Vexiso সেলার শর্তাবলী, নিষিদ্ধ পণ্য নীতি এবং প্রাইভেসি পলিসি'
@@ -321,7 +321,7 @@ export function AuthScreen({ lang, onToggleLang }: AuthScreenProps) {
           <button
             type="button"
             onClick={() => setTermsOpen(true)}
-            className="text-slate-500 hover:text-teal-700 underline cursor-pointer"
+            className="text-slate-500 hover:text-teal-700 underline cursor-pointer dark:text-slate-400"
           >
             {lang === 'bn' ? 'Vexiso সেলার শর্তাবলী ও নীতিমালা' : 'Vexiso Platform Terms'}
           </button>

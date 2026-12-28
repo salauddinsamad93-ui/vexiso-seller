@@ -97,11 +97,11 @@ export function VexisoTermsModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-2xl max-h-[90vh] bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-2xl max-h-[90vh] bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden dark:bg-slate-900 dark:border-slate-700"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0 dark:border-slate-700 dark:bg-slate-950">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -109,7 +109,7 @@ export function VexisoTermsModal({
                 if (!stepBack()) onClose();
               }}
               aria-label={lang === 'bn' ? 'পেছনে যান' : 'Go back'}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 shrink-0 cursor-pointer"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 shrink-0 cursor-pointer dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700 dark:text-slate-300"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -117,12 +117,12 @@ export function VexisoTermsModal({
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate dark:text-slate-100">
                 {lang === 'bn'
                   ? 'Vexiso সেলার শর্তাবলী ও প্রাইভেসি পলিসি'
                   : 'Vexiso Seller Terms & Platform Policies'}
               </h2>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-slate-500 truncate dark:text-slate-400">
                 {lang === 'bn'
                   ? 'সেলার শর্তাবলী, নিষিদ্ধ পণ্য নীতি এবং ক্রেতার তথ্যের সুরক্ষা'
                   : 'Seller Terms & Conditions, Prohibited Items Policy & Privacy Policy'}
@@ -133,7 +133,7 @@ export function VexisoTermsModal({
             type="button"
             onClick={onClose}
             aria-label="Close terms modal"
-            className="w-9 h-9 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-lg hover:bg-slate-200/70 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer dark:text-slate-400"
           >
             <X className="w-4 h-4" />
           </button>
@@ -141,7 +141,7 @@ export function VexisoTermsModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 flex items-start gap-2.5 text-xs text-amber-900 leading-relaxed">
+          <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 flex items-start gap-2.5 text-xs text-amber-900 leading-relaxed dark:border-amber-900/70 dark:text-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <span>
               {lang === 'bn'
@@ -156,7 +156,7 @@ export function VexisoTermsModal({
               return (
                 <div
                   key={sec.enTitle}
-                  className="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5"
+                  className="p-4 rounded-xl border border-slate-200 bg-white space-y-1.5 dark:border-slate-700 dark:bg-slate-900"
                 >
                   <div className="flex items-center gap-2.5">
                     <span
@@ -164,11 +164,11 @@ export function VexisoTermsModal({
                     >
                       <Icon className="w-4 h-4" />
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       {lang === 'bn' ? sec.bnTitle : sec.enTitle}
                     </h3>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pl-9">
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pl-9 dark:text-slate-400">
                     {lang === 'bn' ? sec.bnBody : sec.enBody}
                   </p>
                 </div>
@@ -178,13 +178,13 @@ export function VexisoTermsModal({
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0 dark:border-slate-700 dark:bg-slate-950">
           {onAccept ? (
             <>
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[40px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer"
+                className="min-h-[40px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700"
               >
                 {lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
               </button>

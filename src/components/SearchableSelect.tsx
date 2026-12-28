@@ -22,7 +22,7 @@ export function SearchableSelect({
 }: SearchableSelectProps) {
   return (
     <div className="space-y-1">
-      <label className="block text-xs font-medium text-slate-700">{label}</label>
+      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">{label}</label>
       <WhiteSelectSheet
         value={value}
         options={options.map((opt) => ({ value: opt, label: opt }))}

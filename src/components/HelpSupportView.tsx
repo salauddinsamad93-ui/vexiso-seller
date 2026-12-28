@@ -177,7 +177,7 @@ export function HelpSupportView({
           href,
           external: true,
           icon: MessageCircle,
-          tintClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80',
+          tintClass: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/70',
         });
       }
     }
@@ -192,7 +192,7 @@ export function HelpSupportView({
           href: `tel:${cleanPhone}`,
           external: false,
           icon: Phone,
-          tintClass: 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100/80',
+          tintClass: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/70 hover:bg-sky-100/80 dark:hover:bg-sky-950/70',
         });
       }
     }
@@ -207,7 +207,7 @@ export function HelpSupportView({
           href,
           external: true,
           icon: MessageCircle,
-          tintClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100/80',
+          tintClass: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/70',
         });
       }
     }
@@ -222,7 +222,7 @@ export function HelpSupportView({
           href,
           external: true,
           icon: Globe,
-          tintClass: 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100/80',
+          tintClass: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/70 hover:bg-blue-100/80 dark:hover:bg-blue-950/70',
         });
       }
     }
@@ -237,7 +237,7 @@ export function HelpSupportView({
           href: `mailto:${cleanEmail}`,
           external: false,
           icon: Mail,
-          tintClass: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/80',
+          tintClass: 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70 hover:bg-amber-100/80 dark:hover:bg-amber-950/70',
         });
       }
     }
@@ -371,7 +371,7 @@ export function HelpSupportView({
   return (
     <div className="max-w-4xl mx-auto space-y-5">
       {/* Header + Direct Founder Contact Channels */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-start gap-3 min-w-0">
             <div
@@ -384,10 +384,10 @@ export function HelpSupportView({
               <Headphones className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+              <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
                 {lang === 'bn' ? 'হেল্প ও সাপোর্ট' : 'Help & Support'}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                 {lang === 'bn'
                   ? 'সরাসরি Vexiso সাপোর্ট টিম ও ফাউন্ডারের সাথে যোগাযোগ করুন'
                   : 'Connect directly with Vexiso Founder & Support'}
@@ -396,10 +396,10 @@ export function HelpSupportView({
           </div>
 
           {supportHours && (
-            <div className="inline-flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl shrink-0">
-              <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <div className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-xl shrink-0">
+              <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
               <span>
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
                   {lang === 'bn' ? 'সাপোর্ট সময়:' : 'Support Hours:'}
                 </span>{' '}
                 {supportHours}
@@ -437,24 +437,24 @@ export function HelpSupportView({
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/70 flex items-start gap-2.5 text-sm text-rose-800 dark:text-rose-200">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {/* Direct Support Chat With Vexiso Founder */}
-      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
-        <div className="px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between gap-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden flex flex-col">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
               <MessageCircle className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                 {lang === 'bn' ? 'Vexiso সাপোর্টে মেসেজ করুন' : 'Message Vexiso Support'}
               </h2>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {lang === 'bn'
                   ? `${store.name}-এর জন্য সরাসরি সাপোর্ট থ্রেড`
                   : `Direct support thread for ${store.name}`}
@@ -466,7 +466,7 @@ export function HelpSupportView({
             type="button"
             onClick={handleRefresh}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60 shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
@@ -476,17 +476,17 @@ export function HelpSupportView({
         {/* Message Stream */}
         <div
           ref={chatScrollRef}
-          className="p-4 space-y-3 overflow-y-auto bg-[#F8FAFC] min-h-[280px] max-h-[440px]"
+          className="p-4 space-y-3 overflow-y-auto bg-[#F8FAFC] dark:bg-slate-950 min-h-[280px] max-h-[440px]"
         >
           {tableMissing ? (
             <div className="py-10 text-center space-y-2 max-w-md mx-auto">
               <Headphones className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-slate-800">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                 {lang === 'bn'
                   ? 'সাপোর্ট চ্যাট টেবিল এখনও সেটআপ হয়নি'
                   : 'Support chat table is not configured yet'}
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'bn'
                   ? 'Supabase-এ `platform_support_messages` টেবিল যুক্ত হলে এখান থেকে সরাসরি মেসেজ পাঠাতে পারবেন।'
                   : 'Create the `platform_support_messages` table in Supabase or use the direct contact channels above.'}
@@ -499,10 +499,10 @@ export function HelpSupportView({
           ) : supportMessages.length === 0 ? (
             <div className="py-12 text-center space-y-1.5 max-w-sm mx-auto">
               <MessageCircle className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-slate-800">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                 {lang === 'bn' ? 'এখনও কোনো মেসেজ নেই' : 'No support messages yet'}
               </p>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 {lang === 'bn'
                   ? 'দোকান সেটআপ, পেমেন্ট বা টেকনিক্যাল যেকোনো সহায়তার জন্য নিচে আপনার প্রশ্ন বা স্ক্রিনশট পাঠান।'
                   : 'Ask a question or attach a screenshot below to get direct help from the Vexiso team.'}
@@ -537,11 +537,11 @@ export function HelpSupportView({
                     className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm space-y-2 shadow-2xs ${
                       isSeller
                         ? 'rounded-br-sm'
-                        : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-bl-sm'
                     }`}
                   >
                     {!isSeller && (
-                      <p className="text-[11px] font-bold text-slate-600">
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                         {msg.sender_name?.trim() ||
                           (lang === 'bn' ? 'Vexiso সাপোর্ট' : 'Vexiso Support')}
                       </p>
@@ -585,15 +585,15 @@ export function HelpSupportView({
 
         {/* Pending Screenshot Attachment Preview */}
         {pendingAttachmentUrl && (
-          <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+          <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={pendingAttachmentUrl}
                 alt="Attachment preview"
                 referrerPolicy="no-referrer"
-                className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
               />
-              <span className="text-xs font-medium text-slate-700 truncate">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
                 {lang === 'bn' ? 'স্ক্রিনশট সংযুক্ত হয়েছে' : 'Screenshot ready to send'}
               </span>
             </div>
@@ -601,7 +601,7 @@ export function HelpSupportView({
               type="button"
               onClick={handleClearPendingAttachment}
               aria-label={lang === 'bn' ? 'ছবি সরান' : 'Remove attachment'}
-              className="w-8 h-8 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-8 h-8 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -611,7 +611,7 @@ export function HelpSupportView({
         {/* Composer (Enter inserts newline; Send button sends) */}
         <form
           onSubmit={handleSendSubmit}
-          className="p-3 bg-white border-t border-slate-200 flex items-end gap-2"
+          className="p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-end gap-2"
         >
           <input
             ref={fileInputRef}
@@ -627,7 +627,7 @@ export function HelpSupportView({
             onClick={() => fileInputRef.current?.click()}
             title={lang === 'bn' ? 'স্ক্রিনশট সংযুক্ত করুন' : 'Attach screenshot'}
             aria-label={lang === 'bn' ? 'স্ক্রিনশট সংযুক্ত করুন' : 'Attach screenshot'}
-            className="min-w-[42px] min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+            className="min-w-[42px] min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
           >
             {uploadingAttachment ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -659,7 +659,7 @@ export function HelpSupportView({
                 ? 'সাপোর্ট মেসেজ লিখুন... (নতুন লাইনের জন্য Enter, পাঠাতে সেন্ড চাপুন)'
                 : 'Write a support message... (Enter for new line, tap Send)'
             }
-            className="flex-1 min-w-0 min-h-[42px] max-h-[140px] px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 resize-none overflow-y-auto leading-relaxed disabled:bg-slate-50"
+            className="flex-1 min-w-0 min-h-[42px] max-h-[140px] px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-slate-400 resize-none overflow-y-auto leading-relaxed disabled:bg-slate-50 dark:disabled:bg-slate-900"
           />
 
           <button

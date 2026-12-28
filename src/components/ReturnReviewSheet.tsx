@@ -368,15 +368,15 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
       <form
         onSubmit={handleConfirm}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg max-h-[90vh] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+        className="w-full sm:max-w-lg max-h-[90vh] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col dark:bg-slate-900 dark:border-slate-700"
       >
         {/* Drag Handle (Mobile) */}
-        <div className="pt-2.5 pb-1 flex justify-center bg-white sm:hidden shrink-0">
-          <span className="w-10 h-1 rounded-full bg-slate-200" />
+        <div className="pt-2.5 pb-1 flex justify-center bg-white sm:hidden shrink-0 dark:bg-slate-900">
+          <span className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700" />
         </div>
 
         {/* Clean White Sheet Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -385,24 +385,24 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                 if (!goBack()) onClose();
               }}
               aria-label={lang === 'bn' ? 'পেছনে যান' : 'Back'}
-              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-slate-900 truncate">
+                <h2 className="text-sm font-bold text-slate-900 truncate dark:text-slate-100">
                   {lang === 'bn'
                     ? 'রিটার্ন / রিফান্ড যাচাই'
                     : 'Review Return / Refund'}
                 </h2>
                 <span
-                  className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded border whitespace-nowrap ${reqTypeMeta.badgeClass}`}
+                  className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded border whitespace-nowrap${reqTypeMeta.badgeClass}`}
                 >
                   {lang === 'bn' ? reqTypeMeta.bn : reqTypeMeta.en}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 truncate font-mono">
+              <p className="text-[11px] text-slate-500 truncate font-mono dark:text-slate-400">
                 #{orderCode} · {customerName}
                 {customerPhone ? ` · ${customerPhone}` : ''}
               </p>
@@ -414,35 +414,35 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
             disabled={submitting}
             onClick={onClose}
             aria-label={lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
-            className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 cursor-pointer dark:hover:bg-slate-700 dark:text-slate-400"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Sheet Body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4 bg-white">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4 bg-white dark:bg-slate-900">
           {/* Calm Customer Context Summary */}
           {(reasonText || photos.length > 0 || request?.refund_account || request?.refund_method) && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 dark:bg-slate-950">
               {reasonText && (
                 <div>
-                  <p className="text-[11px] font-semibold text-slate-500">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     {lang === 'bn' ? 'ক্রেতার কারণ' : 'Customer Reason'}
                   </p>
-                  <p className="text-xs sm:text-sm text-slate-800 leading-relaxed mt-0.5">
+                  <p className="text-xs sm:text-sm text-slate-800 leading-relaxed mt-0.5 dark:text-slate-200">
                     {reasonText}
                   </p>
                 </div>
               )}
 
               {(request?.refund_method || request?.refund_account) && (
-                <div className="flex items-center gap-2 text-xs text-slate-700 pt-1 border-t border-slate-200/70">
-                  <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                <div className="flex items-center gap-2 text-xs text-slate-700 pt-1 border-t border-slate-200/70 dark:text-slate-300">
+                  <CreditCard className="w-3.5 h-3.5 text-teal-700 shrink-0 dark:text-teal-400" />
                   <span className="font-medium">
                     {lang === 'bn' ? 'রিফান্ড অ্যাকাউন্ট:' : 'Refund Account:'}
                   </span>
-                  <span className="font-mono font-semibold text-slate-900">
+                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                     {[request?.refund_method, request?.refund_account].filter(Boolean).join(' · ')}
                   </span>
                 </div>
@@ -455,7 +455,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       key={`sheet-photo-${idx}`}
                       type="button"
                       onClick={() => onZoomPhoto(url)}
-                      className="group relative w-14 h-14 rounded-lg border border-slate-200 bg-white overflow-hidden cursor-pointer hover:border-teal-500 transition-colors"
+                      className="group relative w-14 h-14 rounded-lg border border-slate-200 bg-white overflow-hidden cursor-pointer hover:border-teal-500 transition-colors dark:border-slate-700 dark:bg-slate-900"
                       aria-label={lang === 'bn' ? 'ছবি বড় করে দেখুন' : 'Zoom photo'}
                     >
                       <ResilientProductImage
@@ -474,16 +474,16 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
           )}
 
           {!request && linkedOrder && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-xs text-slate-600 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-xs text-slate-600 flex items-center justify-between gap-2 dark:bg-slate-950 dark:text-slate-400">
               <span className="flex items-center gap-2">
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500 shrink-0 dark:text-slate-400" />
                 <span>
                   {lang === 'bn'
                     ? 'সরাসরি অর্ডার থেকে অ্যাকশন নিচ্ছেন'
                     : 'Acting directly on order record'}
                 </span>
               </span>
-              <span className="font-mono font-bold text-slate-900 tabular-nums">
+              <span className="font-mono font-bold text-slate-900 tabular-nums dark:text-slate-100">
                 {formatTaka(linkedOrder.total_amount, lang)}
               </span>
             </div>
@@ -491,7 +491,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
 
           {/* 4 Uncluttered Action Choices */}
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-slate-700">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {lang === 'bn' ? 'সিদ্ধান্ত বেছে নিন' : 'Choose Seller Action'}
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -523,7 +523,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
           {/* Decision-Specific Uncluttered Fields */}
           {decision === 'need_info' && (
             <div className="space-y-2.5">
-              <p className="text-xs font-semibold text-slate-700">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? '১-ট্যাপ কুইক অপশন' : '1-Tap Quick Reasons'}
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -535,10 +535,10 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       key={chip.en}
                       type="button"
                       onClick={() => appendChipToNote(chipLabel)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer${
                         selected
-                          ? 'border-amber-400 bg-amber-50 text-amber-900'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          ? 'border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-700'
                       }`}
                     >
                       + {chipLabel}
@@ -549,7 +549,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
               <div className="space-y-1">
                 <label
                   htmlFor="return-review-note"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
                   {lang === 'bn'
                     ? 'ক্রেতার জন্য বার্তা (সংশোধন ও পুনরায় জমার নির্দেশনা)'
@@ -568,7 +568,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       ? 'যেমন: অনুগ্রহ করে পণ্যের স্পষ্ট ছবি ও রিফান্ড বিকাশ নম্বর যোগ করে আবার পাঠান...'
                       : 'e.g., Please upload a clearer photo and add your bKash/Nagad number, then resubmit...'
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-amber-500 resize-none"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-amber-500 resize-none dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
             </div>
@@ -580,7 +580,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                 <div className="space-y-1">
                   <label
                     htmlFor="return-refund-amount"
-                    className="block text-xs font-medium text-slate-700"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
                     {lang === 'bn' ? 'রিফান্ড পরিমাণ (৳)' : 'Refund Amount (৳)'}
                   </label>
@@ -594,12 +594,12 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       setValidationMsg(null);
                     }}
                     placeholder="e.g. 850"
-                    className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-semibold tabular-nums border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-teal-600"
+                    className="w-full min-h-[42px] px-3 py-2 text-sm font-mono font-semibold tabular-nums border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-900"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <span className="block text-xs font-medium text-slate-700">
+                  <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     {lang === 'bn' ? 'রিফান্ড মাধ্যম' : 'Method'}
                   </span>
                   <WhiteSelectSheet
@@ -617,7 +617,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
               <div className="space-y-1">
                 <label
                   htmlFor="return-refund-trx"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
                   {lang === 'bn'
                     ? 'ট্রানজেকশন আইডি (TrxID)'
@@ -637,14 +637,14 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                         ? 'যেমন: BKA89X23Q'
                         : 'e.g., BKA89X23Q'
                   }
-                  className="w-full min-h-[42px] px-3 py-2 text-sm font-mono border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-teal-600"
+                  className="w-full min-h-[42px] px-3 py-2 text-sm font-mono border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
 
               <div className="space-y-1">
                 <label
                   htmlFor="return-refund-note"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
                   {lang === 'bn' ? 'ঐচ্ছিক নোট' : 'Optional Note'}
                 </label>
@@ -658,7 +658,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       ? 'যেমন: আপনার বিকাশ নম্বরে টাকা পাঠানো হয়েছে'
                       : 'e.g., Sent to your bKash account'
                   }
-                  className="w-full min-h-[40px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-teal-600"
+                  className="w-full min-h-[40px] px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
             </div>
@@ -666,7 +666,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
 
           {decision === 'rejected' && (
             <div className="space-y-2.5">
-              <p className="text-xs font-semibold text-slate-700">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 {lang === 'bn' ? '১-ট্যাপ কুইক কারণ' : '1-Tap Quick Reasons'}
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -678,10 +678,10 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       key={chip.en}
                       type="button"
                       onClick={() => appendChipToNote(chipLabel)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer${
                         selected
-                          ? 'border-rose-400 bg-rose-50 text-rose-900'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          ? 'border-rose-400 bg-rose-50 text-rose-900 dark:bg-rose-950/40'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-700'
                       }`}
                     >
                       + {chipLabel}
@@ -692,7 +692,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
               <div className="space-y-1">
                 <label
                   htmlFor="return-reject-note"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
                   {lang === 'bn'
                     ? 'ক্রেতার জন্য বিনীত ব্যাখ্যা'
@@ -711,7 +711,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                       ? 'কেন এই অনুরোধটি গ্রহণ করা যাচ্ছে না তা স্পষ্টভাবে লিখুন...'
                       : 'Explain politely why this request does not meet eligibility...'
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-rose-500 resize-none"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-rose-500 resize-none dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
             </div>
@@ -721,7 +721,7 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
             <div className="space-y-1">
               <label
                 htmlFor="return-approve-note"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
               >
                 {lang === 'bn'
                   ? 'ক্রেতার জন্য ঐচ্ছিক নোট (যেমন: পিকআপ তথ্য)'
@@ -737,13 +737,13 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
                     ? 'যেমন: আমাদের কুরিয়ার পার্টনার আগামীকাল পার্সেল পিকআপ করবে।'
                     : 'e.g., Our courier partner will collect the parcel tomorrow.'
                 }
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-emerald-600 resize-none"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-emerald-600 resize-none dark:border-slate-700 dark:bg-slate-900"
               />
             </div>
           )}
 
           {(validationMsg || errorMsg) && (
-            <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{validationMsg || errorMsg}</span>
             </div>
@@ -751,19 +751,19 @@ export const ReturnReviewSheet: React.FC<ReturnReviewSheetProps> = ({
         </div>
 
         {/* Sheet Footer */}
-        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2 shrink-0 pb-safe">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2 shrink-0 pb-safe dark:border-slate-800 dark:bg-slate-950">
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="min-h-[42px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50"
+            className="min-h-[42px] px-4 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50 dark:text-slate-300 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-700"
           >
             {lang === 'bn' ? 'বাতিল' : 'Cancel'}
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className={`min-h-[42px] px-5 text-xs font-semibold rounded-xl transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap ${activeConfirmStyle}`}
+            className={`min-h-[42px] px-5 text-xs font-semibold rounded-xl transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap${activeConfirmStyle}`}
           >
             {submitting
               ? lang === 'bn'

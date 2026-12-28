@@ -63,12 +63,55 @@ export const DEFAULT_SUPPORT_LINKS: SupportLinksConfig = {
   telegram: '',
 };
 
+export type AnnouncementDirection = 'rtl' | 'ltr' | 'static';
+
+export type HeroBannerLinkType = 'none' | 'section' | 'product' | 'url';
+
+export interface HeroBannerItem {
+  id: string;
+  image_url: string;
+  title?: string;
+  subtitle?: string;
+  link_type: HeroBannerLinkType;
+  link_value: string;
+}
+
+export interface CustomStorefrontSection {
+  id: string;
+  title: string;
+  subtitle?: string;
+  active: boolean;
+  product_ids: string[];
+}
+
+export type MobileBankingProvider = 'bkash' | 'nagad' | 'rocket' | 'upay';
+export type MobileBankingAccountType = 'personal' | 'merchant' | 'agent';
+
+export interface MobileBankingAccount {
+  id: string;
+  provider: MobileBankingProvider;
+  number: string;
+  type: MobileBankingAccountType;
+  instruction?: string;
+}
+
+export interface BankAccountEntry {
+  id: string;
+  bank_name: string;
+  account_name: string;
+  account_number: string;
+  branch?: string;
+  routing_number?: string;
+  instruction?: string;
+}
+
 export type HomepageSectionId =
   | 'hero_banner'
   | 'flash_sale'
   | 'categories'
   | 'top_selling'
-  | 'just_for_you';
+  | 'just_for_you'
+  | string;
 
 export interface HomepageSectionItem {
   id: HomepageSectionId;
@@ -99,6 +142,7 @@ export interface PlatformSettingsRecord {
   support_facebook?: string | null;
   support_email?: string | null;
   support_hours?: string | null;
+  ai_logo_url?: string | null;
 }
 
 export interface SubscriptionPlanRecord {
@@ -129,11 +173,19 @@ export interface SubscriptionRequestRecord {
 export interface StorefrontSettings {
   announcement_enabled: boolean;
   announcement_text: string;
+  announcement_direction?: AnnouncementDirection;
   whatsapp_number: string;
   delivery_inside_dhaka: number;
   delivery_outside_dhaka: number;
   delivery_time_inside?: string;
   delivery_time_outside?: string;
+  delivery_inside_days?: string;
+  delivery_outside_days?: string;
+  free_cancel_enabled?: boolean;
+  free_cancel_hours?: number;
+  hero_banners?: HeroBannerItem[];
+  hero_banner_interval_sec?: number;
+  custom_sections?: CustomStorefrontSection[];
   custom_delivery_areas?: CustomDeliveryArea[];
   section_order?: HomepageSectionItem[];
   auto_welcome_message?: string;
@@ -208,6 +260,13 @@ export const DEFAULT_MARKETING_CONFIG: StoreMarketingConfig = {
 
 export interface PaymentConfig {
   cod_enabled: boolean;
+  mobile_banking_enabled?: boolean;
+  mobile_banking_accounts?: MobileBankingAccount[];
+  bank_payment_enabled?: boolean;
+  bank_accounts?: BankAccountEntry[];
+  advance_payment_enabled?: boolean;
+  advance_discount_type?: 'fixed' | 'percentage';
+  advance_discount_amount?: number;
   advance_enabled: boolean;
   advance_mode: AdvancePaymentMode;
   manual_mfs: {
@@ -247,25 +306,43 @@ export interface StoreRecord {
   category: string;
   custom_categories?: string[] | string | null;
   plan: PlanTier;
+  account_tier?: string | null;
   plan_name?: string | null;
   subscription_expires_at?: string | null;
   trial_ends_at?: string | null;
   terms_accepted?: boolean;
   logo_url?: string | null;
   banner_url?: string | null;
+  hero_banners?: HeroBannerItem[] | null;
+  hero_banner_interval_sec?: number | null;
+  custom_sections?: CustomStorefrontSection[] | null;
   primary_color?: string | null;
   custom_domain?: string | null;
   theme?: StoreThemeId | null;
   theme_id?: StoreThemeId | null;
   announcement_text?: string | null;
   announcement_bar?: string | null;
+  announcement_direction?: AnnouncementDirection | null;
   whatsapp_number?: string | null;
+  telegram_number?: string | null;
   support_email?: string | null;
   address?: string | null;
   delivery_inside_dhaka?: number | null;
   delivery_outside_dhaka?: number | null;
   delivery_time_inside?: string | null;
   delivery_time_outside?: string | null;
+  delivery_inside_days?: string | null;
+  delivery_outside_days?: string | null;
+  free_cancel_enabled?: boolean | null;
+  free_cancel_hours?: number | null;
+  cod_enabled?: boolean | null;
+  mobile_banking_enabled?: boolean | null;
+  mobile_banking_accounts?: MobileBankingAccount[] | null;
+  bank_payment_enabled?: boolean | null;
+  bank_accounts?: BankAccountEntry[] | null;
+  advance_payment_enabled?: boolean | null;
+  advance_discount_type?: 'fixed' | 'percentage' | null;
+  advance_discount_amount?: number | null;
   custom_delivery_areas?: CustomDeliveryArea[] | null;
   courier_config?: Partial<StoreCourierConfig> | null;
   support_links?: Partial<SupportLinksConfig> | null;
@@ -291,6 +368,13 @@ export interface StoreRecord {
   owner_district?: string | null;
   owner_address?: string | null;
   created_at?: string;
+}
+
+export function isVipStore(
+  store?: Pick<StoreRecord, 'account_tier' | 'plan'> | null
+): boolean {
+  if (!store) return false;
+  return String(store.account_tier || '').trim().toLowerCase() === 'vip';
 }
 
 export interface ProductSpec {
@@ -390,13 +474,22 @@ export interface OrderItem {
   thumbnail_url?: string | null;
   image?: string | null;
   image_url?: string | null;
+  hero_image?: string | null;
   quantity: number;
   price: number;
+  unit_price?: number | null;
+  real_unit_price?: number | null;
+  original_unit_price?: number | null;
+  landing_package_qty?: number | null;
+  package_qty?: number | null;
+  package_name?: string | null;
+  package_price?: number | null;
   variant?: string | null;
 }
 
 export type OrderChannel = 'online' | 'in_shop';
 export type PaymentStatusType = 'fully_paid' | 'partially_paid' | 'unpaid';
+export type PaymentCategoryType = 'cash' | 'mobile_banking' | 'card_bank';
 
 export interface OrderRecord {
   id: string;
@@ -410,6 +503,10 @@ export interface OrderRecord {
   division?: string | null;
   district?: string | null;
   upazila?: string | null;
+  delivery_division?: string | null;
+  delivery_district?: string | null;
+  delivery_upazila?: string | null;
+  delivery_zone_label?: string | null;
   address_detail?: string | null;
   delivery_address?: string | Record<string, unknown> | null;
   items?: OrderItem[] | null;
@@ -418,14 +515,28 @@ export interface OrderRecord {
   grand_total?: number | null;
   delivery_charge?: number | null;
   discount_amount?: number | null;
+  discount_percent?: number | null;
   tax_amount?: number | null;
+  vat_percent?: number | null;
+  vat_amount?: number | null;
   paid_amount?: number | null;
   due_amount?: number | null;
   payment_status?: string | null;
+  payment_category?: string | null;
+  payment_provider?: string | null;
   payment_method: string;
   trx_id?: string | null;
   sender_phone?: string | null;
   notes?: string | null;
+  seller_notes?: string | null;
+  landing_page_id?: string | null;
+  landing_package_qty?: number | null;
+  landing_package_name?: string | null;
+  landing_page_hero_image?: string | null;
+  package_qty?: number | null;
+  package_name?: string | null;
+  package_discount?: number | null;
+  real_unit_price?: number | null;
   status: OrderStatus;
   created_at: string;
 }
@@ -615,12 +726,26 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   },
 };
 
+export interface LandingPackageCustomZone {
+  id: string;
+  name: string;
+  fee: number;
+}
+
 export interface LandingPagePackage {
   id: string;
   name: string;
   quantity: number;
   price: number;
   badge?: string;
+  free_delivery?: boolean;
+  inside_dhaka_fee?: number | null;
+  outside_dhaka_fee?: number | null;
+  custom_zones?: LandingPackageCustomZone[];
+  product_id?: string | null;
+  image_url?: string | null;
+  real_unit_price?: number | null;
+  buying_cost?: number | null;
 }
 
 export interface LandingPageFaq {
@@ -775,7 +900,10 @@ export function normalizeCourierConfig(
 }
 
 export function normalizeSupportLinks(
-  store: Pick<StoreRecord, 'support_links' | 'whatsapp_number' | 'support_email' | 'payment_config'>
+  store: Pick<
+    StoreRecord,
+    'support_links' | 'whatsapp_number' | 'telegram_number' | 'support_email' | 'payment_config'
+  >
 ): SupportLinksConfig {
   const rawLinks = store.support_links || store.payment_config?.support_links || {};
   const fbLegacy = store.payment_config?.marketing?.facebook_url || '';
@@ -785,8 +913,116 @@ export function normalizeSupportLinks(
     facebook: String(rawLinks.facebook ?? fbLegacy ?? '').trim(),
     messenger: String(rawLinks.messenger ?? '').trim(),
     support_email: String(rawLinks.support_email ?? store.support_email ?? '').trim(),
-    telegram: String(rawLinks.telegram ?? '').trim(),
+    telegram: String(store.telegram_number ?? rawLinks.telegram ?? '').trim(),
   };
+}
+
+export function normalizeAnnouncementDirection(raw: unknown): AnnouncementDirection {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'ltr' || val === 'static' || val === 'rtl') return val;
+  return 'rtl';
+}
+
+export function normalizeBannerIntervalSec(raw: unknown): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 2) return 5;
+  return Math.min(10, n);
+}
+
+export function normalizeHeroBanners(raw: unknown): HeroBannerItem[] {
+  const parsed = parseJsonObjectOrArray(raw);
+  if (!Array.isArray(parsed)) return [];
+  const out: HeroBannerItem[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const entry = parsed[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const imageUrl = String(obj.image_url ?? obj.image ?? obj.url ?? '').trim();
+    const rawLinkType = String(obj.link_type ?? 'none').trim().toLowerCase();
+    const link_type: HeroBannerLinkType =
+      rawLinkType === 'section' || rawLinkType === 'product' || rawLinkType === 'url'
+        ? rawLinkType
+        : 'none';
+    out.push({
+      id: String(obj.id || `banner-${i}-${Date.now()}`),
+      image_url: imageUrl,
+      title: typeof obj.title === 'string' ? obj.title : '',
+      subtitle: typeof obj.subtitle === 'string' ? obj.subtitle : '',
+      link_type,
+      link_value: typeof obj.link_value === 'string' ? obj.link_value : '',
+    });
+  }
+  return out;
+}
+
+export function normalizeCustomSections(raw: unknown): CustomStorefrontSection[] {
+  const parsed = parseJsonObjectOrArray(raw);
+  if (!Array.isArray(parsed)) return [];
+  const out: CustomStorefrontSection[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const entry = parsed[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const title = String(obj.title ?? '').trim();
+    const rawIds = Array.isArray(obj.product_ids) ? obj.product_ids : [];
+    const product_ids = rawIds
+      .map((id) => String(id || '').trim())
+      .filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
+    out.push({
+      id: String(obj.id || `sec-${i}-${Date.now()}`),
+      title: title || `Section ${i + 1}`,
+      subtitle: typeof obj.subtitle === 'string' ? obj.subtitle : '',
+      active: obj.active !== false,
+      product_ids,
+    });
+  }
+  return out;
+}
+
+export function normalizeMobileBankingAccounts(raw: unknown): MobileBankingAccount[] {
+  const parsed = parseJsonObjectOrArray(raw);
+  if (!Array.isArray(parsed)) return [];
+  const out: MobileBankingAccount[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const entry = parsed[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const provRaw = String(obj.provider ?? 'bkash').trim().toLowerCase();
+    const provider: MobileBankingProvider =
+      provRaw === 'nagad' || provRaw === 'rocket' || provRaw === 'upay' ? provRaw : 'bkash';
+    const typeRaw = String(obj.type ?? obj.account_type ?? 'personal').trim().toLowerCase();
+    const type: MobileBankingAccountType =
+      typeRaw === 'merchant' || typeRaw === 'agent' ? typeRaw : 'personal';
+    out.push({
+      id: String(obj.id || `mfs-${i}-${Date.now()}`),
+      provider,
+      number: String(obj.number ?? '').trim(),
+      type,
+      instruction: typeof obj.instruction === 'string' ? obj.instruction : '',
+    });
+  }
+  return out;
+}
+
+export function normalizeBankAccounts(raw: unknown): BankAccountEntry[] {
+  const parsed = parseJsonObjectOrArray(raw);
+  if (!Array.isArray(parsed)) return [];
+  const out: BankAccountEntry[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const entry = parsed[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    out.push({
+      id: String(obj.id || `bank-${i}-${Date.now()}`),
+      bank_name: String(obj.bank_name ?? '').trim(),
+      account_name: String(obj.account_name ?? '').trim(),
+      account_number: String(obj.account_number ?? '').trim(),
+      branch: typeof obj.branch === 'string' ? obj.branch : '',
+      routing_number: typeof obj.routing_number === 'string' ? obj.routing_number : '',
+      instruction: typeof obj.instruction === 'string' ? obj.instruction : '',
+    });
+  }
+  return out;
 }
 
 function parseJsonObjectOrArray(raw: unknown): unknown {
@@ -961,10 +1197,10 @@ const KNOWN_SECTION_IDS = new Set<HomepageSectionId>([
 ]);
 
 function normalizeSectionId(rawId: unknown): HomepageSectionId | null {
-  const s = String(rawId || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_');
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('custom:')) return trimmed;
+  const s = trimmed.toLowerCase().replace(/[\s-]+/g, '_');
   if (KNOWN_SECTION_IDS.has(s as HomepageSectionId)) return s as HomepageSectionId;
   if (s === 'hero' || s === 'banner') return 'hero_banner';
   if (s === 'flash_deals' || s === 'flashsale') return 'flash_sale';
@@ -1025,8 +1261,26 @@ export function normalizeSectionOrder(raw: unknown): HomepageSectionItem[] {
 }
 
 export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {
+  const mfsAccounts = normalizeMobileBankingAccounts(raw?.mobile_banking_accounts);
+  const bankAccounts = normalizeBankAccounts(raw?.bank_accounts);
+  const rawAdvType = raw?.advance_discount_type ?? raw?.discount_type;
+  const advType: 'fixed' | 'percentage' =
+    rawAdvType === 'percentage' ? 'percentage' : 'fixed';
+  const advAmount = Math.max(
+    0,
+    Number(raw?.advance_discount_amount ?? raw?.discount_value ?? 0) || 0
+  );
+  const advMasterEnabled = raw?.advance_payment_enabled === true;
+
   return {
     cod_enabled: raw?.cod_enabled ?? true,
+    mobile_banking_enabled: Boolean(raw?.mobile_banking_enabled ?? false),
+    mobile_banking_accounts: mfsAccounts,
+    bank_payment_enabled: Boolean(raw?.bank_payment_enabled ?? false),
+    bank_accounts: bankAccounts,
+    advance_payment_enabled: advMasterEnabled,
+    advance_discount_type: advType,
+    advance_discount_amount: advAmount,
     advance_enabled: raw?.advance_enabled ?? false,
     advance_mode: raw?.advance_mode ?? 'manual_mfs',
     manual_mfs: {
@@ -1052,6 +1306,9 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
         raw?.storefront?.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
       announcement_text:
         raw?.storefront?.announcement_text ?? DEFAULT_STOREFRONT_SETTINGS.announcement_text,
+      announcement_direction: normalizeAnnouncementDirection(
+        raw?.storefront?.announcement_direction
+      ),
       whatsapp_number:
         raw?.storefront?.whatsapp_number ?? DEFAULT_STOREFRONT_SETTINGS.whatsapp_number,
       delivery_inside_dhaka: Number(
@@ -1063,6 +1320,19 @@ export function normalizePaymentConfig(raw?: Partial<PaymentConfig> | null): Pay
       ),
       delivery_time_inside: String(raw?.storefront?.delivery_time_inside ?? '').trim(),
       delivery_time_outside: String(raw?.storefront?.delivery_time_outside ?? '').trim(),
+      delivery_inside_days: String(raw?.storefront?.delivery_inside_days ?? '').trim(),
+      delivery_outside_days: String(raw?.storefront?.delivery_outside_days ?? '').trim(),
+      free_cancel_enabled: raw?.storefront?.free_cancel_enabled ?? true,
+      free_cancel_hours:
+        Number.isFinite(Number(raw?.storefront?.free_cancel_hours)) &&
+        Number(raw?.storefront?.free_cancel_hours) > 0
+          ? Math.round(Number(raw?.storefront?.free_cancel_hours))
+          : 12,
+      hero_banners: normalizeHeroBanners(raw?.storefront?.hero_banners),
+      hero_banner_interval_sec: normalizeBannerIntervalSec(
+        raw?.storefront?.hero_banner_interval_sec
+      ),
+      custom_sections: normalizeCustomSections(raw?.storefront?.custom_sections),
       custom_delivery_areas: normalizeCustomDeliveryAreas(raw?.storefront?.custom_delivery_areas),
       section_order: raw?.storefront?.section_order
         ? normalizeSectionOrder(raw.storefront.section_order)
@@ -1099,10 +1369,32 @@ export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
     DEFAULT_STOREFRONT_SETTINGS.announcement_text;
   const topLevelAreas = normalizeCustomDeliveryAreas(store.custom_delivery_areas);
   const nestedAreas = normalizeCustomDeliveryAreas(sf.custom_delivery_areas);
+  const resolvedInsideDays = String(
+    store.delivery_inside_days ??
+      sf.delivery_inside_days ??
+      store.delivery_time_inside ??
+      sf.delivery_time_inside ??
+      ''
+  ).trim();
+  const resolvedOutsideDays = String(
+    store.delivery_outside_days ??
+      sf.delivery_outside_days ??
+      store.delivery_time_outside ??
+      sf.delivery_time_outside ??
+      ''
+  ).trim();
+  const topLevelBanners = normalizeHeroBanners(store.hero_banners);
+  const nestedBanners = normalizeHeroBanners(sf.hero_banners);
+  const topLevelSections = normalizeCustomSections(store.custom_sections);
+  const nestedSections = normalizeCustomSections(sf.custom_sections);
+
   return {
     announcement_enabled:
       sf.announcement_enabled ?? DEFAULT_STOREFRONT_SETTINGS.announcement_enabled,
     announcement_text: resolvedAnnouncement,
+    announcement_direction: normalizeAnnouncementDirection(
+      store.announcement_direction ?? sf.announcement_direction
+    ),
     whatsapp_number: store.whatsapp_number ?? sf.whatsapp_number ?? '',
     delivery_inside_dhaka: Number(
       store.delivery_inside_dhaka ??
@@ -1114,12 +1406,21 @@ export function getStorefrontSettings(store: StoreRecord): StorefrontSettings {
         sf.delivery_outside_dhaka ??
         DEFAULT_STOREFRONT_SETTINGS.delivery_outside_dhaka
     ),
-    delivery_time_inside: String(
-      store.delivery_time_inside ?? sf.delivery_time_inside ?? ''
-    ).trim(),
-    delivery_time_outside: String(
-      store.delivery_time_outside ?? sf.delivery_time_outside ?? ''
-    ).trim(),
+    delivery_time_inside: resolvedInsideDays,
+    delivery_time_outside: resolvedOutsideDays,
+    delivery_inside_days: resolvedInsideDays,
+    delivery_outside_days: resolvedOutsideDays,
+    free_cancel_enabled: store.free_cancel_enabled ?? sf.free_cancel_enabled ?? true,
+    free_cancel_hours:
+      Number.isFinite(Number(store.free_cancel_hours ?? sf.free_cancel_hours)) &&
+      Number(store.free_cancel_hours ?? sf.free_cancel_hours) > 0
+        ? Math.round(Number(store.free_cancel_hours ?? sf.free_cancel_hours))
+        : 12,
+    hero_banners: topLevelBanners.length > 0 ? topLevelBanners : nestedBanners,
+    hero_banner_interval_sec: normalizeBannerIntervalSec(
+      store.hero_banner_interval_sec ?? sf.hero_banner_interval_sec
+    ),
+    custom_sections: topLevelSections.length > 0 ? topLevelSections : nestedSections,
     custom_delivery_areas: topLevelAreas.length > 0 ? topLevelAreas : nestedAreas,
   };
 }

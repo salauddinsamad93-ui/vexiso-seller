@@ -5,9 +5,15 @@ import {
   LandingPageFaq,
   LandingPagePackage,
   LandingPageRecord,
+  normalizeAnnouncementDirection,
+  normalizeBankAccounts,
+  normalizeBannerIntervalSec,
   normalizeCourierConfig,
   normalizeCustomDeliveryAreas,
+  normalizeCustomSections,
   normalizeExtraDetails,
+  normalizeHeroBanners,
+  normalizeMobileBankingAccounts,
   normalizeOrderStatus,
   normalizePhoneDigits,
   normalizeSectionOrder,
@@ -131,18 +137,102 @@ export function normalizeStoreRow(raw: Record<string, unknown>): StoreRecord {
   const resolvedSupportLinks = normalizeSupportLinks({
     support_links: row.support_links,
     whatsapp_number: row.whatsapp_number,
+    telegram_number: row.telegram_number,
     support_email: row.support_email,
     payment_config: row.payment_config,
   });
+  const topHeroBanners = normalizeHeroBanners(row.hero_banners);
+  const nestedHeroBanners = normalizeHeroBanners(row.payment_config?.storefront?.hero_banners);
+  const topCustomSections = normalizeCustomSections(row.custom_sections);
+  const nestedCustomSections = normalizeCustomSections(
+    row.payment_config?.storefront?.custom_sections
+  );
+  const topMfsAccounts = normalizeMobileBankingAccounts(row.mobile_banking_accounts);
+  const nestedMfsAccounts = normalizeMobileBankingAccounts(
+    row.payment_config?.mobile_banking_accounts
+  );
+  const topBankAccounts = normalizeBankAccounts(row.bank_accounts);
+  const nestedBankAccounts = normalizeBankAccounts(row.payment_config?.bank_accounts);
 
   return {
     ...row,
+    account_tier:
+      typeof row.account_tier === 'string' && row.account_tier.trim()
+        ? row.account_tier.trim()
+        : null,
     theme: resolvedTheme,
     theme_id: resolvedTheme,
+    announcement_direction: normalizeAnnouncementDirection(
+      row.announcement_direction ?? row.payment_config?.storefront?.announcement_direction
+    ),
+    telegram_number:
+      typeof row.telegram_number === 'string' && row.telegram_number.trim()
+        ? row.telegram_number.trim()
+        : resolvedSupportLinks.telegram || null,
+    hero_banners: topHeroBanners.length > 0 ? topHeroBanners : nestedHeroBanners,
+    hero_banner_interval_sec: normalizeBannerIntervalSec(
+      row.hero_banner_interval_sec ?? row.payment_config?.storefront?.hero_banner_interval_sec
+    ),
+    custom_sections: topCustomSections.length > 0 ? topCustomSections : nestedCustomSections,
     delivery_time_inside:
-      row.delivery_time_inside ?? row.payment_config?.storefront?.delivery_time_inside ?? '',
+      row.delivery_time_inside ??
+      row.delivery_inside_days ??
+      row.payment_config?.storefront?.delivery_inside_days ??
+      row.payment_config?.storefront?.delivery_time_inside ??
+      '',
     delivery_time_outside:
-      row.delivery_time_outside ?? row.payment_config?.storefront?.delivery_time_outside ?? '',
+      row.delivery_time_outside ??
+      row.delivery_outside_days ??
+      row.payment_config?.storefront?.delivery_outside_days ??
+      row.payment_config?.storefront?.delivery_time_outside ??
+      '',
+    delivery_inside_days:
+      row.delivery_inside_days ??
+      row.payment_config?.storefront?.delivery_inside_days ??
+      row.delivery_time_inside ??
+      row.payment_config?.storefront?.delivery_time_inside ??
+      '',
+    delivery_outside_days:
+      row.delivery_outside_days ??
+      row.payment_config?.storefront?.delivery_outside_days ??
+      row.delivery_time_outside ??
+      row.payment_config?.storefront?.delivery_time_outside ??
+      '',
+    free_cancel_enabled:
+      row.free_cancel_enabled ?? row.payment_config?.storefront?.free_cancel_enabled ?? true,
+    free_cancel_hours:
+      Number.isFinite(
+        Number(row.free_cancel_hours ?? row.payment_config?.storefront?.free_cancel_hours)
+      ) &&
+      Number(row.free_cancel_hours ?? row.payment_config?.storefront?.free_cancel_hours) > 0
+        ? Math.round(
+            Number(row.free_cancel_hours ?? row.payment_config?.storefront?.free_cancel_hours)
+          )
+        : 12,
+    cod_enabled: row.cod_enabled ?? row.payment_config?.cod_enabled ?? true,
+    mobile_banking_enabled:
+      row.mobile_banking_enabled ?? row.payment_config?.mobile_banking_enabled ?? false,
+    mobile_banking_accounts: topMfsAccounts.length > 0 ? topMfsAccounts : nestedMfsAccounts,
+    bank_payment_enabled:
+      row.bank_payment_enabled ?? row.payment_config?.bank_payment_enabled ?? false,
+    bank_accounts: topBankAccounts.length > 0 ? topBankAccounts : nestedBankAccounts,
+    advance_payment_enabled:
+      row.advance_payment_enabled ?? row.payment_config?.advance_payment_enabled ?? false,
+    advance_discount_type:
+      row.advance_discount_type === 'percentage' ||
+      row.payment_config?.advance_discount_type === 'percentage' ||
+      row.payment_config?.discount_type === 'percentage'
+        ? 'percentage'
+        : 'fixed',
+    advance_discount_amount: Math.max(
+      0,
+      Number(
+        row.advance_discount_amount ??
+          row.payment_config?.advance_discount_amount ??
+          row.payment_config?.discount_value ??
+          0
+      ) || 0
+    ),
     custom_delivery_areas: topAreas.length > 0 ? topAreas : nestedAreas,
     courier_config: resolvedCourier,
     support_links: resolvedSupportLinks,
@@ -581,7 +671,8 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
 
   const deliveryCharge = Number(row.delivery_charge ?? 0);
   const discountAmount = Number(row.discount_amount ?? 0);
-  const taxAmount = Number(row.tax_amount ?? addrObj?.tax_amount ?? 0);
+  const rawVatAmt = row.vat_amount ?? addrObj?.vat_amount;
+  const taxAmount = Number(row.tax_amount ?? rawVatAmt ?? addrObj?.tax_amount ?? 0);
   const grandTotal = Number(
     row.grand_total ??
       row.total_amount ??
@@ -606,6 +697,11 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
 
   const rawPaid = row.paid_amount ?? addrObj?.paid_amount;
   const rawDue = row.due_amount ?? addrObj?.due_amount;
+  const rawDiscountPct = row.discount_percent ?? addrObj?.discount_percent;
+  const rawVatPct = row.vat_percent ?? addrObj?.vat_percent;
+  const rawPkgQty = row.landing_package_qty ?? row.package_qty ?? addrObj?.landing_package_qty;
+  const rawPkgDiscount = row.package_discount ?? addrObj?.package_discount;
+  const rawRealUnitPrice = row.real_unit_price ?? addrObj?.real_unit_price;
 
   return {
     ...row,
@@ -631,6 +727,24 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
     division: row.division || (addrObj?.division ? String(addrObj.division) : null),
     district: row.district || (addrObj?.district ? String(addrObj.district) : null),
     upazila: row.upazila || (addrObj?.upazila ? String(addrObj.upazila) : null),
+    delivery_division:
+      row.delivery_division ||
+      (addrObj?.delivery_division ? String(addrObj.delivery_division) : null) ||
+      row.division ||
+      null,
+    delivery_district:
+      row.delivery_district ||
+      (addrObj?.delivery_district ? String(addrObj.delivery_district) : null) ||
+      row.district ||
+      null,
+    delivery_upazila:
+      row.delivery_upazila ||
+      (addrObj?.delivery_upazila ? String(addrObj.delivery_upazila) : null) ||
+      row.upazila ||
+      null,
+    delivery_zone_label:
+      row.delivery_zone_label ||
+      (addrObj?.delivery_zone_label ? String(addrObj.delivery_zone_label) : null),
     address_detail:
       row.address_detail ||
       (addrObj?.address_detail || addrObj?.address
@@ -639,12 +753,66 @@ export function normalizeOrderRow(raw: Record<string, unknown>): OrderRecord {
     subtotal,
     delivery_charge: deliveryCharge,
     discount_amount: discountAmount,
+    discount_percent:
+      rawDiscountPct != null && Number.isFinite(Number(rawDiscountPct))
+        ? Number(rawDiscountPct)
+        : null,
     tax_amount: Number.isFinite(taxAmount) ? taxAmount : 0,
+    vat_amount: Number.isFinite(taxAmount) ? taxAmount : 0,
+    vat_percent:
+      rawVatPct != null && Number.isFinite(Number(rawVatPct)) ? Number(rawVatPct) : null,
     paid_amount: rawPaid != null && Number.isFinite(Number(rawPaid)) ? Number(rawPaid) : null,
     due_amount: rawDue != null && Number.isFinite(Number(rawDue)) ? Number(rawDue) : null,
     payment_status:
       row.payment_status || (addrObj?.payment_status ? String(addrObj.payment_status) : null),
-    notes: row.notes || (addrObj?.notes ? String(addrObj.notes) : null),
+    payment_category:
+      row.payment_category ||
+      (addrObj?.payment_category ? String(addrObj.payment_category) : null),
+    payment_provider:
+      row.payment_provider ||
+      (addrObj?.payment_provider ? String(addrObj.payment_provider) : null),
+    notes:
+      row.notes ||
+      row.seller_notes ||
+      (addrObj?.notes || addrObj?.seller_notes
+        ? String(addrObj.notes || addrObj.seller_notes)
+        : null),
+    seller_notes:
+      row.seller_notes ||
+      row.notes ||
+      (addrObj?.seller_notes || addrObj?.notes
+        ? String(addrObj.seller_notes || addrObj.notes)
+        : null),
+    landing_page_id:
+      row.landing_page_id ||
+      (addrObj?.landing_page_id ? String(addrObj.landing_page_id) : null),
+    landing_package_qty:
+      rawPkgQty != null && Number.isFinite(Number(rawPkgQty)) && Number(rawPkgQty) > 0
+        ? Number(rawPkgQty)
+        : null,
+    package_qty:
+      rawPkgQty != null && Number.isFinite(Number(rawPkgQty)) && Number(rawPkgQty) > 0
+        ? Number(rawPkgQty)
+        : null,
+    landing_package_name:
+      row.landing_package_name ||
+      row.package_name ||
+      (addrObj?.landing_package_name ? String(addrObj.landing_package_name) : null),
+    package_name:
+      row.package_name ||
+      row.landing_package_name ||
+      (addrObj?.package_name ? String(addrObj.package_name) : null),
+    landing_page_hero_image:
+      row.landing_page_hero_image ||
+      (addrObj?.landing_page_hero_image ? String(addrObj.landing_page_hero_image) : null),
+    package_discount:
+      rawPkgDiscount != null && Number.isFinite(Number(rawPkgDiscount))
+        ? Number(rawPkgDiscount)
+        : null,
+    real_unit_price:
+      rawRealUnitPrice != null && Number.isFinite(Number(rawRealUnitPrice))
+        ? Number(rawRealUnitPrice)
+        : null,
     grand_total: grandTotal,
     total_amount: grandTotal,
     status: normalizeOrderStatus(row.status),
@@ -950,6 +1118,10 @@ export interface CreateOrderInput {
   division: string;
   district: string;
   upazila: string;
+  delivery_division?: string | null;
+  delivery_district?: string | null;
+  delivery_upazila?: string | null;
+  delivery_zone_label?: string | null;
   address_detail: string;
   delivery_address?: string | Record<string, unknown>;
   items: OrderItem[];
@@ -958,16 +1130,22 @@ export interface CreateOrderInput {
   grand_total?: number;
   delivery_charge: number;
   discount_amount: number;
+  discount_percent?: number;
   tax_amount?: number;
+  vat_percent?: number;
+  vat_amount?: number;
   paid_amount?: number | null;
   due_amount?: number | null;
   payment_status?: string | null;
+  payment_category?: string | null;
+  payment_provider?: string | null;
   payment_method: string;
   trx_id?: string | null;
   sender_phone?: string | null;
   status?: OrderStatus;
   order_source?: string | null;
   notes?: string | null;
+  seller_notes?: string | null;
   created_at?: string;
 }
 
@@ -980,30 +1158,46 @@ export async function createStoreOrder(
   const grandTotal = Number(input.grand_total ?? input.total_amount ?? 0);
   const deliveryCharge = Number(input.delivery_charge ?? 0);
   const discountAmount = Number(input.discount_amount ?? 0);
-  const taxAmount = Number(input.tax_amount ?? 0);
+  const discountPercent = Number(input.discount_percent ?? 0);
+  const vatAmount = Number(input.vat_amount ?? input.tax_amount ?? 0);
+  const vatPercent = Number(input.vat_percent ?? 0);
+  const taxAmount = vatAmount;
   const subtotal = Number(
     input.subtotal ?? Math.max(0, grandTotal - deliveryCharge - taxAmount + discountAmount)
   );
+  const cleanNotes = (input.seller_notes ?? input.notes ?? '').trim() || null;
+  const cleanDiv = (input.delivery_division ?? input.division ?? '').trim();
+  const cleanDist = (input.delivery_district ?? input.district ?? '').trim();
+  const cleanUpz = (input.delivery_upazila ?? input.upazila ?? '').trim();
+  const cleanZoneLabel = (input.delivery_zone_label ?? '').trim() || null;
 
   const addressObj = {
     customer_name: input.customer_name.trim(),
     customer_phone: input.customer_phone.trim(),
     customer_email: input.customer_email?.trim() || null,
-    division: input.division,
-    district: input.district,
-    upazila: input.upazila,
+    division: cleanDiv,
+    district: cleanDist,
+    upazila: cleanUpz,
+    delivery_division: cleanDiv || null,
+    delivery_district: cleanDist || null,
+    delivery_upazila: cleanUpz || null,
+    delivery_zone_label: cleanZoneLabel,
     address_detail: input.address_detail.trim(),
     ...(input.order_source ? { order_source: input.order_source } : {}),
+    ...(input.payment_category ? { payment_category: input.payment_category } : {}),
+    ...(input.payment_provider ? { payment_provider: input.payment_provider } : {}),
+    ...(input.payment_status ? { payment_status: input.payment_status } : {}),
+    ...(input.paid_amount != null ? { paid_amount: input.paid_amount } : {}),
+    ...(input.due_amount != null ? { due_amount: input.due_amount } : {}),
+    ...(discountPercent > 0 ? { discount_percent: discountPercent } : {}),
+    ...(vatPercent > 0 ? { vat_percent: vatPercent } : {}),
+    ...(vatAmount > 0 ? { vat_amount: vatAmount, tax_amount: vatAmount } : {}),
+    ...(cleanNotes ? { notes: cleanNotes, seller_notes: cleanNotes } : {}),
   };
   const formattedAddress =
     typeof input.delivery_address === 'string'
       ? input.delivery_address
-      : [
-          input.address_detail.trim(),
-          input.upazila,
-          input.district,
-          input.division,
-        ]
+      : [input.address_detail.trim(), cleanUpz, cleanDist, cleanDiv]
           .filter(Boolean)
           .join(', ');
 
@@ -1017,6 +1211,10 @@ export async function createStoreOrder(
     division: input.division,
     district: input.district,
     upazila: input.upazila,
+    ...(cleanDiv ? { delivery_division: cleanDiv } : {}),
+    ...(cleanDist ? { delivery_district: cleanDist } : {}),
+    ...(cleanUpz ? { delivery_upazila: cleanUpz } : {}),
+    ...(cleanZoneLabel ? { delivery_zone_label: cleanZoneLabel } : {}),
     address_detail: input.address_detail.trim(),
     delivery_address:
       input.delivery_address !== undefined ? input.delivery_address : formattedAddress,
@@ -1024,10 +1222,14 @@ export async function createStoreOrder(
     subtotal,
     delivery_charge: deliveryCharge,
     discount_amount: discountAmount,
-    ...(taxAmount > 0 ? { tax_amount: taxAmount } : {}),
+    ...(discountPercent > 0 ? { discount_percent: discountPercent } : {}),
+    ...(vatPercent > 0 ? { vat_percent: vatPercent } : {}),
+    ...(vatAmount > 0 ? { vat_amount: vatAmount, tax_amount: vatAmount } : {}),
     ...(input.paid_amount != null ? { paid_amount: input.paid_amount } : {}),
     ...(input.due_amount != null ? { due_amount: input.due_amount } : {}),
     ...(input.payment_status ? { payment_status: input.payment_status } : {}),
+    ...(input.payment_category ? { payment_category: input.payment_category } : {}),
+    ...(input.payment_provider ? { payment_provider: input.payment_provider } : {}),
     grand_total: grandTotal,
     total_amount: grandTotal,
     payment_method: input.payment_method,
@@ -1035,13 +1237,13 @@ export async function createStoreOrder(
     sender_phone: input.sender_phone?.trim() || null,
     status: input.status || 'pending_12h',
     ...(input.order_source ? { order_source: input.order_source } : {}),
-    ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+    ...(cleanNotes ? { notes: cleanNotes, seller_notes: cleanNotes } : {}),
     ...(input.created_at ? { created_at: input.created_at } : {}),
   };
 
   let triedCapitalStatus = false;
 
-  for (let attempt = 0; attempt < 28; attempt++) {
+  for (let attempt = 0; attempt < 45; attempt++) {
     const { data, error } = await supabase
       .from('orders')
       .insert(payload)
@@ -1054,11 +1256,21 @@ export async function createStoreOrder(
         ...normalized,
         order_source: normalized.order_source ?? input.order_source ?? null,
         customer_email: normalized.customer_email ?? input.customer_email?.trim() ?? null,
+        delivery_division: normalized.delivery_division ?? (cleanDiv || null),
+        delivery_district: normalized.delivery_district ?? (cleanDist || null),
+        delivery_upazila: normalized.delivery_upazila ?? (cleanUpz || null),
+        delivery_zone_label: normalized.delivery_zone_label ?? cleanZoneLabel,
+        discount_percent: normalized.discount_percent ?? (discountPercent > 0 ? discountPercent : null),
+        vat_percent: normalized.vat_percent ?? (vatPercent > 0 ? vatPercent : null),
+        vat_amount: normalized.vat_amount || vatAmount,
         tax_amount: normalized.tax_amount || taxAmount,
         paid_amount: normalized.paid_amount ?? input.paid_amount ?? null,
         due_amount: normalized.due_amount ?? input.due_amount ?? null,
         payment_status: normalized.payment_status ?? input.payment_status ?? null,
-        notes: normalized.notes ?? input.notes?.trim() ?? null,
+        payment_category: normalized.payment_category ?? input.payment_category ?? null,
+        payment_provider: normalized.payment_provider ?? input.payment_provider ?? null,
+        notes: normalized.notes ?? cleanNotes,
+        seller_notes: normalized.seller_notes ?? cleanNotes,
       };
     }
 
@@ -1429,23 +1641,33 @@ export async function saveSellerReviewReply(
 export async function insertCustomerStoreNotification(input: {
   store_id: string;
   customer_phone?: string | null;
+  customer_name?: string | null;
+  order_id?: string | null;
   title: string;
   message: string;
-  type: 'order' | 'review_reply';
-}): Promise<void> {
+  type?: 'order' | 'review_reply' | 'seller_manual' | string;
+  source?: 'auto_order' | 'seller_manual' | 'system' | string;
+  throwOnError?: boolean;
+}): Promise<boolean> {
   let payload: Record<string, unknown> = {
     store_id: input.store_id,
     customer_phone: input.customer_phone?.trim() || null,
+    ...(input.customer_name?.trim() ? { customer_name: input.customer_name.trim() } : {}),
+    ...(input.order_id ? { order_id: input.order_id } : {}),
     title: input.title.trim(),
     message: input.message.trim(),
-    type: input.type,
+    type: input.type || 'order',
+    ...(input.source ? { source: input.source } : {}),
     is_read: false,
   };
 
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     const { error } = await supabase.from('store_notifications').insert(payload);
-    if (!error) return;
-    if (isMissingTableError(error)) return;
+    if (!error) return true;
+    if (isMissingTableError(error)) {
+      if (input.throwOnError) throw error;
+      return false;
+    }
 
     const missing = extractMissingColumn(error);
     if (missing && missing in payload) {
@@ -1454,9 +1676,10 @@ export async function insertCustomerStoreNotification(input: {
       payload = next;
       continue;
     }
-    // Non-blocking notification insert
-    return;
+    if (input.throwOnError) throw error;
+    return false;
   }
+  return false;
 }
 
 export async function deleteStoreReview(storeId: string, reviewId: string): Promise<void> {
@@ -2676,18 +2899,63 @@ function normalizeLandingBenefits(raw: unknown): string[] {
     .filter(Boolean);
 }
 
+function normalizeOptionalFee(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
 function normalizeLandingPackages(raw: unknown): LandingPagePackage[] {
   return parseJsonArrayField(raw)
     .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
     .map((entry, idx) => {
       const qty = Number(entry.quantity ?? 1);
       const price = Number(entry.price ?? 0);
+      const badge = entry.badge ? String(entry.badge).trim() : '';
+      const rawFree = entry.free_delivery;
+      const freeDelivery =
+        typeof rawFree === 'boolean'
+          ? rawFree
+          : /free\s*delivery|ফ্রি\s*ডেলিভারি/i.test(badge);
+      const rawZones = Array.isArray(entry.custom_zones) ? entry.custom_zones : [];
+      const customZones = rawZones
+        .filter((z): z is Record<string, unknown> => Boolean(z) && typeof z === 'object')
+        .map((z, zIdx) => {
+          const zFee = Number(z.fee ?? 0);
+          return {
+            id: String(z.id || `zone-${idx}-${zIdx}-${Date.now()}`),
+            name: String(z.name || '').trim(),
+            fee: Number.isFinite(zFee) && zFee >= 0 ? zFee : 0,
+          };
+        })
+        .filter((z) => z.name.length > 0);
+      const rawRealUnit = entry.real_unit_price;
+      const rawBuyingCost = entry.buying_cost;
       return {
         id: String(entry.id || `pkg-${idx}-${Date.now()}`),
         name: String(entry.name || '').trim(),
         quantity: Number.isFinite(qty) && qty >= 1 ? Math.round(qty) : 1,
         price: Number.isFinite(price) && price >= 0 ? price : 0,
-        badge: entry.badge ? String(entry.badge).trim() : '',
+        badge,
+        free_delivery: freeDelivery,
+        inside_dhaka_fee: normalizeOptionalFee(entry.inside_dhaka_fee),
+        outside_dhaka_fee: normalizeOptionalFee(entry.outside_dhaka_fee),
+        custom_zones: customZones,
+        product_id: entry.product_id ? String(entry.product_id) : null,
+        image_url:
+          typeof entry.image_url === 'string' && entry.image_url.trim()
+            ? entry.image_url.trim()
+            : null,
+        real_unit_price:
+          rawRealUnit !== null && rawRealUnit !== undefined && Number.isFinite(Number(rawRealUnit))
+            ? Number(rawRealUnit)
+            : null,
+        buying_cost:
+          rawBuyingCost !== null &&
+          rawBuyingCost !== undefined &&
+          Number.isFinite(Number(rawBuyingCost))
+            ? Number(rawBuyingCost)
+            : null,
       };
     })
     .filter((pkg) => pkg.name.length > 0);
@@ -3041,6 +3309,12 @@ export async function fetchPlatformSettings(): Promise<PlatformSettingsRecord | 
       raw.support_hours,
       raw.working_hours,
       raw.hours
+    ),
+    ai_logo_url: pickTrimmed(
+      raw.ai_logo_url,
+      raw.ai_assistant_logo_url,
+      raw.assistant_logo_url,
+      raw.ai_icon_url
     ),
   };
 
